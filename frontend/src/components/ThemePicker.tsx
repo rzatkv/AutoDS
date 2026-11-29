@@ -143,6 +143,18 @@ export function ThemePicker({ toggleTestId = 'theme-picker-toggle' }: { toggleTe
                   </button>
                 ))}
               </div>
+              {/* Explicit close button: the fixed backdrop covers the
+                  header toggle while the dialog is open, so without this
+                  the only close paths were backdrop-click and Escape. */}
+              <button
+                type="button"
+                data-testid="theme-picker-close"
+                aria-label={t(lang, 'close')}
+                onClick={() => setOpen(false)}
+                className="theme-picker-close"
+              >
+                <span aria-hidden="true">×</span>
+              </button>
             </div>
             <h3 className="theme-picker-heading">{t(lang, 'themePresets')}</h3>
             <div className="theme-preset-grid">

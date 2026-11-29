@@ -31,6 +31,18 @@ function renderAuthed(route: string) {
   return renderRoute(route)
 }
 
+/** LMP parity: language is a globe menu, not a text toggle — open the
+ * menu and pick a language. */
+function chooseLanguage(code: 'fa' | 'en') {
+  fireEvent.click(screen.getByTestId('language-toggle'))
+  fireEvent.click(screen.getByTestId(`language-option-${code}`))
+}
+
+/** LMP parity: logout lives in the profile menu, not the topbar. */
+function openProfileMenu() {
+  fireEvent.click(screen.getByTestId('profile-menu-button'))
+}
+
 async function renderWithTable(route: string, testId: string) {
   renderAuthed(route)
   await waitFor(() => expect(screen.getByTestId(testId)).toBeInTheDocument())
@@ -57,6 +69,18 @@ describe('rendering all pages', () => {
 
   it('renders services page', async () => {
     await renderWithTable('services', 'services-table')
+  })
+
+  it('services table sits inside a constrained .table-wrap in a .col-span-full grid item', async () => {
+    await renderWithTable('services', 'services-table')
+    const table = screen.getByTestId('services-table')
+    const wrapper = table.closest('.table-wrap')
+    expect(wrapper).not.toBeNull()
+    // The wrapper must be inside the full-width grid item whose
+    // min-width:0 rule (see theme.test.tsx structural checks) lets it
+    // shrink to the track instead of blowing out past the viewport.
+    expect(wrapper!.closest('.col-span-full')).not.toBeNull()
+    expect(wrapper!.closest('.page-grid')).not.toBeNull()
   })
 
   it('renders usage page', () => {
@@ -192,7 +216,11 @@ describe('user interaction', () => {
   })
 
   it('logs out back to login page', () => {
+    // A signed-in user record, like a real login leaves behind — the
+    // profile menu (which holds logout) only renders when user exists.
+    window.localStorage.setItem('autods.user', JSON.stringify({ username: 'test-user', email: 'test@autods.local', role: 'admin' }))
     renderAuthed('dashboard')
+    openProfileMenu()
     fireEvent.click(screen.getByTestId('logout'))
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
     expect(window.localStorage.getItem('autods.token')).toBeNull()
@@ -200,11 +228,21 @@ describe('user interaction', () => {
 })
 
 describe('language and direction', () => {
-  it('toggles language fa -> en', () => {
+  it('shows a globe language menu with a check on the active language', () => {
     renderAuthed('dashboard')
-    expect(screen.getByTestId('language-toggle')).toHaveTextContent('EN')
     fireEvent.click(screen.getByTestId('language-toggle'))
-    expect(screen.getByTestId('language-toggle')).toHaveTextContent('FA')
+    expect(screen.getByTestId('language-option-fa')).toHaveTextContent('فارسی')
+    expect(screen.getByTestId('language-option-fa')).toHaveTextContent('✓')
+    expect(screen.getByTestId('language-option-en')).toHaveTextContent('English')
+  })
+
+  it('switches language fa -> en from the menu', () => {
+    renderAuthed('dashboard')
+    expect(screen.getByTestId('nav-services')).toHaveTextContent('سرویس‌ها')
+    chooseLanguage('en')
+    expect(screen.getByTestId('nav-services')).toHaveTextContent('Services')
+    chooseLanguage('fa')
+    expect(screen.getByTestId('nav-services')).toHaveTextContent('سرویس‌ها')
   })
 
   it('sets document direction to rtl for Persian', () => {
@@ -215,7 +253,7 @@ describe('language and direction', () => {
 
   it('switches direction to ltr for English', () => {
     renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('language-toggle'))
+    chooseLanguage('en')
     expect(document.documentElement.dir).toBe('ltr')
     expect(document.documentElement.lang).toBe('en')
   })
@@ -223,14 +261,14 @@ describe('language and direction', () => {
   it('translates navigation labels on language change', () => {
     renderAuthed('dashboard')
     expect(screen.getByTestId('nav-services')).toHaveTextContent('سرویس‌ها')
-    fireEvent.click(screen.getByTestId('language-toggle'))
+    chooseLanguage('en')
     expect(screen.getByTestId('nav-services')).toHaveTextContent('Services')
   })
 
   it('translates widget titles on language change', async () => {
     renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
-    fireEvent.click(screen.getByTestId('language-toggle'))
+    chooseLanguage('en')
     expect(screen.getByTestId('usage-widget')).toHaveTextContent('Usage')
   })
 
@@ -253,6 +291,8 @@ describe('theme', () => {
 
   it('toggles dark mode on', () => {
     renderAuthed('dashboard')
+    // Mounted mode is light (context's mount effect applies the resolved
+    // theme; the LMP cycle from here is light -> dark -> auto -> light).
     fireEvent.click(screen.getByTestId('theme-toggle'))
     expect(document.documentElement).toHaveClass('dark')
     expect(document.documentElement.dataset.theme).toBe('dark')
@@ -261,6 +301,7 @@ describe('theme', () => {
   it('toggles dark mode off', () => {
     renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('theme-toggle'))
+    // Second click cycles to auto, which resolves to light here.
     fireEvent.click(screen.getByTestId('theme-toggle'))
     expect(document.documentElement).not.toHaveClass('dark')
   })
@@ -483,37 +524,51 @@ describe('new wireframe pages', () => {
 })
 
 describe('demo mode', () => {
-  it('boots straight to the dashboard with no login screen and no demo button', () => {
+  // 2026-11-29 redirect: the demo boots to the LMP-style login page,
+  // never straight into the dashboard. The demo credentials on that
+  // page (demo@autods.local / demo1234) open the dashboard.
+  it('lands on the login page in demo mode and the demo credentials open the dashboard', async () => {
     vi.stubEnv('VITE_DEMO_MODE', 'true')
     renderRoute('login')
-    expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
+    expect(screen.getByTestId('login-page')).toBeInTheDocument()
+    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('demo-login')).not.toBeInTheDocument()
+    expect(screen.getByTestId('demo-credentials')).toHaveTextContent('demo@autods.local')
+    expect(screen.getByTestId('demo-credentials')).toHaveTextContent('demo1234')
+    // Credentials are pre-filled like LMP's demo login: submit as-is.
+    fireEvent.click(screen.getByTestId('login-submit'))
+    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
     expect(screen.getByTestId('dashboard-chart')).toBeInTheDocument()
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('demo-login')).not.toBeInTheDocument()
     expect(screen.getByTestId('demo-badge')).toBeInTheDocument()
     expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
   })
 
-  it('boots to the dashboard from an empty hash in demo mode', () => {
+  it('lands on the login page from an empty hash in demo mode', () => {
     vi.stubEnv('VITE_DEMO_MODE', 'true')
     window.location.hash = ''
     render(<App />)
-    expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
-    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
+    expect(screen.getByTestId('login-page')).toBeInTheDocument()
+    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
   })
 
-  it('sign-out in demo mode returns to the dashboard, not the login page', () => {
+  it('sign-out in demo mode returns to the login page', async () => {
     vi.stubEnv('VITE_DEMO_MODE', 'true')
-    renderAuthed('dashboard')
+    renderRoute('login')
+    fireEvent.click(screen.getByTestId('login-submit'))
+    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    openProfileMenu()
     fireEvent.click(screen.getByTestId('logout'))
-    expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
-    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
-    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+    expect(screen.getByTestId('login-page')).toBeInTheDocument()
+    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(window.localStorage.getItem('autods.token')).toBeNull()
   })
 
-  it('demo user sees their username and email on the profile page', () => {
+  it('demo user sees their username and email on the profile page', async () => {
     vi.stubEnv('VITE_DEMO_MODE', 'true')
-    renderRoute('dashboard')
+    renderRoute('login')
+    fireEvent.click(screen.getByTestId('login-submit'))
+    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('nav-profile'))
     expect(screen.getByTestId('profile-card')).toHaveTextContent('demo')
     expect(screen.getByTestId('profile-card')).toHaveTextContent('demo@autods.local')
@@ -602,14 +657,14 @@ describe('formatBytes', () => {
 
   it('shows formatted bytes in the services table', async () => {
     await renderWithTable('services', 'services-table')
-    fireEvent.click(screen.getByTestId('language-toggle'))
+    chooseLanguage('en')
     expect(screen.getByTestId('services-table')).toHaveTextContent('80.0 GB')
     expect(screen.getByTestId('services-table')).toHaveTextContent('320.0 GB')
   })
 
   it('shows formatted bytes in the NfSen table', async () => {
     await renderWithTable('nfsen', 'nfsen-table')
-    fireEvent.click(screen.getByTestId('language-toggle'))
+    chooseLanguage('en')
     expect(screen.getByTestId('nfsen-table')).toHaveTextContent('128.0 GB')
     expect(screen.getByTestId('nfsen-table')).toHaveTextContent('76.8 GB')
   })

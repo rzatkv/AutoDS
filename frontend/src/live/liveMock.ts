@@ -29,14 +29,18 @@
 // Tick rules (one simulation step; keep each step small and plausible)
 // ---------------------------------------------------------------------
 //   - Every service's used_bytes grows a little: the total grows by
-//     0.05-0.15% of the total quota per tick, split across services in
-//     proportion to their current used share. Monotonic non-decreasing.
+//     quota * (2.5e-6 + random() * 2.5e-6) per tick — about 2.75-5.5 MB
+//     at the 1024 GiB headline quota, i.e. ~2-4 GB per HOUR of demo time
+//     (the central ticker advances exactly once per 5s, 720 ticks/hour).
+//     Split across services in proportion to their current used share.
+//     Monotonic non-decreasing.
 //   - A service never grows past its own monthly_quota_bytes, and the
 //     total never grows past the headline quota (growth clamps to 0).
-//   - The daily series appends one new point (next calendar day, value
-//     near the trailing 7-point average) and drops the oldest point:
-//     a rolling 14-point window. Weekly/monthly series are longer-horizon
-//     aggregates and do not move on a 5s tick.
+//   - The daily series keeps its FIXED seed window (2026-11-18 ->
+//     2026-12-01): no new calendar day is ever appended and no point is
+//     dropped. Only the last point's VALUE inches up, by exactly the
+//     bytes this tick added (today's flow accumulating). Weekly/monthly
+//     series are longer-horizon aggregates and do not move on a 5s tick.
 //   - Alerts: a new alert is appended when used_percent crosses a
 //     threshold (50/80/90/95/100) upward. Occasionally (~10% of ticks)
 //     one alert's severity flips a step (info -> warning -> critical ->
@@ -77,8 +81,6 @@ const SERVICE_FACTORS = [1, 0.65, 2.4, 1.1, 0.25, 1.8]
 
 export const ALERT_THRESHOLDS = [50, 80, 90, 95, 100]
 
-const DAILY_WINDOW = 14
-
 function sumUsed(services: LiveService[]): number {
   return services.reduce((total, service) => total + service.used_bytes, 0)
 }
@@ -118,18 +120,6 @@ export function peakFor(state: LiveMockState): { peak_period: string; peak_bytes
     point.bytes_total > best.bytes_total ? point : best,
   state.daily[0])
   return { peak_period: peak.period, peak_bytes: peak.bytes_total }
-}
-
-function nextDay(period: string, fallbackDaysAhead: number): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(period)
-  if (match) {
-    const day = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
-    day.setUTCDate(day.getUTCDate() + 1)
-    return day.toISOString().slice(0, 10)
-  }
-  const day = new Date()
-  day.setUTCDate(day.getUTCDate() + fallbackDaysAhead)
-  return day.toISOString().slice(0, 10)
 }
 
 function severityForThreshold(threshold: number): Alert['severity'] {
@@ -191,9 +181,12 @@ export function tickMockState(
   const usedBefore = totalUsedBytes(state)
   const percentBefore = (usedBefore / state.totalQuotaBytes) * 100
 
-  // --- Grow usage: 0.05-0.15% of the headline quota per tick, split by share.
+  // --- Grow usage: ~2-4 GB per HOUR of demo time. The central ticker
+  // advances exactly once per 5s (720 ticks/hour), so each tick adds
+  // quota * (2.5e-6 + random() * 2.5e-6) — about 2.75-5.5 MB per tick
+  // at the 1024 GiB headline quota. Split by current used share.
   const headroom = Math.max(0, state.totalQuotaBytes - usedBefore)
-  let totalDelta = Math.round(state.totalQuotaBytes * (0.0005 + random() * 0.001))
+  let totalDelta = Math.round(state.totalQuotaBytes * (2.5e-6 + random() * 2.5e-6))
   totalDelta = Math.min(totalDelta, headroom)
   const services: LiveService[] = state.services.map((service) => ({ ...service }))
   if (totalDelta > 0 && services.length > 0) {
@@ -217,19 +210,24 @@ export function tickMockState(
     }
   }
 
-  // --- Advance the daily series: append next day, drop the oldest.
-  const recent = state.daily.slice(-7)
-  const average = recent.reduce((total, point) => total + point.bytes_total, 0) / recent.length
-  const lastPeriod = state.daily[state.daily.length - 1]?.period ?? '2026-12-01'
-  const nextPoint: LiveSeriesPoint = {
-    period: nextDay(lastPeriod, state.tick + 1),
-    bytes_total: Math.round(average * (0.85 + random() * 0.3)),
-  }
-  const daily = [...state.daily.slice(-(DAILY_WINDOW - 1)), nextPoint]
+  // --- The daily series keeps its FIXED seed window (2026-11-18 ->
+  // 2026-12-01). No new calendar day is ever appended and no point is
+  // dropped: only the last point's VALUE inches up, by exactly the bytes
+  // this tick actually added (today's flow accumulating). Its period
+  // stays 2026-12-01 forever; reloads show the identical 14-day window.
+  const usedAfter = sumUsed(services)
+  const appliedDelta = usedAfter - usedBefore
+  const daily =
+    appliedDelta > 0 && state.daily.length > 0
+      ? state.daily.map((point, index) =>
+          index === state.daily.length - 1
+            ? { ...point, bytes_total: point.bytes_total + appliedDelta }
+            : point,
+        )
+      : state.daily
 
   // --- Alerts: new one when a threshold is crossed upward; occasional flip.
   const alerts = state.alerts.map((alert) => ({ ...alert }))
-  const usedAfter = sumUsed(services)
   const percentAfter = (usedAfter / state.totalQuotaBytes) * 100
   const maxId = alerts.reduce((max, alert) => Math.max(max, alert.id), 0)
   const topService = [...services].sort((a, b) => b.used_bytes - a.used_bytes)[0]
@@ -280,6 +278,98 @@ export function advanceLiveMock(random?: () => number): LiveMockState {
 /** Reset the shared feed (tests only) so the next read re-seeds from mockGet(). */
 export function resetLiveMock(): void {
   singleton = null
+  stopTickerInterval()
+  tickListeners.clear()
+  removeTickerVisibilityListener()
+}
+
+// ---------------------------------------------------------------------------
+// Central ticker: the simulation advances EXACTLY ONCE per interval no
+// matter how many hooks are mounted.
+//
+// Previously every useLiveData() hook ran its own 5s timer and called
+// advanceLiveMock() itself, so with N hooks the shared state advanced N
+// times per interval (7 hooks on the dashboard -> 7x growth, and the
+// daily window sliding 7 days per tick). Now a single module-level
+// interval owns the advance: hooks subscribe (ref-counted) and only READ
+// via getLiveMock() on notification, never advancing themselves. The
+// LiveProvider at the app root sits above every hook, so in the app the
+// timer's lifetime is the provider's lifetime; standalone hooks (tests)
+// get the same single timer through the same subscription.
+// ---------------------------------------------------------------------------
+
+/** Wall-clock interval between simulation ticks (5s, same as MOCK_POLL_MS). */
+export const LIVE_TICK_MS = 5000
+
+type LiveTickListener = () => void
+
+const tickListeners = new Set<LiveTickListener>()
+let ticker: ReturnType<typeof setInterval> | null = null
+
+function notifyTickListeners(): void {
+  for (const listener of [...tickListeners]) listener()
+}
+
+function startTickerInterval(): void {
+  if (ticker !== null) return
+  if (typeof document !== 'undefined' && document.hidden) return
+  ticker = setInterval(() => {
+    advanceLiveMock()
+    notifyTickListeners()
+  }, LIVE_TICK_MS)
+}
+
+function stopTickerInterval(): void {
+  if (ticker !== null) {
+    clearInterval(ticker)
+    ticker = null
+  }
+}
+
+function onTickerVisibility(): void {
+  if (typeof document === 'undefined') return
+  if (document.hidden) {
+    // Pause while hidden: no advance, no notifications.
+    stopTickerInterval()
+  } else {
+    // Visible again: advance exactly once immediately, then restart.
+    advanceLiveMock()
+    notifyTickListeners()
+    startTickerInterval()
+  }
+}
+
+function ensureTickerVisibilityListener(): void {
+  if (typeof document === 'undefined') return
+  document.addEventListener('visibilitychange', onTickerVisibility)
+}
+
+function removeTickerVisibilityListener(): void {
+  if (typeof document === 'undefined') return
+  document.removeEventListener('visibilitychange', onTickerVisibility)
+}
+
+/**
+ * Subscribe to simulation ticks. The first subscriber starts the single
+ * shared 5s timer; the last unsubscribe stops it. Returns an unsubscribe
+ * function. Listeners are notified after each advance (and once
+ * immediately when the tab becomes visible again); they only re-read via
+ * getLiveMock() — they must never call advanceLiveMock() themselves.
+ */
+export function subscribeLiveTick(listener: LiveTickListener): () => void {
+  const first = tickListeners.size === 0
+  tickListeners.add(listener)
+  if (first) {
+    ensureTickerVisibilityListener()
+    startTickerInterval()
+  }
+  return () => {
+    tickListeners.delete(listener)
+    if (tickListeners.size === 0) {
+      stopTickerInterval()
+      removeTickerVisibilityListener()
+    }
+  }
 }
 
 /**

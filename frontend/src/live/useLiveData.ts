@@ -5,30 +5,34 @@
 // Behaviour:
 //   - Initial fetch via apiGet(path) — the fixed backend contract, mock or
 //     real depending on VITE_USE_MOCK (see src/api.ts, read-only).
-//   - Then re-fetches on an interval: mock mode every 5s (the simulated
-//     feed must visibly move within a minute of watching), real-backend
-//     mode every 30s. The interval follows the `source` of the last
-//     successful fetch, so it switches as soon as the mode is known.
-//   - In mock mode the re-fetch goes through getLiveMock(path) — the
-//     simulation advances one tick per poll — instead of re-reading the
-//     static mock data apiGet returns.
-//   - PAUSES while the tab is hidden (document.visibilitychange) and ticks
-//     once immediately when the tab becomes visible again, then restarts
-//     the interval. Cleans up on unmount.
+//   - In mock mode the hook NEVER advances the simulation itself. It
+//     subscribes to the single shared ticker in liveMock.ts
+//     (subscribeLiveTick), which advances the feed exactly once per 5s
+//     no matter how many hooks are mounted, and re-reads via
+//     getLiveMock(path) on every tick notification. That is the fix for
+//     the old N-hooks-N-advances bug: 7 hooks on the dashboard each
+//     advanced the shared state once per interval (7x growth, daily
+//     window sliding 7 days per tick).
+//   - In real-backend mode the hook re-fetches via apiGet every 30s.
+//   - PAUSES while the tab is hidden (the central ticker stops; this
+//     hook reports live=false) and the ticker advances exactly once
+//     immediately when the tab becomes visible again, then restarts.
 //   - A failed fetch fails SILENTLY: the old data and lastUpdated are kept
 //     and the next tick retries.
 //   - lastUpdated updates on every successful fetch; `live` is true while
 //     polling is active (mounted and tab visible).
-//   - refresh() triggers one immediate re-fetch without disturbing the timer.
+//   - refresh() triggers one immediate re-fetch without disturbing the
+//     timer — in mock mode it only re-reads the current state, it does
+//     not advance the simulation.
 //   - When rendered inside a LiveProvider, each successful fetch /
 //     visibility change is reported there so the header badge stays current.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiGet } from '../api'
-import { advanceLiveMock, getLiveMock } from './liveMock'
+import { getLiveMock, LIVE_TICK_MS, subscribeLiveTick } from './liveMock'
 import { useLiveReport } from './LiveProvider'
 
 /** Poll interval in mock mode: the simulation must visibly move within a minute. */
-export const MOCK_POLL_MS = 5000
+export const MOCK_POLL_MS = LIVE_TICK_MS
 /** Poll interval against the real backend. */
 export const API_POLL_MS = 30000
 
@@ -58,12 +62,12 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
   const sourceRef = useRef(source)
   sourceRef.current = source
 
-  // One poll step: mock mode advances the simulation, real mode re-fetches.
+  // One poll step: mock mode only READS the shared simulation (the central
+  // ticker owns advancing); real mode re-fetches via apiGet.
   // Silent on failure by design — old data is kept, next tick retries.
   const fetchTick = useCallback(async () => {
     try {
       if (sourceRef.current === 'mock') {
-        advanceLiveMock()
         setData(getLiveMock(path) as T)
         setLastUpdated(new Date())
         setError(null)
@@ -106,46 +110,40 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
     }
   }, [path])
 
-  // Polling timer with LMP-style visibility pause/resume.
+  // Polling: mock mode subscribes to the single shared ticker and only
+  // re-reads on notification; real mode polls apiGet on its own 30s timer.
   useEffect(() => {
-    const intervalMs = source === 'mock' ? MOCK_POLL_MS : API_POLL_MS
+    if (source === 'mock') {
+      const onTick = () => {
+        setData(getLiveMock(path) as T)
+        setLastUpdated(new Date())
+        setError(null)
+      }
+      return subscribeLiveTick(onTick)
+    }
     let timer: ReturnType<typeof setInterval> | null = null
     const tick = () => {
       const result = fetchTickRef.current()
       if (result && typeof result.catch === 'function') result.catch(() => {})
     }
-    const stop = () => {
-      if (timer !== null) {
-        clearInterval(timer)
-        timer = null
-      }
-    }
-    const start = () => {
-      stop()
-      timer = setInterval(tick, intervalMs)
-    }
-    const onVisibility = () => {
-      if (document.hidden) {
-        stop()
-        setLive(false)
-      } else {
-        setLive(true)
-        tick()
-        start()
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    if (document.hidden) {
-      setLive(false)
-    } else {
-      setLive(true)
-      start()
-    }
+    timer = setInterval(tick, API_POLL_MS)
     return () => {
-      stop()
-      document.removeEventListener('visibilitychange', onVisibility)
+      if (timer !== null) clearInterval(timer)
     }
   }, [path, source])
+
+  // Visibility: only the `live` flag lives here — pausing/resuming the
+  // advance itself is the central ticker's job (see liveMock.ts).
+  useEffect(() => {
+    const onVisibility = () => {
+      setLive(!document.hidden)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    setLive(!document.hidden)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
 
   // Report status to the nearest LiveProvider (no-op outside one).
   useEffect(() => {

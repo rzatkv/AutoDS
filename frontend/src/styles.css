@@ -84,7 +84,11 @@ html {
 
 body {
   margin: 0;
-  font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif;
+  /* LMP parity (index.css): Poppins is the Latin UI font. The old stack
+     put Vazirmatn first for every language and Inter for LTR, so
+     English text never looked like LMP's. Persian gets Vazirmatn from
+     the html[lang="fa"] rule below (LMP v3.0.5, same selector set). */
+  font-family: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   background-color: var(--bg);
   color: var(--text);
@@ -92,8 +96,17 @@ body {
   overflow-x: hidden;
 }
 
-[dir='ltr'] body {
-  font-family: 'Inter', system-ui, sans-serif;
+/* Vazirmatn Persian font (LMP v3.0.5): when the document language is fa,
+   Persian text renders in Vazirmatn. English keeps the Poppins/system
+   stack above. (context.tsx sets documentElement.lang/dir from the
+   active language, and index.html starts at lang="fa".) */
+html[lang="fa"] body,
+html[lang="fa"] button,
+html[lang="fa"] input,
+html[lang="fa"] select,
+html[lang="fa"] textarea,
+html[lang="fa"] h1, html[lang="fa"] h2, html[lang="fa"] h3, html[lang="fa"] h4 {
+  font-family: 'Vazirmatn', 'Poppins', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
 }
 
 h1, h2, h3, h4 {
@@ -217,12 +230,21 @@ input, button, select, textarea {
 }
 
 .theme-picker-panel {
-  position: absolute;
-  inset-inline-end: 0;
-  top: calc(100% + 8px);
+  /* Fixed to the VIEWPORT, not the header's relative wrapper: the old
+     absolute panel (inset-inline-end:0, top:100%+8px) could sit partly
+     off-screen on narrow viewports, and the fixed backdrop (z-40) covered
+     the header toggle, leaving Escape as the only way out. Now the panel
+     is always fully on-screen: 12px safe insets, centred, below the
+     ~62px sticky topbar, with internal scroll when tall. */
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  top: 72px;
+  margin-inline: auto;
   z-index: 50;
-  width: min(560px, calc(100vw - 32px));
-  max-height: min(70vh, 640px);
+  max-width: 560px;
+  width: auto;
+  max-height: calc(100dvh - 96px);
   overflow-y: auto;
   padding: 16px;
   display: flex;
@@ -230,6 +252,25 @@ input, button, select, textarea {
   gap: 12px;
   background: var(--glass-menu);
 }
+
+.theme-picker-close {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none;
+}
+.theme-picker-close:hover { border-color: var(--accent); }
 
 .theme-picker-heading {
   font-size: 14px;
@@ -430,6 +471,11 @@ input, button, select, textarea {
 /* ------------------------------------------------------------------ tables */
 .table-wrap {
   overflow: auto;
+  /* Constrain the wrapper to the grid track so its own overflow:auto
+     actually engages: without max-width/min-width the wrapper grows to
+     the table's min-content width and the table never scrolls inside it. */
+  max-width: 100%;
+  min-width: 0;
   max-height: calc(100dvh - 300px);
   -webkit-overflow-scrolling: touch;
   border-radius: 20px;
@@ -449,7 +495,7 @@ table {
   -webkit-backdrop-filter: blur(20px);
   box-shadow: var(--shadow);
 }
-table th, table td { border-bottom: 1px solid var(--border); padding: 10px 12px; text-align: start; }
+table th, table td { border-bottom: 1px solid var(--border); padding: 10px 12px; text-align: center; }
 table th:first-child, table td:first-child { padding-inline-start: 16px; }
 table th:last-child, table td:last-child { padding-inline-end: 16px; }
 table tr:last-child td { border-bottom: none; }
@@ -512,9 +558,14 @@ table th {
 }
 
 /* ------------------------------------------------------------------ cards / stats */
-.chart-card { padding: 16px 20px; margin: 0; }
+/* LMP Dashboard.css .chart-card: 20px radius (not the 24px glass-card
+   radius) and 16px padding; the title is centred with a 28px gradient
+   icon chip, like every LMP chart header. */
+.chart-card { padding: 16px; margin: 0; border-radius: 20px; }
 .chart-card-wide { grid-column: 1 / -1; }
-.chart-title { font-size: 15px; font-weight: 600; margin-bottom: 12px; color: var(--text); }
+.chart-title { display: flex; align-items: center; justify-content: center; gap: 6px; text-align: center; font-size: 15px; font-weight: 600; margin-bottom: 12px; color: var(--text); }
+.chart-title-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 10px; background: var(--accent-gradient); color: #fff; flex: 0 0 auto; }
+.chart-title-icon svg { width: 16px; height: 16px; }
 .dashboard-empty { text-align: center; padding: 24px 12px; color: var(--muted); }
 .stat-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .stat-row {
@@ -630,6 +681,12 @@ table th {
   position: sticky; top: 0; z-index: 50; flex-shrink: 0;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
+  /* PWA: the right cluster (LiveBadge, InstallButton, toggles, user
+     chip, logout) is flex-shrink: 0 and too wide for a 360px phone, so
+     without wrapping it overflows the viewport and pushes the install
+     button off-screen. Wrapping only kicks in when the row does not
+     fit, so wide screens keep the single-row header. */
+  flex-wrap: wrap;
 }
 .layout-page-title { font-size: 17px; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layout-topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
@@ -666,6 +723,14 @@ table th {
 .layout-content { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding: 16px 20px; display: flex; flex-direction: column; }
 .layout-content > .page-enter { flex: 1; min-height: auto; min-width: 0; display: flex; flex-direction: column; }
 .page-grid { /* grid utilities come from the Tailwind classes on the element */ }
+/* Grid blowout guard (services table clip at ~886px): a grid item's
+   default min-width:auto is its content's min-content width, so a wide
+   table (nowrap headers/cells) forces the .col-span-full item wider
+   than the viewport; .layout-content's overflow-x:hidden then clips the
+   RTL inline-start (left) columns with no scroll path. min-width:0 lets
+   the item shrink to its minmax(0,1fr) track, and .table-wrap's own
+   overflow:auto then scrolls the table internally. */
+.page-grid > * { min-width: 0; }
 .col-span-full { grid-column: 1 / -1; }
 .page-intro { margin-bottom: 4px; }
 .page-intro h2 { font-size: 19px; font-weight: 700; }
@@ -718,7 +783,7 @@ table th {
     flex: 1;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 2px;
-    padding: 10px 2px 8px;
+    padding: 8px 2px 6px;
     min-width: 0;
     color: var(--muted);
     background: transparent;
@@ -726,6 +791,8 @@ table th {
     font-size: 11px;
     line-height: 1.2;
     border-radius: 999px;
+    position: relative;
+    z-index: 1;
     cursor: pointer;
     box-shadow: none;
   }
@@ -740,86 +807,30 @@ table th {
   .layout-demo-badge { display: none; }
 }
 
-/* ------------------------------------------------------------------ login (LMP Login.js) */
-.login-container {
-  position: relative;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 24px 16px;
-  overflow: hidden;
-  background: var(--bg);
-}
-.login-orbs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.login-orb { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.55; }
-.login-orb-1 { width: 340px; height: 340px; background: #ffb3e2; top: -80px; inset-inline-start: -60px; }
-.login-orb-2 { width: 300px; height: 300px; background: #8ed8ff; bottom: -60px; inset-inline-end: -40px; }
-.login-orb-3 { width: 220px; height: 220px; background: #c4a8ff; top: 40%; inset-inline-start: 55%; }
-[data-theme='dark'] .login-orb-1 { background: #3a2b4d; }
-[data-theme='dark'] .login-orb-2 { background: #1e3a55; }
-[data-theme='dark'] .login-orb-3 { background: #2c2a55; }
-.login-top-controls { position: relative; z-index: 2; display: flex; gap: 8px; margin-bottom: 20px; align-self: flex-end; }
-.login-layout {
-  position: relative; z-index: 1;
-  display: flex; width: min(880px, 100%); gap: 0;
-  border-radius: 24px; overflow: hidden;
-  background: var(--glass);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-}
+/* ------------------------------------------------------------------ login
+   (consolidated 2026-11-29: the full login block that used to live here
+   is now ONLY in src/login.css, which loads after this file — every rule
+   login.css duplicates was removed. The three rules below are the
+   NON-duplicated remainder: login.css has no equivalent for them and
+   live code still depends on them, so they stay here until the login
+   track adopts them into login.css:
+   - .login-link: the go-register / go-login link buttons (LoginPage.tsx
+     uses .login-link outside .demo-notice; login.css only styles
+     .demo-notice .login-link).
+   - .login-layout-single: the register page's 520px cap (pages.tsx
+     RegisterPage); without it the single-column form stretches to
+     login.css's 920px .login-layout width.
+   Deleted with the block (flagged for the login track): the dark-mode
+   orb overrides ([data-theme='dark'] .login-orb-*) — login.css's orbs
+   are accent-coloured by design, so dark-mode orbs are now brighter
+   (accent violet/blue) instead of muted; and .login-hero-dot:hover. */
 .login-layout-single { width: min(520px, 100%); }
-.login-hero {
-  flex: 1; min-width: 0;
-  background: var(--hero-gradient);
-  padding: 40px 28px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 20px; text-align: center;
-}
-.login-hero-logo, .login-logo {
-  width: 72px; height: 72px; border-radius: 20px;
-  background: var(--accent-gradient);
-  color: var(--on-accent);
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 36px; font-weight: 700; flex-shrink: 0;
-}
-.login-logo { width: 56px; height: 56px; font-size: 28px; border-radius: 16px; }
-.login-hero-slides { min-height: 72px; display: flex; align-items: center; justify-content: center; }
-.login-hero-slide { display: none; font-size: 19px; font-weight: 700; color: var(--text); margin: 0; line-height: 1.6; }
-.login-hero-slide.active { display: block; animation: pageIn 0.35s ease; }
-.login-hero-dots { display: flex; gap: 8px; }
-.login-hero-dot {
-  width: 10px; height: 10px; border-radius: 50%;
-  border: none; padding: 0; background: var(--muted-2);
-  cursor: pointer; box-shadow: none;
-}
-.login-hero-dot.active { background: var(--accent); transform: scale(1.25); }
-.login-hero-dot:hover { box-shadow: none; transform: scale(1.25); }
-.login-form {
-  flex: 1; min-width: 0;
-  padding: 32px 28px;
-  display: flex; flex-direction: column;
-  background: var(--surface);
-}
-.login-form h1 { font-size: 22px; font-weight: 700; margin-top: 12px; }
-.login-subtitle { color: var(--muted); font-size: 14px; margin: 4px 0 0; }
-.login-title { font-size: 16px; font-weight: 600; margin: 20px 0 4px; }
-.login-form .btn-primary { width: 100%; margin-top: 8px; }
 .login-link {
   background: none; border: none; box-shadow: none;
   color: var(--accent); font-size: 14px; font-weight: 600;
   margin-top: 14px; cursor: pointer; padding: 4px;
 }
 .login-link:hover { text-decoration: underline; box-shadow: none; transform: none; }
-.login-anim { animation: pageIn 0.35s ease; }
-@media (max-width: 640px) {
-  .login-layout { flex-direction: column; }
-  .login-hero { padding: 28px 20px; }
-  .login-form { padding: 24px 20px; }
-}
 
 /* ------------------------------------------------------------------ animations */
 @keyframes pageIn {
@@ -836,3 +847,487 @@ table th {
   .search-input { max-width: none; flex: 1; min-width: 0; }
   .toolbar .search-input { flex: 1 1 100%; }
 }
+
+/* ==========================================================================
+   LMP parity (2026-11-29): topbar controls, sidebar icons, bottom-nav
+   pill, gradient summary cards — ported from LicenseManagerPro
+   components/{Layout,ThemeToggle,LanguageMenu,ProfileMenu,
+   NotificationsBell,GlobalSearch,LiveIndicator}.css + styles/Dashboard.css.
+   Class names match LMP so the two apps render the same chrome.
+   ========================================================================== */
+
+/* Sidebar nav icons (LMP Layout.js: one 18px lucide icon per link). */
+.layout-nav-icon { display: inline-flex; flex-shrink: 0; }
+.layout-nav-icon svg { width: 18px; height: 18px; }
+.layout-nav-sublink .layout-nav-icon { opacity: 0.85; }
+/* LMP: no underline on menu hover (the global a:hover underline). */
+.layout-nav-link:hover, .layout-nav-link.active:hover, .layout-bottomnav-link:hover { text-decoration: none; }
+
+/* Shared 38px topbar control height (LMP v3.0.12 slice B): every
+   icon-button control and its wrapper is exactly 38px with
+   flex-centered content, so every glyph shares one center line. */
+.layout-topbar-btn {
+  height: 38px; padding: 0 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text);
+  font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: none;
+}
+.layout-topbar-btn:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: translateY(-1px); }
+
+/* ---- theme toggle: animated sun/moon icon button (LMP ThemeToggle.css) */
+.theme-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 38px;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 999px;
+  padding: 7px 10px; margin: 0; box-shadow: none;
+  transition: background-color 0.3s ease, transform 0.2s ease;
+}
+.theme-toggle:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.theme-toggle-track { position: relative; width: 18px; height: 18px; display: inline-block; overflow: hidden; }
+.theme-toggle-sun, .theme-toggle-moon {
+  position: absolute; inset: 0;
+  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease;
+}
+.theme-toggle-light .theme-toggle-sun { transform: rotate(0deg) scale(1); opacity: 1; }
+.theme-toggle-light .theme-toggle-moon { transform: rotate(90deg) scale(0.4); opacity: 0; }
+.theme-toggle-dark .theme-toggle-sun { transform: rotate(-90deg) scale(0.4); opacity: 0; }
+.theme-toggle-dark .theme-toggle-moon { transform: rotate(0deg) scale(1); opacity: 1; }
+.theme-toggle-auto {
+  font-size: 11px; font-weight: 800; color: var(--accent);
+  border: 1px solid var(--accent); border-radius: 999px;
+  padding: 1px 5px; line-height: 1.4;
+}
+/* The animated switch must not cross-fade the toggle glyphs themselves
+   (LMP index.css .theme-animating exclusion). */
+.theme-animating .theme-toggle-sun, .theme-animating .theme-toggle-moon, .theme-animating .theme-toggle-auto {
+  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease !important;
+}
+
+/* ---- language menu: globe icon button + dropdown (LMP LanguageMenu.css) */
+.language-menu { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: center; height: 38px; }
+.language-menu-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 38px; height: 38px; padding: 0; margin: 0;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 999px;
+  box-shadow: none; cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.language-menu-button:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.language-menu-button svg { flex-shrink: 0; }
+.language-menu-dropdown {
+  position: absolute; top: calc(100% + 10px); inset-inline-end: 0;
+  min-width: 176px; max-width: calc(100vw - 32px);
+  max-height: min(60vh, 320px); overflow-y: auto;
+  background: var(--glass-menu);
+  border: 1px solid var(--glass-border); border-radius: 18px;
+  box-shadow: var(--shadow-lg); padding: 8px; z-index: 300;
+  animation: lm-pop 0.18s ease;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+@keyframes lm-pop {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.language-menu-dropdown button {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: none; border: none; border-radius: 12px;
+  padding: 10px 12px; margin: 0; text-align: start;
+  color: var(--text); font-weight: 500; font-size: 14px; box-shadow: none;
+}
+.language-menu-dropdown button:hover { transform: none; box-shadow: none; background: var(--accent-soft); }
+.language-menu-dropdown button.active { color: var(--accent); font-weight: 700; }
+.language-menu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.language-menu-check { color: var(--accent); font-weight: 800; flex-shrink: 0; }
+
+/* ---- profile menu: avatar + dropdown (LMP ProfileMenu.css) */
+.profile-menu { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: center; height: 38px; }
+.profile-menu-button {
+  display: flex; align-items: center; justify-content: center;
+  width: 38px; height: 38px;
+  background: none; border: none; padding: 0; margin: 0; border-radius: 50%;
+  box-shadow: none; line-height: 0; cursor: pointer;
+}
+.profile-menu-button:hover { transform: none; box-shadow: none; }
+.profile-menu-avatar {
+  width: 36px; height: 36px; border-radius: 50%; object-fit: cover;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-gradient); color: #fff;
+  font-size: 14px; font-weight: 700;
+  border: 2px solid var(--accent-soft);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.profile-menu-button:hover .profile-menu-avatar { transform: scale(1.06); box-shadow: var(--shadow); }
+.profile-menu-dropdown {
+  position: absolute; top: calc(100% + 10px); inset-inline-end: 0;
+  width: 264px; max-width: calc(100vw - 32px); background: var(--glass-menu);
+  border: 1px solid var(--glass-border); border-radius: 18px;
+  box-shadow: var(--shadow-lg); padding: 8px; z-index: 300;
+  animation: pm-pop 0.18s ease;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+@keyframes pm-pop {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.profile-menu-head {
+  display: flex; gap: 12px; align-items: center;
+  padding: 10px; border-bottom: 1px solid var(--border); margin-bottom: 6px;
+}
+.profile-menu-head .profile-menu-avatar { width: 44px; height: 44px; font-size: 17px; }
+.profile-menu-head-text { display: flex; flex-direction: column; min-width: 0; }
+.profile-menu-name { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu-email { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu-role {
+  font-size: 11px; font-weight: 700; color: var(--accent);
+  background: var(--accent-soft); border-radius: 999px;
+  padding: 1px 8px; margin-top: 4px; align-self: flex-start;
+}
+.profile-menu-dropdown button {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: none; border: none; border-radius: 12px;
+  padding: 10px 12px; margin: 0; text-align: start;
+  color: var(--text); font-weight: 500; font-size: 14px; box-shadow: none;
+}
+.profile-menu-dropdown button:hover { transform: none; box-shadow: none; background: var(--accent-soft); }
+.profile-menu-logout { color: var(--danger) !important; }
+
+/* ---- notifications bell: 38px button, unread badge, portaled panel (LMP NotificationsBell.css) */
+.notif-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 38px; flex-shrink: 0; }
+.notif-bell-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px; height: 38px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: none;
+  cursor: pointer;
+}
+.notif-bell-btn:hover:not(:disabled) { box-shadow: var(--shadow); transform: none; }
+.bell-ringing svg { animation: bellRing 0.5s ease; transform-origin: top center; }
+@keyframes bellRing {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(14deg); }
+  40% { transform: rotate(-12deg); }
+  60% { transform: rotate(8deg); }
+  80% { transform: rotate(-6deg); }
+}
+.notif-badge { animation: badgePop 0.3s ease; }
+@keyframes badgePop {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+.notif-badge {
+  position: absolute;
+  top: -4px;
+  inset-inline-end: -4px;
+  min-width: 18px; height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.notif-panel {
+  position: fixed;
+  width: min(360px, calc(100vw - 24px));
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  z-index: 300;
+  animation: fadeIn 0.2s ease;
+  background: var(--glass-menu);
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  color: var(--text);
+}
+.notif-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-shrink: 0; }
+.notif-panel-head strong { color: var(--text); font-size: 15px; min-width: 0; }
+.notif-mark-all {
+  flex-shrink: 0; white-space: nowrap;
+  background: transparent;
+  color: var(--accent);
+  padding: 4px 8px;
+  font-size: 13px;
+  box-shadow: none;
+  border: none;
+  cursor: pointer;
+}
+.notif-mark-all:hover:not(:disabled) { box-shadow: none; transform: none; background: var(--surface-2); }
+.notif-empty { color: var(--muted); text-align: center; padding: 16px 0; margin: 0; }
+.notif-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.notif-item {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text);
+  box-shadow: none;
+  text-align: start;
+  font-weight: 400;
+  align-items: flex-start;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+}
+.notif-item:hover:not(:disabled) { background: var(--surface-2); box-shadow: none; transform: none; }
+.notif-item.unread { background: var(--accent-soft); }
+.notif-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; margin-top: 5px; background: var(--accent); }
+.notif-dot.notif-success { background: var(--success); }
+.notif-dot.notif-warning { background: var(--warning); }
+.notif-dot.notif-error { background: var(--danger); }
+.notif-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.notif-title { font-weight: 700; font-size: 14px; overflow-wrap: break-word; }
+.notif-message { font-size: 13px; color: var(--muted); overflow-wrap: break-word; }
+.notif-time { font-size: 12px; color: var(--muted-2); }
+.notif-view-all {
+  margin-top: 8px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: none;
+  border-radius: 16px;
+  padding: 10px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  width: 100%;
+  cursor: pointer;
+}
+.notif-view-all:hover:not(:disabled) { box-shadow: var(--shadow); transform: none; }
+
+/* ---- global search in the topbar (LMP GlobalSearch.css) */
+.layout-search { flex: 1; min-width: 0; display: flex; }
+.global-search { position: relative; flex: 1 1 320px; max-width: 460px; min-width: 160px; }
+@media (max-width: 640px) {
+  .global-search { min-width: 0; flex-basis: 120px; }
+}
+.global-search-box {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 12px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.3s ease;
+}
+.global-search-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.global-search-icon { color: var(--muted); font-size: 17px; line-height: 1; flex-shrink: 0; }
+.global-search-box input {
+  flex: 1; min-width: 0;
+  background: transparent; border: none; border-radius: 0;
+  padding: 9px 0; font-size: 14px; color: var(--text);
+}
+.global-search-box input:focus { outline: none; box-shadow: none; }
+.global-search-box input::-webkit-search-cancel-button { display: none; }
+.global-search-clear {
+  background: none; border: none; padding: 2px 6px; margin: 0;
+  color: var(--muted); font-size: 18px; line-height: 1; border-radius: 50%;
+  box-shadow: none; cursor: pointer; flex-shrink: 0;
+}
+.global-search-clear:hover { transform: none; box-shadow: none; background: var(--surface-2); color: var(--text); }
+.global-search-dropdown {
+  position: absolute; top: calc(100% + 8px); inset-inline-start: 0;
+  width: min(460px, calc(100vw - 32px));
+  background: var(--glass-menu);
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+  padding: 8px;
+  z-index: 300;
+  animation: gs-pop 0.18s ease;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+}
+@keyframes gs-pop {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.global-search-empty { padding: 14px; text-align: center; color: var(--muted); font-size: 14px; }
+.global-search-group-label {
+  padding: 8px 10px 4px; font-size: 12px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+}
+.global-search-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: none; border: none; border-radius: 12px;
+  padding: 9px 10px; margin: 0; text-align: start;
+  color: var(--text); box-shadow: none; font-weight: 400;
+  font-size: 14px; cursor: pointer;
+}
+.global-search-item:hover, .global-search-item.active {
+  transform: none; box-shadow: none; background: var(--accent-soft);
+}
+.global-search-item-icon { font-size: 16px; flex-shrink: 0; display: inline-flex; }
+.global-search-item-icon svg { width: 16px; height: 16px; }
+.global-search-item-text { display: flex; flex-direction: column; min-width: 0; }
+.global-search-item-title {
+  font-size: 14px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.global-search-item-sub {
+  font-size: 12px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .global-search { flex-basis: 160px; }
+}
+
+/* ---- mobile bottom nav: sliding pill + icons (LMP Layout.css v3.0.5) */
+.layout-bottomnav-indicator {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  transition: transform 0.25s ease, width 0.25s ease;
+  z-index: 0;
+  pointer-events: none;
+}
+.layout-bottomnav-icon { display: inline-flex; }
+.layout-bottomnav-icon svg { width: 20px; height: 20px; }
+
+/* ---- gradient summary cards (LMP Dashboard.css v3.0.5) */
+.dashboard-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px;
+  max-width: none;
+  margin: 0 0 8px;
+}
+.summary-box {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: start;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  padding: 20px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.summary-box.summary-box--violet { background: linear-gradient(135deg, color-mix(in srgb, #6D5DF6 30%, var(--glass)), color-mix(in srgb, #C1165E 22%, var(--glass))); }
+.summary-box.summary-box--blue { background: linear-gradient(135deg, color-mix(in srgb, #0284C7 30%, var(--glass)), color-mix(in srgb, #2563EB 22%, var(--glass))); }
+.summary-box.summary-box--green { background: linear-gradient(135deg, color-mix(in srgb, #16A34A 30%, var(--glass)), color-mix(in srgb, #0D9488 22%, var(--glass))); }
+.summary-box.summary-box--rose { background: linear-gradient(135deg, color-mix(in srgb, #F43F5E 30%, var(--glass)), color-mix(in srgb, #DB2777 22%, var(--glass))); }
+.summary-box:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+.summary-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 16px; background: var(--accent-gradient); color: #fff; box-shadow: 0 6px 16px rgba(109, 93, 246, 0.35); margin-bottom: 0; }
+.summary-icon svg { width: 22px; height: 22px; }
+.summary-text { min-width: 0; flex: 1; }
+.summary-text h2 { font-size: 14px; font-weight: 600; color: var(--muted); margin: 0 0 2px; }
+.summary-text p { font-size: 28px; font-weight: 800; line-height: 1.1; margin: 0; color: var(--text); }
+.summary-deco { position: absolute; inset-inline-end: -4px; top: 50%; transform: translateY(-50%); opacity: 0.14; pointer-events: none; color: var(--text); }
+.summary-deco svg { width: 72px; height: 72px; }
+@media (max-width: 640px) {
+  .dashboard-summary { grid-template-columns: 1fr 1fr; max-width: 1000px; gap: 8px; }
+  .summary-box { padding: 12px; gap: 8px; }
+  .summary-icon { width: 36px; height: 36px; border-radius: 12px; }
+  .summary-icon svg { width: 18px; height: 18px; }
+  .summary-text h2 { font-size: 12px; }
+  .summary-text p { font-size: 20px; }
+  .summary-deco svg { width: 48px; height: 48px; }
+}
+
+/* ---- off-limits components, restyled to the theme here (their files
+   may not be edited by this track, so the overrides live in styles.css):
+   - LiveBadge (src/live/): Tailwind slate text; LMP LiveIndicator is
+     12px var(--muted) with the time hidden ≤640px.
+   - InstallButton (src/pwa/): Tailwind slate borders; same 38px
+     topbar-control language as the other header buttons.
+   - ThemePicker toggle (src/components/ThemePicker.tsx): a slate text
+     pill; restyled as a 38px topbar control. Its text label stays
+     (tests assert it), only the chrome changes.
+   The .layout-topbar ancestor + later position in this file beat the
+   dark: Tailwind variants (equal specificity, later wins). */
+.layout-topbar [data-testid="live-badge"] {
+  color: var(--muted);
+  font-size: 12px;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  /* The time is the 3rd child when present (dot, label, time); when
+     there is no timestamp yet there is no 3rd child, so the label is
+     never hidden. (A :last-child selector would hide the label.) */
+  .layout-topbar [data-testid="live-badge"] > span:nth-child(3) { display: none; }
+}
+.layout-topbar [data-testid="install-button"] {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+.layout-topbar [data-testid="install-dismiss"] {
+  height: 38px;
+  width: 38px;
+  padding: 0;
+  border-radius: 999px;
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+.layout-topbar [data-testid="theme-picker-toggle"] {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none;
+}
+
+/* ---- code block: LMP pre (14px + thin accent scrollbar) */
+.code-block { font-size: 14px; scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+.code-block::-webkit-scrollbar { height: 8px; }
+.code-block::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 4px; }
+.code-block::-webkit-scrollbar-track { background: transparent; }
+
+/* ---- chart axis labels: LMP AXIS_TICK is 11px */
+.chart-axis { font-size: 11px; }
+
+/* Chart title label (LMP Dashboard.css v3.0.12): the text MUST be its
+   own span — a bare text node inside the inline-flex title becomes one
+   anonymous flex item that never wraps. Wraps to at most two lines. */
+.chart-title-label { flex: 1 1 auto; min-width: 0; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }

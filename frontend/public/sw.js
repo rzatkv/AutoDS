@@ -8,12 +8,20 @@
  * works fully offline once loaded).
  */
 
-const CACHE_NAME = "autods-v1";
+const CACHE_NAME = "autods-v2";
 const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
+    // Cache each shell asset on its own: the old bulk precache call
+    // rejects the whole install if a single asset fails (e.g. a 404),
+    // while a per-item add lets the worker install with whatever
+    // succeeded.
     event.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+        caches.open(CACHE_NAME).then((cache) =>
+            Promise.all(
+                APP_SHELL.map((url) => cache.add(url).catch(() => undefined))
+            )
+        )
     );
     self.skipWaiting();
 });

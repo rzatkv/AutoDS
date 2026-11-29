@@ -5,7 +5,10 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Vazirmatn', 'Inter', 'system-ui', 'sans-serif'],
+        // LMP parity: Poppins is the Latin UI font (LMP index.css body
+        // stack); Vazirmatn covers Persian via the html[lang="fa"] rule
+        // in styles.css. (Was Vazirmatn/Inter before.)
+        sans: ['Poppins', 'Vazirmatn', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
       },
       colors: {
         brand: {

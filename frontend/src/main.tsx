@@ -1,10 +1,18 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import '@fontsource/vazirmatn/400.css'
+import '@fontsource/vazirmatn/500.css'
 import '@fontsource/vazirmatn/700.css'
-import '@fontsource/inter/400.css'
-import '@fontsource/inter/700.css'
+// LMP parity: Latin text renders in Poppins (LMP index.css body stack),
+// Persian in Vazirmatn (html[lang="fa"] rule in styles.css). Inter was
+// the previous Latin font and is no longer referenced.
+import '@fontsource/poppins/400.css'
+import '@fontsource/poppins/500.css'
+import '@fontsource/poppins/600.css'
+import '@fontsource/poppins/700.css'
+import '@fontsource/poppins/800.css'
 import './styles.css'
+import './login.css'
 import App from './App'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Bell, Server, ShieldCheck, ShieldOff, TrendingUp } from 'lucide-react'
 import { apiGet, apiPost } from './api'
 import { useApp } from './context'
 import { formatBytes, t } from './i18n'
@@ -260,7 +261,7 @@ export function DashboardPage() {
   return (
     <>
       <PageIntro title={t(lang, 'dashboard')} note={t(lang, 'mockOnly')} />
-      <Card title={t(lang, 'usageTrend')} testId="dashboard-chart-card" wide>
+      <Card title={t(lang, 'usageTrend')} icon={<TrendingUp size={16} />} testId="dashboard-chart-card" wide>
         <LoadState loading={series.loading} error={series.error} onRetry={series.retry} />
         {!series.loading && !series.error && (
           <Chart
@@ -276,26 +277,27 @@ export function DashboardPage() {
       <AlertsWidget />
       <ServiceStatusWidget />
       <ReportsWidget />
-      <Card title={t(lang, 'summary')} testId="dashboard-summary">
-        <dl className="stat-list">
-          <div className="stat-row">
-            <dt>{t(lang, 'services')}</dt>
-            <dd>{services.data.services.length}</dd>
+      {/* LMP gradient summary cards (Dashboard.css v3.0.5): a 44px
+          gradient icon chip, a muted label, a big number and a large
+          decorative icon — NOT the plain stat-list rows this used to
+          be. Pinned full-width above the widget grid, like LMP. */}
+      <div className="dashboard-summary col-span-full" data-testid="dashboard-summary">
+        {([
+          { tone: 'violet', icon: <Server size={20} />, label: t(lang, 'services'), value: services.data.services.length },
+          { tone: 'rose', icon: <Bell size={20} />, label: t(lang, 'alerts'), value: alerts.data.alerts.length },
+          { tone: 'green', icon: <ShieldCheck size={20} />, label: t(lang, 'active'), value: services.data.services.filter((s) => s.status === 'active').length },
+          { tone: 'blue', icon: <ShieldOff size={20} />, label: t(lang, 'suspended'), value: services.data.services.filter((s) => s.status !== 'active').length },
+        ] as const).map((box) => (
+          <div key={box.label} className={`summary-box summary-box--${box.tone}`}>
+            <span className="summary-icon">{box.icon}</span>
+            <span className="summary-text">
+              <h2>{box.label}</h2>
+              <p>{box.value}</p>
+            </span>
+            <span className="summary-deco" aria-hidden="true">{box.icon}</span>
           </div>
-          <div className="stat-row">
-            <dt>{t(lang, 'alerts')}</dt>
-            <dd>{alerts.data.alerts.length}</dd>
-          </div>
-          <div className="stat-row">
-            <dt>{t(lang, 'active')}</dt>
-            <dd>{services.data.services.filter((s) => s.status === 'active').length}</dd>
-          </div>
-          <div className="stat-row">
-            <dt>{t(lang, 'suspended')}</dt>
-            <dd>{services.data.services.filter((s) => s.status !== 'active').length}</dd>
-          </div>
-        </dl>
-      </Card>
+        ))}
+      </div>
     </>
   )
 }

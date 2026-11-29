@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fireEvent, render, screen } from '@testing-library/react'
 import App from '../App'
 import {
@@ -80,6 +82,37 @@ describe('ported LMP presets', () => {
   it('light accents are all distinct (LMP 40-preset correction)', () => {
     const accents = THEME_PRESETS.map((p) => p.light.accent)
     expect(new Set(accents).size).toBe(40)
+  })
+
+  it('presets are byte-identical to LMP theme.js (no drift)', () => {
+    // The port was verified by script once; this pins it so any later
+    // edit to either side fails loudly instead of drifting silently.
+    const lmpPath = join(process.cwd(), '..', 'license-manager-pro', 'frontend', 'src', 'theme.js')
+    let src: string
+    try {
+      src = readFileSync(lmpPath, 'utf8')
+    } catch {
+      // The LMP repo is not checked out next to AutoDS in this
+      // environment — the structural preset tests above still pin the
+      // port; the byte check runs wherever both repos are present.
+      console.warn(`LMP repo not found at ${lmpPath} — skipping byte-identical preset check`)
+      return
+    }
+    const start = src.indexOf('export const THEME_PRESETS = [')
+    expect(start, 'THEME_PRESETS in LMP theme.js').toBeGreaterThanOrEqual(0)
+    const bracket = src.indexOf('[', start)
+    let depth = 0
+    let end = -1
+    for (let i = bracket; i < src.length; i++) {
+      if (src[i] === '[') depth++
+      else if (src[i] === ']') {
+        depth--
+        if (depth === 0) { end = i + 1; break }
+      }
+    }
+    expect(end, 'matching close bracket').toBeGreaterThan(0)
+    const lmpPresets = new Function(`return (${src.slice(bracket, end)})`)() as unknown
+    expect(lmpPresets).toEqual(THEME_PRESETS)
   })
 })
 
@@ -180,6 +213,9 @@ describe('theme picker', () => {
     renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('theme-picker-toggle'))
     fireEvent.click(screen.getByTestId('theme-mode-auto'))
+    // LMP cycle: auto -> light -> dark (two clicks from auto).
+    fireEvent.click(screen.getByTestId('theme-toggle'))
+    expect(document.documentElement.dataset.theme).toBe('light')
     fireEvent.click(screen.getByTestId('theme-toggle'))
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(screen.getByTestId('theme-mode-dark')).toHaveAttribute('aria-pressed', 'true')
@@ -189,6 +225,76 @@ describe('theme picker', () => {
     renderAuthed('dashboard')
     expect(screen.getByTestId('theme-picker-toggle')).toHaveTextContent('انتخاب تم')
     fireEvent.click(screen.getByTestId('language-toggle'))
+    fireEvent.click(screen.getByTestId('language-option-en'))
     expect(screen.getByTestId('theme-picker-toggle')).toHaveTextContent('Choose theme')
+  })
+
+  it('has an explicit close button inside the panel that closes the dialog', () => {
+    renderAuthed('dashboard')
+    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
+    const closeBtn = screen.getByTestId('theme-picker-close')
+    expect(closeBtn).toBeInTheDocument()
+    // The button lives inside the dialog panel (not in the header).
+    expect(screen.getByTestId('theme-picker')).toContainElement(closeBtn)
+    expect(closeBtn).toHaveAttribute('aria-label', 'بستن')
+    fireEvent.click(closeBtn)
+    expect(screen.queryByTestId('theme-picker')).not.toBeInTheDocument()
+  })
+
+  it('still closes via backdrop click and via Escape', () => {
+    renderAuthed('dashboard')
+    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
+    fireEvent.click(screen.getByTestId('theme-picker-backdrop'))
+    expect(screen.queryByTestId('theme-picker')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('theme-picker')).not.toBeInTheDocument()
+  })
+})
+
+/**
+ * Structural CSS checks. Vitest runs with css:false, so jsdom never
+ * applies styles.css — layout bugs (grid blowout, off-screen panel)
+ * cannot be caught by computed style. Instead these tests pin the
+ * rules the fixes depend on directly in the stylesheet source.
+ */
+describe('layout CSS guards (structural)', () => {
+  // Vitest runs with css:false, so jsdom never applies styles.css —
+  // layout bugs (grid blowout, off-screen panel) cannot be caught by
+  // computed style. These tests pin the rules the fixes depend on by
+  // reading the stylesheet source from disk (resolved from the package
+  // root, which is vitest's working directory).
+  const css: string = readFileSync(join(process.cwd(), 'src/styles.css'), 'utf8')
+
+  function ruleBlock(selector: string): string {
+    const start = css.indexOf(selector)
+    expect(start, `${selector} rule exists in styles.css`).toBeGreaterThanOrEqual(0)
+    const end = css.indexOf('}', start)
+    return css.slice(start, end)
+  }
+
+  it('grid children can shrink below their min-content (services table clip)', () => {
+    // .page-grid tracks are minmax(0,1fr), but a grid item's default
+    // min-width:auto is its content's min-content width — a wide table
+    // forces the .col-span-full item past the viewport and
+    // .layout-content's overflow-x:hidden clips the RTL left columns.
+    expect(ruleBlock('.page-grid > *')).toMatch(/min-width:\s*0/)
+  })
+
+  it('table wrapper is constrained so its own overflow:auto engages', () => {
+    const block = ruleBlock('.table-wrap')
+    expect(block).toMatch(/overflow:\s*auto/)
+    expect(block).toMatch(/max-width:\s*100%/)
+    expect(block).toMatch(/min-width:\s*0/)
+  })
+
+  it('theme picker panel is fixed to the viewport with safe insets', () => {
+    const block = ruleBlock('.theme-picker-panel')
+    expect(block).toMatch(/position:\s*fixed/)
+    expect(block).toMatch(/left:\s*12px/)
+    expect(block).toMatch(/right:\s*12px/)
+    expect(block).toMatch(/max-width:\s*560px/)
+    expect(block).toMatch(/max-height:\s*calc\(100dvh/)
+    expect(block).not.toMatch(/position:\s*absolute/)
   })
 })

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Bell, FileText, Gauge, Server } from 'lucide-react'
 import { formatBytes, t } from '../i18n'
 import { useApp } from '../context'
 import { usedPercentOf, type Alert, type ServiceItem, type UsageSummary } from '../mockData'
@@ -29,8 +30,12 @@ export function useLiveQuery<T>(path: string, fallback: T) {
   }
 }
 
-export function Card({ title, children, testId, wide }: {
+/** Glass card with an LMP-style centred title: a 28px gradient icon
+ * chip + the title text (LMP Dashboard.css .chart-card h3). The icon
+ * is optional so plain cards keep working. */
+export function Card({ title, icon, children, testId, wide }: {
   title: string
+  icon?: ReactNode
   children: ReactNode
   testId?: string
   wide?: boolean
@@ -40,7 +45,10 @@ export function Card({ title, children, testId, wide }: {
       data-testid={testId}
       className={`glass-card chart-card${wide ? ' chart-card-wide' : ''}`}
     >
-      <h3 className="chart-title">{title}</h3>
+      <h3 className="chart-title">
+        {icon && <span className="chart-title-icon">{icon}</span>}
+        <span className="chart-title-label">{title}</span>
+      </h3>
       {children}
     </section>
   )
@@ -76,7 +84,7 @@ export function UsageWidget() {
     remaining_bytes: 0, used_percent: 0, is_incomplete: false,
   })
   return (
-    <Card title={t(lang, 'usage')} testId="usage-widget">
+    <Card title={t(lang, 'usage')} icon={<Gauge size={16} />} testId="usage-widget">
       <dl className="stat-list">
         <div className="stat-row">
           <dt>{t(lang, 'totalQuota')}</dt>
@@ -114,7 +122,7 @@ export function AlertsWidget() {
   const { lang } = useApp()
   const { data } = useLiveQuery<{ alerts: Alert[] }>('/usage/alerts', { alerts: [] })
   return (
-    <Card title={t(lang, 'alerts')} testId="alerts-widget">
+    <Card title={t(lang, 'alerts')} icon={<Bell size={16} />} testId="alerts-widget">
       {data.alerts.length === 0 ? (
         <p data-testid="no-alerts" className="dashboard-empty">{t(lang, 'noAlerts')}</p>
       ) : (
@@ -138,7 +146,7 @@ export function ServiceStatusWidget() {
     '/services', { services: [] },
   )
   return (
-    <Card title={t(lang, 'serviceStatus')} testId="service-status-widget">
+    <Card title={t(lang, 'serviceStatus')} icon={<Server size={16} />} testId="service-status-widget">
       <ul className="service-status-list">
         {data.services.map((service) => (
           <li key={service.public_id} className="service-status-row">
@@ -179,7 +187,7 @@ export function ReportsWidget() {
     '/reports/usage', { rows: [] },
   )
   return (
-    <Card title={t(lang, 'reports')} testId="reports-widget">
+    <Card title={t(lang, 'reports')} icon={<FileText size={16} />} testId="reports-widget">
       <ul className="stat-list">
         {data.rows.slice(0, 5).map((row) => (
           <li key={row.period} className="stat-row">

@@ -3,6 +3,7 @@ import { act, render, renderHook, screen } from '@testing-library/react'
 import { useLiveData } from '../live/useLiveData'
 import {
   getLiveMock,
+  getLiveMockState,
   peakFor,
   resetLiveMock,
   seedMockState,
@@ -107,27 +108,59 @@ describe('liveMock simulation', () => {
       expect(peak.peak_bytes).toBe(Math.max(...next.daily.map((p) => p.bytes_total)))
       state = next
     }
-    // After 20 ticks at +0.1% of quota each, used is visibly higher (~+2%).
-    expect(totalUsedBytes(state)).toBeGreaterThan(SEED_USED * 1.01)
+    // After 20 ticks at ~2.75-5.5 MB each, used is only slightly higher
+    // (~+55-110 MB on a 307.2 GiB total — about +0.03%, not +2%).
+    const added = totalUsedBytes(state) - SEED_USED
+    expect(added).toBeGreaterThan(0)
+    expect(added).toBeLessThanOrEqual(20 * 5_500_000)
   })
 
-  it('rolls the daily series: appends one day per tick, drops the oldest, keeps 14 points', () => {
+  it('grows ~2-4 GB per hour of demo time (720 ticks), never ~90 GB in a minute', () => {
+    for (const randomValue of [0, 0.5, 0.999]) {
+      let state = seedMockState()
+      for (let i = 0; i < 720; i++) state = tickMockState(state, () => randomValue)
+      const added = totalUsedBytes(state) - SEED_USED
+      // 720 ticks x ~2.75-5.5 MB: roughly 2-4 GB per hour.
+      expect(added).toBeGreaterThan(1_900_000_000)
+      expect(added).toBeLessThan(4_000_000_000)
+    }
+    // One minute of demo time (12 ticks) adds at most ~66 MB.
     let state = seedMockState()
+    for (let i = 0; i < 12; i++) state = tickMockState(state, () => 0.999)
+    expect(totalUsedBytes(state) - SEED_USED).toBeLessThan(70_000_000)
+  })
+
+  it('keeps the daily series on its fixed seed window: periods never move, only the last value inches up', () => {
+    const seedPeriods = seedMockState().daily.map((point) => point.period)
+    expect(seedPeriods).toHaveLength(14)
+    expect(seedPeriods[0]).toBe('2026-11-18')
+    expect(seedPeriods[seedPeriods.length - 1]).toBe('2026-12-01')
+    let state = seedMockState()
+    const lastBefore = state.daily[state.daily.length - 1].bytes_total
+    for (let i = 0; i < 50; i++) {
+      state = tickMockState(state, () => 0.5)
+    }
     expect(state.daily).toHaveLength(14)
+    expect(state.daily.map((point) => point.period)).toEqual(seedPeriods)
     expect(state.daily[state.daily.length - 1].period).toBe('2026-12-01')
-    state = tickMockState(state, () => 0.5)
-    expect(state.daily).toHaveLength(14)
-    expect(state.daily[state.daily.length - 1].period).toBe('2026-12-02')
-    expect(state.daily[0].period).toBe('2026-11-19')
-    state = tickMockState(state, () => 0.5)
-    expect(state.daily[state.daily.length - 1].period).toBe('2026-12-03')
-    expect(state.daily).toHaveLength(14)
+    // Today's flow accumulates: the last point's value grows, its period doesn't.
+    expect(state.daily[state.daily.length - 1].bytes_total).toBeGreaterThan(lastBefore)
+    // Earlier points are untouched by ticks.
+    expect(state.daily.slice(0, -1)).toEqual(seedMockState().daily.slice(0, -1))
+    // A fresh re-seed shows the identical window (no real current date leaks in).
+    resetLiveMock()
+    const reseeded = getLiveMock('/usage/series?granularity=daily') as {
+      rows: Array<{ period: string }>
+    }
+    expect(reseeded.rows.map((row) => row.period)).toEqual(seedPeriods)
   })
 
   it('adds an alert when used crosses the 50% threshold', () => {
     const seed = seedMockState()
-    // Scale every service so the total sits just below 50% of quota.
-    const factor = (seed.totalQuotaBytes * 0.499) / totalUsedBytes(seed)
+    // Scale every service so the total sits 2 MB below 50% of quota —
+    // one tick at the new ~2.75-5.5 MB rate crosses it.
+    const target = seed.totalQuotaBytes * 0.5 - 2_000_000
+    const factor = target / totalUsedBytes(seed)
     const nearThreshold = {
       ...seed,
       services: seed.services.map((service) => ({
@@ -147,12 +180,13 @@ describe('liveMock simulation', () => {
 
   it('occasionally flips an alert severity', () => {
     const seed = seedMockState()
-    // Random calls per tick, in order: growth fraction, daily-series value,
-    // flip chance (< 0.1 flips), flip index.
-    const flipped = tickMockState(seed, sequenceRandom([0.5, 0.5, 0.05, 0]))
+    // Random calls per tick, in order: growth fraction, flip chance
+    // (< 0.1 flips), flip index. (The daily series no longer consumes
+    // a random call: its last point just grows by the tick's delta.)
+    const flipped = tickMockState(seed, sequenceRandom([0.5, 0.05, 0]))
     expect(flipped.alerts[0].severity).not.toBe(seed.alerts[0].severity)
     expect(flipped.alerts[0].severity).toBe('warning')
-    const calm = tickMockState(seed, sequenceRandom([0.5, 0.5, 0.9]))
+    const calm = tickMockState(seed, sequenceRandom([0.5, 0.9]))
     expect(calm.alerts).toEqual(seed.alerts)
   })
 
@@ -265,15 +299,46 @@ describe('useLiveData hook', () => {
     expect(result.current.data?.used_bytes ?? 0).toBeGreaterThan(beforeHide)
   })
 
-  it('refresh() fetches immediately without waiting for the interval', async () => {
+  it('advances the simulation exactly once per 5s no matter how many hooks are mounted', async () => {
+    const hookA = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    const hookB = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    const hookC = renderHook(() => useLiveData<{ services: unknown[] }>('/services'))
+    await flush()
+    expect(getLiveMockState().tick).toBe(0)
+    await advance(5000)
+    // Three hooks, one shared ticker: exactly one tick, not three.
+    expect(getLiveMockState().tick).toBe(1)
+    // All hooks read the same singleton state.
+    expect(hookA.result.current.data?.used_bytes).toBe(
+      hookB.result.current.data?.used_bytes,
+    )
+    await advance(10000)
+    expect(getLiveMockState().tick).toBe(3)
+    // The daily window never slides while the hooks poll.
+    const series = getLiveMock('/usage/series?granularity=daily') as {
+      rows: Array<{ period: string }>
+    }
+    expect(series.rows.map((row) => row.period)[0]).toBe('2026-11-18')
+    expect(series.rows.map((row) => row.period)[series.rows.length - 1]).toBe('2026-12-01')
+    hookA.unmount()
+    hookB.unmount()
+    hookC.unmount()
+  })
+
+  it('refresh() re-reads immediately without advancing the simulation', async () => {
     const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
     await flush()
+    await advance(5000)
     const before = result.current.data?.used_bytes ?? 0
+    const updatedBefore = result.current.lastUpdated?.getTime() ?? 0
+    await advance(1000)
     act(() => {
       result.current.refresh()
     })
     await flush()
-    expect(result.current.data?.used_bytes ?? 0).toBeGreaterThan(before)
+    // Same state (no tick fired between), but lastUpdated moved to now.
+    expect(result.current.data?.used_bytes).toBe(before)
+    expect(result.current.lastUpdated?.getTime() ?? 0).toBeGreaterThan(updatedBefore)
   })
 
   it('advances lastUpdated on every successful tick', async () => {
