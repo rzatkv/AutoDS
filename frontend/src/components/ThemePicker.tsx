@@ -32,7 +32,7 @@ function presetLabel(id: string): string {
  * (see theme.ts); it stays in sync with the header light/dark toggle
  * via the `autods-theme-change` window event.
  */
-export function ThemePicker() {
+export function ThemePicker({ toggleTestId = 'theme-picker-toggle' }: { toggleTestId?: string }) {
   const { lang } = useApp()
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<ThemeMode>(initialMode)
@@ -104,7 +104,7 @@ export function ThemePicker() {
     <div className="relative">
       <button
         type="button"
-        data-testid="theme-picker-toggle"
+        data-testid={toggleTestId}
         aria-label={t(lang, 'themePicker')}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}

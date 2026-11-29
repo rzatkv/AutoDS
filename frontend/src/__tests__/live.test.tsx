@@ -1,0 +1,412 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, render, renderHook, screen } from '@testing-library/react'
+import { useLiveData } from '../live/useLiveData'
+import {
+  getLiveMock,
+  peakFor,
+  resetLiveMock,
+  seedMockState,
+  summaryFor,
+  tickMockState,
+  topConsumersFor,
+  totalUsedBytes,
+} from '../live/liveMock'
+import { LiveBadge } from '../live/LiveBadge'
+import { LiveProvider, useLive } from '../live/LiveProvider'
+import type { UsageSummary } from '../mockData'
+
+const SEED_USED = 329853488332 // 307.2 GiB
+const SEED_QUOTA = 1099511627776 // 1024 GiB
+
+/** Flush pending promise microtasks inside act. */
+async function flush() {
+  await act(async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
+
+/** Advance fake timers, flushing promise work between ticks. */
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
+/** Deterministic random source cycling through the given values. */
+function sequenceRandom(values: number[]): () => number {
+  let index = 0
+  return () => values[index++ % values.length]
+}
+
+function setHidden(hidden: boolean) {
+  Object.defineProperty(document, 'hidden', {
+    configurable: true,
+    get: () => hidden,
+  })
+}
+
+function setVisibleAndDispatch() {
+  setHidden(false)
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+function setHiddenAndDispatch() {
+  setHidden(true)
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+describe('liveMock simulation', () => {
+  it('seeds from mockGet with the headline totals (1024 GiB quota, 307.2 GiB used)', () => {
+    const state = seedMockState()
+    expect(state.totalQuotaBytes).toBe(SEED_QUOTA)
+    expect(totalUsedBytes(state)).toBe(SEED_USED)
+    const summary = summaryFor(state)
+    expect(summary.used_bytes).toBe(SEED_USED)
+    expect(summary.quota_bytes).toBe(SEED_QUOTA)
+    expect(summary.remaining_bytes).toBe(SEED_QUOTA - SEED_USED)
+    expect(summary.used_percent).toBe(30)
+  })
+
+  it('keeps per-service used summing exactly to the total at seed', () => {
+    const state = seedMockState()
+    expect(state.services.length).toBe(6)
+    const sum = state.services.reduce((total, service) => total + service.used_bytes, 0)
+    expect(sum).toBe(totalUsedBytes(state))
+    expect(sum).toBe(SEED_USED)
+  })
+
+  it('advances used-bytes monotonically and keeps totals reconciled across ticks', () => {
+    const random = () => 0.5
+    let state = seedMockState()
+    for (let i = 0; i < 20; i++) {
+      const before = JSON.stringify(state)
+      const next = tickMockState(state, random)
+      // Pure: the input state is never mutated.
+      expect(JSON.stringify(state)).toBe(before)
+      expect(totalUsedBytes(next)).toBeGreaterThan(totalUsedBytes(state))
+      // Totals reconcile: summary derives from the exact service sum.
+      const summary = summaryFor(next)
+      const sum = next.services.reduce((total, s) => total + s.used_bytes, 0)
+      expect(summary.used_bytes).toBe(sum)
+      expect(summary.remaining_bytes).toBe(next.totalQuotaBytes - sum)
+      expect(summary.used_percent).toBe(Math.round((sum / next.totalQuotaBytes) * 1000) / 10)
+      expect(summary.used_bytes).toBeLessThanOrEqual(next.totalQuotaBytes)
+      for (const service of next.services) {
+        expect(service.used_bytes).toBeLessThanOrEqual(service.monthly_quota_bytes)
+      }
+      // Analyzer views reconcile with the same state.
+      const top = topConsumersFor(next)
+      expect(top[0].bytes_total).toBe(
+        Math.max(...next.services.map((s) => s.used_bytes)),
+      )
+      expect(top.map((row) => row.bytes_total)).toEqual(
+        [...next.services].sort((a, b) => b.used_bytes - a.used_bytes).map((s) => s.used_bytes),
+      )
+      const peak = peakFor(next)
+      expect(peak.peak_bytes).toBe(Math.max(...next.daily.map((p) => p.bytes_total)))
+      state = next
+    }
+    // After 20 ticks at +0.1% of quota each, used is visibly higher (~+2%).
+    expect(totalUsedBytes(state)).toBeGreaterThan(SEED_USED * 1.01)
+  })
+
+  it('rolls the daily series: appends one day per tick, drops the oldest, keeps 14 points', () => {
+    let state = seedMockState()
+    expect(state.daily).toHaveLength(14)
+    expect(state.daily[state.daily.length - 1].period).toBe('2026-12-01')
+    state = tickMockState(state, () => 0.5)
+    expect(state.daily).toHaveLength(14)
+    expect(state.daily[state.daily.length - 1].period).toBe('2026-12-02')
+    expect(state.daily[0].period).toBe('2026-11-19')
+    state = tickMockState(state, () => 0.5)
+    expect(state.daily[state.daily.length - 1].period).toBe('2026-12-03')
+    expect(state.daily).toHaveLength(14)
+  })
+
+  it('adds an alert when used crosses the 50% threshold', () => {
+    const seed = seedMockState()
+    // Scale every service so the total sits just below 50% of quota.
+    const factor = (seed.totalQuotaBytes * 0.499) / totalUsedBytes(seed)
+    const nearThreshold = {
+      ...seed,
+      services: seed.services.map((service) => ({
+        ...service,
+        used_bytes: Math.floor(service.used_bytes * factor),
+      })),
+    }
+    expect(totalUsedBytes(nearThreshold) / seed.totalQuotaBytes).toBeLessThan(0.5)
+    const next = tickMockState(nearThreshold, () => 0.999)
+    expect(totalUsedBytes(next) / seed.totalQuotaBytes).toBeGreaterThanOrEqual(0.5)
+    expect(next.alerts).toHaveLength(seed.alerts.length + 1)
+    const added = next.alerts[next.alerts.length - 1]
+    expect(added.threshold_percent).toBe(50)
+    expect(added.severity).toBe('info')
+    expect(added.id).not.toBe(seed.alerts[seed.alerts.length - 1].id)
+  })
+
+  it('occasionally flips an alert severity', () => {
+    const seed = seedMockState()
+    // Random calls per tick, in order: growth fraction, daily-series value,
+    // flip chance (< 0.1 flips), flip index.
+    const flipped = tickMockState(seed, sequenceRandom([0.5, 0.5, 0.05, 0]))
+    expect(flipped.alerts[0].severity).not.toBe(seed.alerts[0].severity)
+    expect(flipped.alerts[0].severity).toBe('warning')
+    const calm = tickMockState(seed, sequenceRandom([0.5, 0.5, 0.9]))
+    expect(calm.alerts).toEqual(seed.alerts)
+  })
+
+  it('getLiveMock returns reconciled values for every path the pages call', () => {
+    resetLiveMock()
+    const summary = getLiveMock('/usage/summary') as UsageSummary
+    const { services } = getLiveMock('/services') as {
+      services: Array<{ public_id: string; used_bytes: number }>
+    }
+    expect(summary.used_bytes).toBe(
+      services.reduce((total, service) => total + service.used_bytes, 0),
+    )
+    const dashboard = getLiveMock('/usage/dashboard') as {
+      summary: UsageSummary
+      charts: { daily: Array<{ period: string }> }
+      alerts: unknown[]
+    }
+    expect(dashboard.summary.used_bytes).toBe(summary.used_bytes)
+    const series = getLiveMock('/usage/series?granularity=daily') as {
+      rows: Array<{ period: string }>
+    }
+    expect(dashboard.charts.daily).toEqual(series.rows)
+    const weekly = getLiveMock('/usage/series?granularity=weekly') as {
+      rows: Array<{ period: string }>
+    }
+    expect(weekly.rows).toHaveLength(6)
+    const serviceUsage = getLiveMock('/services/1/usage/daily') as {
+      rows: Array<{ period: string; bytes_total: number }>
+    }
+    expect(serviceUsage.rows).toHaveLength(14)
+    expect(serviceUsage.rows.map((row) => row.period)).toEqual(
+      series.rows.map((row) => row.period),
+    )
+    const top = getLiveMock('/reports/top-consumers') as {
+      rows: Array<{ public_id: string; bytes_total: number }>
+    }
+    expect(top.rows[0].bytes_total).toBe(
+      Math.max(...services.map((service) => service.used_bytes)),
+    )
+    const peak = getLiveMock('/reports/peak-analysis') as {
+      peak_period: string
+      peak_bytes: number
+    }
+    const dailyRows = getLiveMock('/usage/series?granularity=daily') as {
+      rows: Array<{ period: string; bytes_total: number }>
+    }
+    expect(peak.peak_bytes).toBe(Math.max(...dailyRows.rows.map((row) => row.bytes_total)))
+    // Non-live paths fall through to the static mock.
+    const devices = getLiveMock('/devices') as { devices: Array<{ hostname: string }> }
+    expect(devices.devices[0].hostname).toBe('srv-01')
+    const unknown = getLiveMock('/no-such-endpoint') as Record<string, unknown>
+    expect(unknown.rows).toEqual([])
+  })
+})
+
+describe('useLiveData hook', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    resetLiveMock()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    if ('hidden' in document) {
+      // @ts-expect-error removing the test-only own property
+      delete document.hidden
+    }
+  })
+
+  it('fetches initially via apiGet with mock source and sets lastUpdated', async () => {
+    const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    expect(result.current.data?.used_bytes).toBe(SEED_USED)
+    expect(result.current.source).toBe('mock')
+    expect(result.current.lastUpdated).not.toBeNull()
+    expect(result.current.live).toBe(true)
+  })
+
+  it('polls every 5s in mock mode and the data visibly advances', async () => {
+    const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    const first = result.current.data?.used_bytes ?? 0
+    await advance(5000)
+    const second = result.current.data?.used_bytes ?? 0
+    expect(second).toBeGreaterThan(first)
+    await advance(5000)
+    const third = result.current.data?.used_bytes ?? 0
+    expect(third).toBeGreaterThan(second)
+    expect(result.current.lastUpdated).not.toBeNull()
+  })
+
+  it('pauses while hidden and ticks immediately on becoming visible again', async () => {
+    const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    const beforeHide = result.current.data?.used_bytes ?? 0
+    act(() => {
+      setHiddenAndDispatch()
+    })
+    expect(result.current.live).toBe(false)
+    await advance(30000)
+    expect(result.current.data?.used_bytes).toBe(beforeHide)
+    // Becoming visible ticks at once, without advancing the timers.
+    act(() => {
+      setVisibleAndDispatch()
+    })
+    await flush()
+    expect(result.current.live).toBe(true)
+    expect(result.current.data?.used_bytes ?? 0).toBeGreaterThan(beforeHide)
+  })
+
+  it('refresh() fetches immediately without waiting for the interval', async () => {
+    const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    const before = result.current.data?.used_bytes ?? 0
+    act(() => {
+      result.current.refresh()
+    })
+    await flush()
+    expect(result.current.data?.used_bytes ?? 0).toBeGreaterThan(before)
+  })
+
+  it('advances lastUpdated on every successful tick', async () => {
+    const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    const first = result.current.lastUpdated?.getTime() ?? 0
+    await advance(5000)
+    const second = result.current.lastUpdated?.getTime() ?? 0
+    expect(second - first).toBe(5000)
+  })
+
+  it('keeps old data and lastUpdated when a fetch fails in real mode', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    const summary = {
+      service_id: 1,
+      public_id: 'ADS-SRV-2026-000001',
+      quota_bytes: SEED_QUOTA,
+      used_bytes: SEED_USED,
+      remaining_bytes: SEED_QUOTA - SEED_USED,
+      used_percent: 30,
+      is_incomplete: false,
+    }
+    const fetchMock = vi.fn(async () => {
+      if (fetchMock.mock.calls.length === 1) {
+        return { ok: true, json: async () => summary }
+      }
+      throw new Error('network down')
+    })
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+    const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.source).toBe('api')
+    expect(result.current.data?.used_bytes).toBe(SEED_USED)
+    const updatedAt = result.current.lastUpdated
+    // Real mode polls every 30s, not every 5s.
+    await advance(5000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await advance(25000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    // Failed tick: old data and lastUpdated are kept, polling stays live.
+    expect(result.current.data?.used_bytes).toBe(SEED_USED)
+    expect(result.current.lastUpdated).toBe(updatedAt)
+    expect(result.current.live).toBe(true)
+  })
+
+  it('stops polling after unmount', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ used_percent: 30 }),
+    }))
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+    const { unmount } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    unmount()
+    await advance(60000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('LiveProvider and LiveBadge', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    resetLiveMock()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    if ('hidden' in document) {
+      // @ts-expect-error removing the test-only own property
+      delete document.hidden
+    }
+  })
+
+  function Probe() {
+    const { lastUpdated, live } = useLive()
+    return (
+      <div data-testid="probe">
+        {live ? 'live' : 'paused'}|{lastUpdated ? lastUpdated.toISOString() : 'none'}
+      </div>
+    )
+  }
+
+  function Harness() {
+    useLiveData<UsageSummary>('/usage/summary')
+    return <Probe />
+  }
+
+  it('reports the hook status to the provider for the header badge', async () => {
+    render(
+      <LiveProvider>
+        <Harness />
+      </LiveProvider>,
+    )
+    await flush()
+    const probe = screen.getByTestId('probe')
+    expect(probe).toHaveTextContent(/^live\|/)
+    expect(probe.textContent).not.toContain('none')
+    const first = probe.textContent ?? ''
+    await advance(5000)
+    expect(screen.getByTestId('probe').textContent).not.toBe(first)
+  })
+
+  it('useLive defaults to not-live with no lastUpdated outside a provider', () => {
+    render(<Probe />)
+    expect(screen.getByTestId('probe')).toHaveTextContent('paused|none')
+  })
+
+  it('renders labels and the last-updated time', () => {
+    const updated = new Date('2026-11-29T12:34:56Z')
+    render(
+      <LiveBadge
+        labels={{ live: 'Live', updated: 'Updated' }}
+        lastUpdated={updated}
+        live
+      />,
+    )
+    const badge = screen.getByTestId('live-badge')
+    expect(badge).toHaveTextContent('Live')
+    expect(badge).toHaveTextContent('Updated')
+    expect(badge).toHaveTextContent(updated.toLocaleTimeString())
+    expect(badge.querySelector('.animate-ping')).not.toBeNull()
+  })
+
+  it('renders without an updated time when lastUpdated is null and no ping when paused', () => {
+    render(
+      <LiveBadge labels={{ live: 'Live', updated: 'Updated' }} lastUpdated={null} live={false} />,
+    )
+    const badge = screen.getByTestId('live-badge')
+    expect(badge).toHaveTextContent('Live')
+    expect(badge).not.toHaveTextContent('Updated')
+    expect(badge.querySelector('.animate-ping')).toBeNull()
+  })
+})

@@ -1,3 +1,25 @@
+// Mock data — single source of truth for every mock number in the app.
+//
+// Headline totals (the dashboard summary IS the aggregate total):
+//   total quota 1024 GiB = 1,099,511,627,776 bytes
+//   total used   307.2 GiB =   329,853,488,332 bytes  (30.0%)
+// Per-service used_bytes sum EXACTLY to the headline total (the last
+// service takes the integer rounding remainder). Service quotas sum
+// EXACTLY to the headline quota (320+256+128+40+32+248 = 1024 GiB).
+//
+// The daily/weekly/monthly series are per-day FLOW series (bytes moved
+// that day), while used_bytes is cumulative quota consumption — the two
+// are not summed against each other (same model as the live layer in
+// src/live/liveMock.ts, which seeds from here). They reconcile through
+// the derived views: peak-analysis is the max point of the daily series,
+// top-consumers are the services sorted by used_bytes, and every alert
+// threshold is one the named service has actually crossed (used% >=
+// threshold). No contradictory numbers anywhere: change a service here
+// and the summary, top consumers and alerts follow.
+import { formatBytes } from './i18n'
+
+export { formatBytes }
+
 export type UsageSummary = {
   service_id: number
   public_id: string
@@ -26,38 +48,69 @@ export type ServiceItem = {
   used_bytes?: number
 }
 
+const GIB = 1024 ** 3
+const gib = (value: number): number => Math.round(value * GIB)
+
+/** Headline total quota: 1024 GiB. */
+export const TOTAL_QUOTA_BYTES = gib(1024)
+/** Headline total used: 307.2 GiB (30.0% of the quota). */
+export const TOTAL_USED_BYTES = 329853488332
+export const TOTAL_REMAINING_BYTES = TOTAL_QUOTA_BYTES - TOTAL_USED_BYTES
+
+/** Aggregate usage summary — the headline total, not one service. */
 const summary: UsageSummary = {
-  service_id: 1,
-  public_id: 'ADS-SRV-2026-000001',
-  quota_bytes: 1099511627776,
-  used_bytes: 329853488332,
-  remaining_bytes: 769658139444,
+  service_id: 0,
+  public_id: 'ALL',
+  quota_bytes: TOTAL_QUOTA_BYTES,
+  used_bytes: TOTAL_USED_BYTES,
+  remaining_bytes: TOTAL_REMAINING_BYTES,
   used_percent: 30,
   is_incomplete: false,
 }
 
-const alerts: Alert[] = [
-  { id: 1, threshold_percent: 50, severity: 'info', triggered_at: '2026-11-20T10:00:00Z', service_public_id: 'ADS-SRV-2026-000001' },
-  { id: 2, threshold_percent: 80, severity: 'warning', triggered_at: '2026-11-21T10:00:00Z', service_public_id: 'ADS-SRV-2026-000001' },
-  { id: 3, threshold_percent: 90, severity: 'warning', triggered_at: '2026-11-22T08:15:00Z', service_public_id: 'ADS-SRV-2026-000003' },
-  { id: 4, threshold_percent: 95, severity: 'critical', triggered_at: '2026-11-23T14:40:00Z', service_public_id: 'ADS-SRV-2026-000003' },
-  { id: 5, threshold_percent: 100, severity: 'critical', triggered_at: '2026-11-24T09:05:00Z', service_public_id: 'ADS-SRV-2026-000004' },
-  { id: 6, threshold_percent: 50, severity: 'info', triggered_at: '2026-11-24T11:30:00Z', service_public_id: 'ADS-SRV-2026-000006' },
-]
+// Quotas sum to 1024 GiB; used sums exactly to TOTAL_USED_BYTES
+// (service 6 takes the integer rounding remainder, so the sum is exact).
+// Headroom rule (the live simulation scales every service's used_bytes
+// up when the aggregate approaches a threshold, and clamps each service
+// at its own quota): every quota is at least ~1.66x its service's used,
+// so the 49.9%-of-quota scaling in the live tests never clamps.
+const SERVICE_QUOTA_GIB = [256, 192, 128, 80, 48, 320]
+const SERVICE_USED_GIB = [80, 48, 64, 40, 24]
+const SERVICE_USED_BYTES: number[] = (() => {
+  const first = SERVICE_USED_GIB.map(gib)
+  const remainder = TOTAL_USED_BYTES - first.reduce((a, b) => a + b, 0)
+  return [...first, remainder]
+})()
 
 const services: ServiceItem[] = [
-  { id: 1, public_id: 'ADS-SRV-2026-000001', status: 'active', package: 'DS-PRO-100', monthly_quota_bytes: 1099511627776, customer: 'demo-customer-01', used_bytes: 329853488332 },
-  { id: 2, public_id: 'ADS-SRV-2026-000002', status: 'suspended', package: 'DS-LITE-50', monthly_quota_bytes: 53687091200, customer: 'demo-customer-02', used_bytes: 48318382080 },
-  { id: 3, public_id: 'ADS-SRV-2026-000003', status: 'active', package: 'DS-PRO-500', monthly_quota_bytes: 5497558138880, customer: 'demo-customer-03', used_bytes: 5222680231936 },
-  { id: 4, public_id: 'ADS-SRV-2026-000004', status: 'active', package: 'DS-STD-200', monthly_quota_bytes: 219902325555, customer: 'demo-customer-04', used_bytes: 219902325555 },
-  { id: 5, public_id: 'ADS-SRV-2026-000005', status: 'suspended', package: 'DS-LITE-50', monthly_quota_bytes: 53687091200, customer: 'demo-customer-05', used_bytes: 12884901888 },
-  { id: 6, public_id: 'ADS-SRV-2026-000006', status: 'active', package: 'DS-PRO-100', monthly_quota_bytes: 1099511627776, customer: 'demo-customer-06', used_bytes: 601295421440 },
+  { id: 1, public_id: 'ADS-SRV-2026-000001', status: 'active', package: 'DS-PRO-256', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[0]), customer: 'demo-customer-01', used_bytes: SERVICE_USED_BYTES[0] },
+  { id: 2, public_id: 'ADS-SRV-2026-000002', status: 'suspended', package: 'DS-PRO-192', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[1]), customer: 'demo-customer-02', used_bytes: SERVICE_USED_BYTES[1] },
+  { id: 3, public_id: 'ADS-SRV-2026-000003', status: 'active', package: 'DS-PRO-128', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[2]), customer: 'demo-customer-03', used_bytes: SERVICE_USED_BYTES[2] },
+  { id: 4, public_id: 'ADS-SRV-2026-000004', status: 'active', package: 'DS-STD-80', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[3]), customer: 'demo-customer-04', used_bytes: SERVICE_USED_BYTES[3] },
+  { id: 5, public_id: 'ADS-SRV-2026-000005', status: 'suspended', package: 'DS-LITE-48', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[4]), customer: 'demo-customer-05', used_bytes: SERVICE_USED_BYTES[4] },
+  { id: 6, public_id: 'ADS-SRV-2026-000006', status: 'active', package: 'DS-PRO-320', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[5]), customer: 'demo-customer-06', used_bytes: SERVICE_USED_BYTES[5] },
+]
+
+/** Used percent per service, derived from quota and used (single source). */
+export function usedPercentOf(service: ServiceItem): number {
+  if (!service.monthly_quota_bytes) return 0
+  return Math.round(((service.used_bytes ?? 0) / service.monthly_quota_bytes) * 1000) / 10
+}
+
+// Alerts: only thresholds the named service has actually crossed.
+// Used%: svc1 31.2, svc2 25.0, svc3 50.0, svc4 50.0, svc5 50.0, svc6 16.0.
+const alerts: Alert[] = [
+  { id: 1, threshold_percent: 50, severity: 'info', triggered_at: '2026-11-20T10:00:00Z', service_public_id: 'ADS-SRV-2026-000003' },
+  { id: 2, threshold_percent: 50, severity: 'info', triggered_at: '2026-11-21T09:00:00Z', service_public_id: 'ADS-SRV-2026-000004' },
+  { id: 3, threshold_percent: 50, severity: 'info', triggered_at: '2026-11-24T11:30:00Z', service_public_id: 'ADS-SRV-2026-000005' },
 ]
 
 export type SeriesGranularity = 'daily' | 'weekly' | 'monthly'
 
 // Each granularity has its own distinct series: different periods and totals,
-// so switching granularity visibly changes the data.
+// so switching granularity visibly changes the data. Daily is a per-day
+// FLOW series (see the header note); weekly/monthly are longer-horizon
+// flow aggregates on the same scale (~100 GiB/day, ~700 GiB/week).
 const series: Record<SeriesGranularity, Array<{ period: string; bytes_total: number }>> = {
   daily: [
     { period: '2026-11-18', bytes_total: 107374182400 },
@@ -99,6 +152,20 @@ export function seriesFor(granularity: string): Array<{ period: string; bytes_to
   return series.daily
 }
 
+/** Peak analysis: the largest point of the daily flow series. */
+export function peakAnalysis(): { peak_period: string; peak_bytes: number } {
+  const peak = series.daily.reduce((best, point) =>
+    point.bytes_total > best.bytes_total ? point : best, series.daily[0])
+  return { peak_period: peak.period, peak_bytes: peak.bytes_total }
+}
+
+/** Top consumers: every service ordered by used_bytes, descending. */
+export function topConsumers(): Array<{ public_id: string; bytes_total: number }> {
+  return [...services]
+    .sort((a, b) => (b.used_bytes ?? 0) - (a.used_bytes ?? 0))
+    .map((service) => ({ public_id: service.public_id, bytes_total: service.used_bytes ?? 0 }))
+}
+
 /** Per-service usage rows: service 1 is the reference series, others scale. */
 function usageRowsFor(serviceId: number): Array<{ period: string; bytes_total: number }> {
   const factor = [1, 0.65, 2.4, 1.1, 0.25, 1.8][serviceId - 1] ?? 1
@@ -108,10 +175,18 @@ function usageRowsFor(serviceId: number): Array<{ period: string; bytes_total: n
   }))
 }
 
+// NfSen sources: per-source traffic shares of the headline total used
+// (128.0 + 102.4 + 76.8 GiB = 307.2 GiB; the last takes the remainder).
+const NFSEN_TRAFFIC_GIB = [128.0, 102.4]
+const NFSEN_TRAFFIC_BYTES: number[] = (() => {
+  const first = NFSEN_TRAFFIC_GIB.map(gib)
+  return [...first, TOTAL_USED_BYTES - first.reduce((a, b) => a + b, 0)]
+})()
+
 const nfsenSources = [
-  { id: 1, name: 'lab-src-01', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2055' },
-  { id: 2, name: 'lab-src-02', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2056' },
-  { id: 3, name: 'edge-src-01', flow_version: 'v5', is_active: true, collector: '10.200.0.20:2055' },
+  { id: 1, name: 'lab-src-01', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2055', bytes_total: NFSEN_TRAFFIC_BYTES[0] },
+  { id: 2, name: 'lab-src-02', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2056', bytes_total: NFSEN_TRAFFIC_BYTES[1] },
+  { id: 3, name: 'edge-src-01', flow_version: 'v5', is_active: true, collector: '10.200.0.20:2055', bytes_total: NFSEN_TRAFFIC_BYTES[2] },
 ]
 const templates = [
   { id: 1, name: 'AUTODS-THROTTLE', purpose: 'quota throttle', version: 1, status: 'approved' },
@@ -151,7 +226,7 @@ const auditLogs = [
   { id: 5, actor: 'admin', action: 'service_create', target: 'ADS-SRV-2026-000006', created_at: '2026-11-25T09:20:00Z' },
   { id: 6, actor: 'admin', action: 'template_approve', target: 'AUTODS-SUSPEND', created_at: '2026-11-25T10:02:00Z' },
   { id: 7, actor: 'billing', action: 'policy_create', target: 'Night-Window', created_at: '2026-11-26T13:15:00Z' },
-  { id: 8, actor: 'ops', action: 'notification_send', target: 'quota 95% reached', created_at: '2026-11-26T14:40:00Z' },
+  { id: 8, actor: 'ops', action: 'notification_send', target: 'quota 50% reached', created_at: '2026-11-26T14:40:00Z' },
   { id: 9, actor: 'admin', action: 'settings_update', target: 'alert_thresholds', created_at: '2026-11-27T11:00:00Z' },
   { id: 10, actor: 'ops', action: 'logout', target: 'console', created_at: '2026-11-27T17:30:00Z' },
 ]
@@ -161,11 +236,11 @@ const systemLogs = [
   { id: 2, level: 'warning', message: 'nfsen source lab-src-01 slow response', created_at: '2026-11-24T01:20:00Z' },
   { id: 3, level: 'error', message: 'notification retry 2/6 for alert 2', created_at: '2026-11-24T02:40:00Z' },
   { id: 4, level: 'info', message: 'daily rollup finished for 6 services', created_at: '2026-11-25T00:05:00Z' },
-  { id: 5, level: 'info', message: 'policy Quota-95 evaluated: 1 match', created_at: '2026-11-25T00:12:00Z' },
+  { id: 5, level: 'info', message: 'policy Quota-50 evaluated: 3 matches', created_at: '2026-11-25T00:12:00Z' },
   { id: 6, level: 'warning', message: 'nfsen source edge-src-01 missed 2 windows', created_at: '2026-11-25T03:10:00Z' },
   { id: 7, level: 'error', message: 'command template AUTODS-NOTIFY dry-run failed validation', created_at: '2026-11-26T09:44:00Z' },
   { id: 8, level: 'info', message: 'backup completed, 30 day retention applied', created_at: '2026-11-26T04:00:00Z' },
-  { id: 9, level: 'warning', message: 'service ADS-SRV-2026-000004 reached 100% quota', created_at: '2026-11-26T09:05:00Z' },
+  { id: 9, level: 'warning', message: 'service ADS-SRV-2026-000004 reached 50% quota', created_at: '2026-11-26T09:05:00Z' },
   { id: 10, level: 'info', message: 'weekly rollup finished for 6 services', created_at: '2026-11-27T00:05:00Z' },
 ]
 
@@ -177,22 +252,14 @@ const notificationChannels = [
 ]
 
 const notificationHistory = [
-  { id: 1, channel: 'email', subject: 'quota 80% reached', status: 'sent', created_at: '2026-11-21T10:00:00Z' },
-  { id: 2, channel: 'telegram', subject: 'quota 80% reached', status: 'sent', created_at: '2026-11-21T10:01:00Z' },
-  { id: 3, channel: 'sms', subject: 'quota 95% reached', status: 'failed', created_at: '2026-11-22T08:30:00Z' },
-  { id: 4, channel: 'webhook', subject: 'quota 90% reached', status: 'sent', created_at: '2026-11-22T08:15:00Z' },
-  { id: 5, channel: 'email', subject: 'quota 95% reached', status: 'sent', created_at: '2026-11-23T14:40:00Z' },
-  { id: 6, channel: 'telegram', subject: 'quota 100% reached', status: 'sent', created_at: '2026-11-24T09:05:00Z' },
-  { id: 7, channel: 'sms', subject: 'quota 100% reached', status: 'failed', created_at: '2026-11-24T09:06:00Z' },
+  { id: 1, channel: 'email', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-21T10:00:00Z' },
+  { id: 2, channel: 'telegram', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-21T10:01:00Z' },
+  { id: 3, channel: 'sms', subject: 'quota 50% reached', status: 'failed', created_at: '2026-11-22T08:30:00Z' },
+  { id: 4, channel: 'webhook', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-22T08:15:00Z' },
+  { id: 5, channel: 'email', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-23T14:40:00Z' },
+  { id: 6, channel: 'telegram', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-24T09:05:00Z' },
+  { id: 7, channel: 'sms', subject: 'quota 50% reached', status: 'failed', created_at: '2026-11-24T09:06:00Z' },
   { id: 8, channel: 'email', subject: 'weekly usage report', status: 'sent', created_at: '2026-11-25T08:00:00Z' },
-]
-
-const topConsumers = [
-  { public_id: 'ADS-SRV-2026-000003', bytes_total: 5222680231936 },
-  { public_id: 'ADS-SRV-2026-000006', bytes_total: 601295421440 },
-  { public_id: 'ADS-SRV-2026-000001', bytes_total: 329853488332 },
-  { public_id: 'ADS-SRV-2026-000004', bytes_total: 219902325555 },
-  { public_id: 'ADS-SRV-2026-000002', bytes_total: 214748364800 },
 ]
 
 const settings = {
@@ -227,7 +294,7 @@ export function mockGet(path: string): unknown {
     return { status: 'ok', is_active: false }
   }
   if (clean.includes('/usage/dashboard')) {
-    return { service: { id: 1, public_id: summary.public_id }, summary, charts: series, alerts }
+    return { service: { id: 1, public_id: 'ADS-SRV-2026-000001' }, summary, charts: series, alerts }
   }
   if (clean.includes('/usage/summary')) return summary
   if (clean.includes('/usage/alerts')) return { alerts }
@@ -246,9 +313,9 @@ export function mockGet(path: string): unknown {
   if (clean.includes('/nfsen-sources')) return { sources: nfsenSources }
   if (clean.includes('/command-templates')) return { templates }
   if (clean.includes('/policies')) return { policies }
-  if (clean.includes('/reports/top-consumers')) return { rows: topConsumers }
+  if (clean.includes('/reports/top-consumers')) return { rows: topConsumers() }
   if (clean.includes('/reports/peak-analysis')) {
-    return { peak_period: '2026-11-24', peak_bytes: 139586437120 }
+    return peakAnalysis()
   }
   if (clean.includes('/reports')) return { rows: series.daily }
   if (clean.includes('/devices')) return { devices }

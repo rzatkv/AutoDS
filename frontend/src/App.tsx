@@ -1,4 +1,6 @@
 import { AppProvider, useApp } from './context'
+import { isDemoMode } from './config'
+import { LiveProvider } from './live/LiveProvider'
 import { Layout } from './components/Layout'
 import {
   DashboardPage, LoginPage, RegisterPage, ServicesPage, UsagePage,
@@ -11,12 +13,17 @@ import {
 
 function CurrentPage() {
   const { route, authenticated } = useApp()
-  if (route === 'login') return <LoginPage />
-  if (route === 'register') return <RegisterPage />
+  // Demo mode never shows the login/register screens (context maps those
+  // routes to the dashboard already; this is the belt-and-braces guard).
+  const effectiveRoute = isDemoMode() && (route === 'login' || route === 'register')
+    ? 'dashboard'
+    : route
+  if (effectiveRoute === 'login') return <LoginPage />
+  if (effectiveRoute === 'register') return <RegisterPage />
   // Auth guard: unauthenticated users always land on the login page.
   if (!authenticated) return <LoginPage />
   const content = () => {
-    switch (route) {
+    switch (effectiveRoute) {
       case 'services': return <ServicesPage />
       case 'service-detail': return <ServiceDetailPage />
       case 'usage': return <UsagePage />
@@ -40,8 +47,10 @@ function CurrentPage() {
 
 export default function App() {
   return (
-    <AppProvider>
-      <CurrentPage />
-    </AppProvider>
+    <LiveProvider>
+      <AppProvider>
+        <CurrentPage />
+      </AppProvider>
+    </LiveProvider>
   )
 }

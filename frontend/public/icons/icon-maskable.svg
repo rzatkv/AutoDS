@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AutoDS">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e2a5a"/>
+      <stop offset="0.55" stop-color="#111827"/>
+      <stop offset="1" stop-color="#0f2449"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#c1165e"/>
+      <stop offset="0.5" stop-color="#6d5df6"/>
+      <stop offset="1" stop-color="#7b6cff"/>
+    </linearGradient>
+  </defs>
+  <!-- Maskable: full-bleed background (no rounded corners) and the mark
+       kept inside the central 80% safe zone, so no OS mask can clip it. -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g transform="translate(51.2 51.2) scale(0.8)">
+    <rect x="116" y="118" width="280" height="78" rx="16" fill="#1a1e33" stroke="#3b4a7a" stroke-width="2"/>
+    <rect x="116" y="217" width="280" height="78" rx="16" fill="#1a1e33" stroke="#3b4a7a" stroke-width="2"/>
+    <rect x="116" y="316" width="280" height="78" rx="16" fill="#1a1e33" stroke="#3b4a7a" stroke-width="2"/>
+    <circle cx="148" cy="157" r="9" fill="#22c55e"/>
+    <circle cx="148" cy="256" r="9" fill="#f59e0b"/>
+    <circle cx="148" cy="355" r="9" fill="#7b6cff"/>
+    <circle cx="176" cy="157" r="9" fill="#2e3352"/>
+    <circle cx="176" cy="256" r="9" fill="#2e3352"/>
+    <circle cx="176" cy="355" r="9" fill="#2e3352"/>
+    <rect x="316" y="142" width="14" height="30" rx="7" fill="url(#accent)"/>
+    <rect x="338" y="132" width="14" height="40" rx="7" fill="url(#accent)"/>
+    <rect x="360" y="150" width="14" height="22" rx="7" fill="url(#accent)"/>
+    <rect x="316" y="241" width="14" height="30" rx="7" fill="url(#accent)"/>
+    <rect x="338" y="231" width="14" height="40" rx="7" fill="url(#accent)"/>
+    <rect x="360" y="249" width="14" height="22" rx="7" fill="url(#accent)"/>
+    <rect x="316" y="340" width="14" height="30" rx="7" fill="url(#accent)"/>
+    <rect x="338" y="330" width="14" height="40" rx="7" fill="url(#accent)"/>
+    <rect x="360" y="348" width="14" height="22" rx="7" fill="url(#accent)"/>
+    <path d="M212 157 H292 M212 256 H292 M212 355 H292" stroke="#3b4a7a" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>

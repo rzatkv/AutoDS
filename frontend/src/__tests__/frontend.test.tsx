@@ -3,6 +3,17 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { dirFor, formatBytes, t } from '../i18n'
 import { apiGet, apiPost } from '../api'
+import { mockGet, peakAnalysis, topConsumers, usedPercentOf, TOTAL_QUOTA_BYTES, TOTAL_USED_BYTES, type ServiceItem } from '../mockData'
+import { Chart } from '../components/Chart'
+
+// Live layer: the real useLiveData() exists (src/live/useLiveData.ts),
+// but tests stub it (see ./live-stub.ts) — the real hook fetches
+// asynchronously and polls every 5s, advancing the simulated feed,
+// which would make assertions on exact values flaky. The stub serves
+// the mock feed synchronously with the same contract:
+// useLiveData(path) returns { data, source, lastUpdated, live, refresh }.
+// LiveProvider/LiveBadge are real and are NOT mocked.
+vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -157,7 +168,8 @@ describe('user interaction', () => {
   it('switches usage granularity', () => {
     renderAuthed('usage')
     fireEvent.click(screen.getByTestId('granularity-weekly'))
-    expect(screen.getByTestId('granularity-weekly')).toHaveClass('bg-brand-600')
+    expect(screen.getByTestId('granularity-weekly')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('granularity-daily')).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('exports json report', async () => {
@@ -269,17 +281,26 @@ describe('theme', () => {
 describe('responsive layout', () => {
   it('uses a responsive grid on the dashboard', () => {
     renderAuthed('dashboard')
-    expect(document.querySelector('main > div')).toHaveClass('lg:grid-cols-2')
+    expect(screen.getByTestId('page-grid')).toHaveClass('lg:grid-cols-2')
   })
 
-  it('uses mobile-first nav classes', () => {
+  it('uses the LMP app shell (sidebar + topbar + content)', () => {
     renderAuthed('dashboard')
-    expect(screen.getByTestId('main-nav').className).toContain('md:block')
+    expect(document.querySelector('.layout-sidebar')).not.toBeNull()
+    expect(document.querySelector('.layout-topbar')).not.toBeNull()
+    expect(document.querySelector('.layout-content')).not.toBeNull()
+    expect(screen.getByTestId('main-nav')).toBeInTheDocument()
   })
 
-  it('uses responsive sidebar width', () => {
+  it('shows the live badge in the header', () => {
     renderAuthed('dashboard')
-    expect(screen.getByTestId('main-nav').parentElement?.className).toContain('md:w-64')
+    expect(screen.getByTestId('live-badge')).toBeInTheDocument()
+    expect(screen.getByTestId('live-badge')).toHaveTextContent('زنده')
+  })
+
+  it('shows no demo badge outside demo mode', () => {
+    renderAuthed('dashboard')
+    expect(screen.queryByTestId('demo-badge')).not.toBeInTheDocument()
   })
 
   it('formats bytes with Persian digits for fa and Latin digits for en', () => {
@@ -461,31 +482,55 @@ describe('new wireframe pages', () => {
   })
 })
 
-describe('demo entry and rich mock data', () => {
-  it('shows a demo hint and demo-mode badge on the login page', () => {
+describe('demo mode', () => {
+  it('boots straight to the dashboard with no login screen and no demo button', () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
     renderRoute('login')
-    expect(screen.getByTestId('demo-hint')).toBeInTheDocument()
-    expect(screen.getByTestId('demo-login')).toBeInTheDocument()
-  })
-
-  it('enters the demo with one click and no credentials', async () => {
-    renderRoute('login')
-    fireEvent.click(screen.getByTestId('demo-login'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
+    expect(screen.getByTestId('dashboard-chart')).toBeInTheDocument()
+    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('demo-login')).not.toBeInTheDocument()
+    expect(screen.getByTestId('demo-badge')).toBeInTheDocument()
     expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
-    expect(screen.getByTestId('alerts-widget')).toBeInTheDocument()
-    expect(screen.getByTestId('service-status-widget')).toBeInTheDocument()
-    expect(screen.getByTestId('reports-widget')).toBeInTheDocument()
   })
 
-  it('demo user sees their username on the profile page', async () => {
-    renderRoute('login')
-    fireEvent.click(screen.getByTestId('demo-login'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+  it('boots to the dashboard from an empty hash in demo mode', () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    window.location.hash = ''
+    render(<App />)
+    expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
+    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
+  })
+
+  it('sign-out in demo mode returns to the dashboard, not the login page', () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    renderAuthed('dashboard')
+    fireEvent.click(screen.getByTestId('logout'))
+    expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
+    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
+    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+  })
+
+  it('demo user sees their username and email on the profile page', () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    renderRoute('dashboard')
     fireEvent.click(screen.getByTestId('nav-profile'))
     expect(screen.getByTestId('profile-card')).toHaveTextContent('demo')
+    expect(screen.getByTestId('profile-card')).toHaveTextContent('demo@autods.local')
+    expect(screen.getByTestId('profile-card')).toHaveTextContent('super_admin')
   })
 
+  it('non-demo login has no demo button, hint or badge', () => {
+    renderRoute('login')
+    expect(screen.getByTestId('login-page')).toHaveClass('login-container')
+    expect(document.querySelector('.login-hero')).not.toBeNull()
+    expect(screen.queryByTestId('demo-login')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('demo-hint')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('demo-badge')).not.toBeInTheDocument()
+  })
+})
+
+describe('rich mock data', () => {
   it('mock seeds several services, sources, templates and policies', async () => {
     const services = await apiGet<{ services: Array<unknown> }>('/services')
     expect(services.data.services.length).toBeGreaterThanOrEqual(5)
@@ -533,5 +578,153 @@ describe('demo entry and rich mock data', () => {
   it('daily series has more than a week of points', async () => {
     const response = await apiGet<{ rows: Array<{ period: string }> }>('/usage/series?granularity=daily')
     expect(response.data.rows.length).toBeGreaterThanOrEqual(10)
+  })
+})
+
+describe('formatBytes', () => {
+  it('formats the headline total as 307.2 GB', () => {
+    expect(formatBytes(329853488332, 'en')).toBe('307.2 GB')
+    expect(formatBytes(329853488332, 'fa')).toBe('۳۰۷٫۲ GB')
+  })
+
+  it('formats the headline quota as 1.0 TB', () => {
+    expect(formatBytes(1099511627776, 'en')).toBe('1.0 TB')
+  })
+
+  it('formats the peak day as 136.0 GB', () => {
+    expect(formatBytes(145980211200, 'en')).toBe('136.0 GB')
+  })
+
+  it('formats small values with one decimal', () => {
+    expect(formatBytes(1536, 'en')).toBe('1.5 KB')
+    expect(formatBytes(0, 'en')).toBe('0 B')
+  })
+
+  it('shows formatted bytes in the services table', async () => {
+    await renderWithTable('services', 'services-table')
+    fireEvent.click(screen.getByTestId('language-toggle'))
+    expect(screen.getByTestId('services-table')).toHaveTextContent('80.0 GB')
+    expect(screen.getByTestId('services-table')).toHaveTextContent('320.0 GB')
+  })
+
+  it('shows formatted bytes in the NfSen table', async () => {
+    await renderWithTable('nfsen', 'nfsen-table')
+    fireEvent.click(screen.getByTestId('language-toggle'))
+    expect(screen.getByTestId('nfsen-table')).toHaveTextContent('128.0 GB')
+    expect(screen.getByTestId('nfsen-table')).toHaveTextContent('76.8 GB')
+  })
+})
+
+describe('SVG chart', () => {
+  const points = [
+    { label: '11-18', value: 100 },
+    { label: '11-19', value: 200 },
+    { label: '11-20', value: 150 },
+  ]
+
+  it('renders one series point per datum for a line chart', () => {
+    render(<Chart data={points} type="line" testId="test-chart" />)
+    expect(screen.getByTestId('test-chart').querySelector('svg')).not.toBeNull()
+    expect(screen.getAllByTestId('chart-point')).toHaveLength(3)
+  })
+
+  it('renders an area chart with a gradient fill and points', () => {
+    render(<Chart data={points} type="area" testId="test-area" />)
+    expect(screen.getAllByTestId('chart-point')).toHaveLength(3)
+    expect(screen.getByTestId('test-area').querySelector('path')).not.toBeNull()
+  })
+
+  it('renders one bar per datum for a bar chart', () => {
+    render(<Chart data={points} type="bar" testId="test-bar" />)
+    expect(screen.getAllByTestId('chart-point')).toHaveLength(3)
+  })
+
+  it('renders no points for empty data', () => {
+    render(<Chart data={[]} testId="test-empty" />)
+    expect(screen.queryByTestId('chart-point')).not.toBeInTheDocument()
+    expect(screen.getByTestId('test-empty')).toHaveTextContent('—')
+  })
+
+  it('plots the real daily series on the dashboard', () => {
+    renderAuthed('dashboard')
+    expect(screen.getByTestId('dashboard-chart')).toBeInTheDocument()
+    expect(screen.getAllByTestId('chart-point')).toHaveLength(14)
+  })
+})
+
+describe('mock totals reconcile', () => {
+  it('per-service used bytes sum exactly to the headline total used', () => {
+    const { services } = mockGet('/services') as {
+      services: Array<{ used_bytes: number; monthly_quota_bytes: number }>
+    }
+    const used = services.reduce((sum, s) => sum + s.used_bytes, 0)
+    const quota = services.reduce((sum, s) => sum + s.monthly_quota_bytes, 0)
+    expect(used).toBe(TOTAL_USED_BYTES)
+    expect(used).toBe(329853488332)
+    expect(quota).toBe(TOTAL_QUOTA_BYTES)
+    expect(quota).toBe(1099511627776)
+  })
+
+  it('the usage summary is the headline total, not one service', () => {
+    const summary = mockGet('/usage/summary') as {
+      quota_bytes: number; used_bytes: number; remaining_bytes: number; used_percent: number
+    }
+    expect(summary.quota_bytes).toBe(TOTAL_QUOTA_BYTES)
+    expect(summary.used_bytes).toBe(TOTAL_USED_BYTES)
+    expect(summary.remaining_bytes).toBe(TOTAL_QUOTA_BYTES - TOTAL_USED_BYTES)
+    expect(summary.used_percent).toBe(30)
+  })
+
+  it('peak analysis is the largest point of the daily series', () => {
+    const { rows } = mockGet('/usage/series?granularity=daily') as {
+      rows: Array<{ period: string; bytes_total: number }>
+    }
+    const max = rows.reduce((best, row) => (row.bytes_total > best.bytes_total ? row : best), rows[0])
+    const peak = peakAnalysis()
+    expect(peak.peak_period).toBe(max.period)
+    expect(peak.peak_period).toBe('2026-11-27')
+    expect(peak.peak_bytes).toBe(max.bytes_total)
+    expect(peak.peak_bytes).toBe(145980211200)
+  })
+
+  it('top consumers are the services sorted by used bytes', () => {
+    const { services } = mockGet('/services') as {
+      services: Array<{ public_id: string; used_bytes: number }>
+    }
+    const expected = [...services]
+      .sort((a, b) => b.used_bytes - a.used_bytes)
+      .map((s) => ({ public_id: s.public_id, bytes_total: s.used_bytes }))
+    expect(topConsumers()).toEqual(expected)
+    expect(topConsumers()[0].public_id).toBe('ADS-SRV-2026-000001')
+  })
+
+  it('every alert threshold is one its service has actually crossed', () => {
+    const { services } = mockGet('/services') as {
+      services: ServiceItem[]
+    }
+    const { alerts } = mockGet('/usage/alerts') as {
+      alerts: Array<{ threshold_percent: number; service_public_id?: string }>
+    }
+    expect(alerts.length).toBeGreaterThan(0)
+    for (const alert of alerts) {
+      const service = services.find((s) => s.public_id === alert.service_public_id)
+      expect(service).toBeDefined()
+      // The app's own derived percent (rounded to one decimal, as shown).
+      expect(usedPercentOf(service!)).toBeGreaterThanOrEqual(alert.threshold_percent)
+    }
+  })
+
+  it('NfSen source traffic sums to the headline total used', () => {
+    const { sources } = mockGet('/nfsen-sources') as {
+      sources: Array<{ bytes_total: number }>
+    }
+    expect(sources.reduce((sum, s) => sum + s.bytes_total, 0)).toBe(TOTAL_USED_BYTES)
+  })
+
+  it('series have the expected lengths per granularity', async () => {
+    for (const [granularity, length] of [['daily', 14], ['weekly', 6], ['monthly', 6]] as const) {
+      const response = await apiGet<{ rows: Array<unknown> }>(`/usage/series?granularity=${granularity}`)
+      expect(response.data.rows).toHaveLength(length)
+    }
   })
 })

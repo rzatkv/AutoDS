@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import App from '../App'
 import {
@@ -11,6 +11,15 @@ import {
   initialPreset,
   initialTheme,
 } from '../theme'
+
+// Live layer: the real useLiveData() exists (src/live/useLiveData.ts),
+// but tests stub it (see ./live-stub.ts) — the real hook fetches
+// asynchronously and polls every 5s, advancing the simulated feed,
+// which would make assertions on exact values flaky. The stub serves
+// the mock feed synchronously with the same contract:
+// useLiveData(path) returns { data, source, lastUpdated, live, refresh }.
+// LiveProvider/LiveBadge are real and are NOT mocked.
+vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 const INLINE_VARS = [
   '--accent',
