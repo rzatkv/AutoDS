@@ -46,16 +46,45 @@ class RecoveryCodeRequestSerializer(serializers.Serializer):
     recovery_code = serializers.CharField(max_length=16)
 
 
+def validate_new_password_value(v):
+    """The existing password policy (also the change-password rule):
+    at least 12 characters, mixing letters and digits."""
+    if len(v) < 12:
+        raise serializers.ValidationError("password must be at least 12 characters")
+    if v.isdigit() or v.isalpha():
+        raise serializers.ValidationError("password must mix letters and digits")
+    return v
+
+
 class ChangePasswordRequestSerializer(serializers.Serializer):
     current_password = serializers.CharField(write_only=True, trim_whitespace=False)
     new_password = serializers.CharField(write_only=True, trim_whitespace=False, min_length=12)
 
     def validate_new_password(self, v):
-        if len(v) < 12:
-            raise serializers.ValidationError("password must be at least 12 characters")
-        if v.isdigit() or v.isalpha():
-            raise serializers.ValidationError("password must mix letters and digits")
-        return v
+        return validate_new_password_value(v)
+
+
+class ForgotPasswordRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=190)
+
+
+class ResetPasswordRequestSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=128)
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False, min_length=12)
+
+    def validate_new_password(self, v):
+        return validate_new_password_value(v)
+
+
+class SecuritySettingsSerializer(serializers.Serializer):
+    """Admin-configurable brute-force policy: how many wrong passwords
+    trigger a ban, and how long the ban lasts (minutes)."""
+    max_failures = serializers.IntegerField(min_value=1, max_value=100)
+    lock_minutes = serializers.IntegerField(min_value=1, max_value=1440)
+
+
+class UnbanRequestSerializer(serializers.Serializer):
+    ip = serializers.CharField(max_length=45)
 
 
 class AdminMeSerializer(serializers.Serializer):

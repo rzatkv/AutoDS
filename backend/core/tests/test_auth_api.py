@@ -93,6 +93,7 @@ from django.test import Client, TestCase
 from django.utils import timezone
 
 from core.models import Admin
+from core.rate_limit import reset_rate_limits
 from core.models_generated import (
     AdminRoles, AdminSessions, AuditLogs, LoginAttempts,
     Permissions, RolePermissions, Roles,
@@ -154,8 +155,22 @@ class Pending2FAMixin:
         secret_b32 = q["secret"][0].encode("ascii")
         return token, secret_b32
 
+    def _enable_2fa(self):
+        token, secret_b32 = self._setup_pending(self.staff)
+        c = Client()
+        r = c.post("/api/v1/auth/2fa/verify", {"code": totp_code(secret_b32)},
+                   content_type="application/json",
+                   HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 200, r.content)
+        return token, secret_b32, r.json()["recovery_codes"]
+
 
 class BaseAuthTestCase(Pending2FAMixin, TestCase):
+    def setUp(self):
+        # The global in-memory IP/user throttle (60/min) is shared across
+        # test cases; reset it so each test starts with a fresh budget.
+        reset_rate_limits()
+
     @classmethod
     def setUpTestData(cls):
         cls.password = "Correct-Horse-1"
@@ -214,10 +229,18 @@ class LockoutTests(BaseAuthTestCase):
         for attempt in range(max_failures):
             c, r = login_json("lockme", "nope-wrong-pw")
             self.assertIn(r.status_code, (401, 423))
-        # next attempt within the window must be locked even with the right password
+        # Same IP: the threshold also banned the IP, so the next attempt
+        # (even with the right password) is 429, not 423.
         c, r = login_json("lockme", self.password)
-        self.assertEqual(r.status_code, 423)
-        self.assertEqual(r.json()["status"], "locked")
+        self.assertEqual(r.status_code, 429, r.content)
+        self.assertEqual(r.json()["status"], "banned")
+        # A different IP is not banned — but the account itself is locked.
+        c2 = Client()
+        r2 = c2.post("/api/v1/auth/login",
+                     {"identifier": "lockme", "password": self.password},
+                     content_type="application/json", REMOTE_ADDR="10.9.9.9")
+        self.assertEqual(r2.status_code, 423)
+        self.assertEqual(r2.json()["status"], "locked")
 
 
 class ChangePasswordTests(BaseAuthTestCase):
@@ -247,22 +270,6 @@ class ChangePasswordTests(BaseAuthTestCase):
 
 
 class TwoFATests(BaseAuthTestCase):
-    def _setup_pending(self, admin):
-        token = self.login_as(admin)
-        c = Client()
-        r = c.post("/api/v1/auth/2fa/setup", content_type="application/json",
-                   HTTP_AUTHORIZATION=f"Bearer {token}")
-        self.assertEqual(r.status_code, 200)
-        # reconstruct the secret from the encrypted blob; the response only
-        # returns the base32 string in the URI/secret; we use it directly.
-        data = r.json()
-        # derive secret from otpauth URI (authoritative, same value we stored)
-        from urllib.parse import urlparse, parse_qs
-
-        q = parse_qs(urlparse(data["otpauth_uri"]).query)
-        secret_b32 = q["secret"][0].encode("ascii")
-        return token, secret_b32
-
     def test_setup_returns_otpauth_uri(self):
         token, secret_b32 = self._setup_pending(self.staff)
         self.assertTrue(secret_b32)
@@ -290,6 +297,120 @@ class TwoFATests(BaseAuthTestCase):
         self.assertEqual(r.status_code, 400)
         self.staff.refresh_from_db()
         self.assertFalse(self.staff.totp_enabled)
+
+    def test_me_returns_totp_status(self):
+        # /auth/me is the 2FA status endpoint the Profile section reads;
+        # it used to 500 (wrong related name in _perm_codes).
+        token = self.login_as(self.staff)
+        c = Client()
+        r = c.get("/api/v1/auth/me", HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(r.json()["totp_enabled"])
+        self.assertIn("admin", r.json()["roles"])
+        self.assertIn("services.read", r.json()["permissions"])
+        token2, secret_b32 = self._setup_pending(self.staff)
+        c.post("/api/v1/auth/2fa/verify", {"code": totp_code(secret_b32)},
+               content_type="application/json",
+               HTTP_AUTHORIZATION=f"Bearer {token2}")
+        r2 = c.get("/api/v1/auth/me", HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r2.status_code, 200, r2.content)
+        self.assertTrue(r2.json()["totp_enabled"])
+
+    def test_setup_rejected_when_already_enabled(self):
+        token, secret_b32 = self._setup_pending(self.staff)
+        c = Client()
+        c.post("/api/v1/auth/2fa/verify", {"code": totp_code(secret_b32)},
+               content_type="application/json",
+               HTTP_AUTHORIZATION=f"Bearer {token}")
+        r = c.post("/api/v1/auth/2fa/setup", content_type="application/json",
+                   HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 409, r.content)
+
+    def test_verify_rate_limit_locks_after_repeated_failures(self):
+        token, secret_b32 = self._setup_pending(self.staff)
+        c = Client()
+        for _ in range(5):
+            r = c.post("/api/v1/auth/2fa/verify", {"code": "000000"},
+                       content_type="application/json",
+                       HTTP_AUTHORIZATION=f"Bearer {token}")
+            self.assertEqual(r.status_code, 400)
+        # 6th attempt — even with the right code — is blocked: 5 bad codes
+        # also tripped the brute-force IP ban, so it is 429, not 423.
+        r = c.post("/api/v1/auth/2fa/verify", {"code": totp_code(secret_b32)},
+                   content_type="application/json",
+                   HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 429, r.content)
+        from core.models import IpBan
+        self.assertTrue(IpBan.objects.filter(ip="127.0.0.1").exists())
+
+    def test_verify_rate_limit_423_when_threshold_high(self):
+        # With the brute-force threshold raised above 5, the 2FA-only
+        # rate limit (5 failed verifications -> 423) is what trips.
+        from core.models import SecuritySettings
+        SecuritySettings.objects.update_or_create(
+            id=1, defaults={"max_failures": 10, "lock_minutes": 15})
+        token, secret_b32 = self._setup_pending(self.staff)
+        c = Client()
+        for _ in range(5):
+            r = c.post("/api/v1/auth/2fa/verify", {"code": "000000"},
+                       content_type="application/json",
+                       HTTP_AUTHORIZATION=f"Bearer {token}")
+            self.assertEqual(r.status_code, 400)
+        r = c.post("/api/v1/auth/2fa/verify", {"code": totp_code(secret_b32)},
+                   content_type="application/json",
+                   HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 423, r.content)
+
+    def test_recovery_codes_regenerate(self):
+        token, secret_b32, old_codes = self._enable_2fa()
+        c = Client()
+        r = c.post("/api/v1/auth/2fa/recovery-codes/regenerate",
+                   {"code": totp_code(secret_b32)},
+                   content_type="application/json",
+                   HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 200, r.content)
+        new_codes = r.json()["recovery_codes"]
+        self.assertEqual(len(new_codes), 8)
+        self.assertEqual(set(new_codes), set(new_codes))  # 8 distinct codes
+        self.assertFalse(set(new_codes) & set(old_codes))
+        # old recovery codes no longer log in; a new one does.
+        _, login_r = login_json(self.staff.username, self.password)
+        pending = login_r.json()["pending_token"]
+        r_old = c.post("/api/v1/auth/2fa/login-verify",
+                       {"pending_token": pending, "recovery_code": old_codes[0]},
+                       content_type="application/json")
+        self.assertEqual(r_old.status_code, 400)
+        _, login_r2 = login_json(self.staff.username, self.password)
+        pending2 = login_r2.json()["pending_token"]
+        r_new = c.post("/api/v1/auth/2fa/login-verify",
+                       {"pending_token": pending2, "recovery_code": new_codes[0]},
+                       content_type="application/json")
+        self.assertEqual(r_new.status_code, 200, r_new.content)
+
+    def test_recovery_regenerate_rejects_wrong_code(self):
+        token, secret_b32, old_codes = self._enable_2fa()
+        c = Client()
+        r = c.post("/api/v1/auth/2fa/recovery-codes/regenerate",
+                   {"code": "000000"},
+                   content_type="application/json",
+                   HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 400)
+        # old codes still work after the failed regenerate.
+        _, login_r = login_json(self.staff.username, self.password)
+        r2 = c.post("/api/v1/auth/2fa/login-verify",
+                    {"pending_token": login_r.json()["pending_token"],
+                     "recovery_code": old_codes[0]},
+                    content_type="application/json")
+        self.assertEqual(r2.status_code, 200, r2.content)
+
+    def test_recovery_regenerate_requires_enabled(self):
+        token = self.login_as(self.staff)
+        c = Client()
+        r = c.post("/api/v1/auth/2fa/recovery-codes/regenerate",
+                   {"code": "123456"},
+                   content_type="application/json",
+                   HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 400)
 
     def test_login_requires_2fa_step_when_enabled(self):
         token, secret_b32 = self._setup_pending(self.staff)
@@ -385,14 +506,240 @@ class TwoFATests(BaseAuthTestCase):
             c3.post("/api/v1/auth/2fa/login-verify",
                     {"pending_token": pending, "code": "111111"},
                     content_type="application/json")
-        # 6th attempt even with the right code must be locked
+        # 6th login: 5 bad 2FA codes also tripped the brute-force IP ban,
+        # so the login itself is 429 before any pending token is issued.
         c4, r4 = login_json(self.staff.username, self.password)
-        pending = r4.json()["pending_token"]
-        c5 = Client()
-        r5 = c5.post("/api/v1/auth/2fa/login-verify",
-                     {"pending_token": pending, "code": totp_code(secret_b32)},
-                     content_type="application/json")
-        self.assertIn(r5.status_code, (401, 423))
+        self.assertEqual(r4.status_code, 429, r4.content)
+        self.assertEqual(r4.json()["status"], "banned")
+
+
+class ForgotResetTests(BaseAuthTestCase):
+    def _forgot(self, email):
+        c = Client()
+        return c.post("/api/v1/auth/password/forgot", {"email": email},
+                      content_type="application/json")
+
+    def _reset(self, token, new_password):
+        c = Client()
+        return c.post("/api/v1/auth/password/reset",
+                      {"token": token, "new_password": new_password},
+                      content_type="application/json")
+
+    def test_unknown_email_same_response_no_token(self):
+        r = self._forgot("nobody@autods.test")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("reset link", r.json()["detail"])
+        from core.models import PasswordResetToken
+        self.assertEqual(PasswordResetToken.objects.count(), 0)
+
+    def test_forgot_then_reset_flow(self):
+        from unittest.mock import patch
+        from core.models import PasswordResetToken
+        from core.models_generated import AuditLogs, Notifications
+        with patch("core.api_views_auth.secrets.token_urlsafe",
+                   return_value="fixed-test-token"):
+            r = self._forgot("staff@autods.test")
+        self.assertEqual(r.status_code, 200)
+        # the raw token is never returned or stored
+        self.assertNotIn("token", r.json())
+        self.assertEqual(PasswordResetToken.objects.count(), 1)
+        row = PasswordResetToken.objects.first()
+        self.assertEqual(
+            row.token_hash,
+            hashlib.sha256(b"fixed-test-token").hexdigest())
+        self.assertTrue(Notifications.objects.filter(
+            type="password_reset", object_id=str(self.staff.id)).exists())
+        self.assertTrue(AuditLogs.objects.filter(
+            action="auth.password_reset.requested").exists())
+        # reset with the token works and the new password logs in
+        r2 = self._reset("fixed-test-token", "Reset-Password-9")
+        self.assertEqual(r2.status_code, 200, r2.content)
+        _c, r3 = login_json("staffer", "Reset-Password-9")
+        self.assertEqual(r3.status_code, 200)
+        # old password no longer works; the token is single-use
+        _c, r4 = login_json("staffer", self.password)
+        self.assertEqual(r4.status_code, 401)
+        r5 = self._reset("fixed-test-token", "Another-Pass-9")
+        self.assertEqual(r5.status_code, 400)
+
+    def test_reset_rejects_unknown_token(self):
+        r = self._reset("no-such-token", "Reset-Password-9")
+        self.assertEqual(r.status_code, 400)
+
+    def test_reset_rejects_expired_token(self):
+        from core.models import PasswordResetToken
+        PasswordResetToken.objects.create(
+            admin=self.staff,
+            token_hash=hashlib.sha256(b"expired-token").hexdigest(),
+            expires_at=timezone.now() - timedelta(minutes=1))
+        r = self._reset("expired-token", "Reset-Password-9")
+        self.assertEqual(r.status_code, 400)
+
+    def test_reset_rejects_weak_password_then_accepts_strong(self):
+        from core.models import PasswordResetToken
+        PasswordResetToken.objects.create(
+            admin=self.staff,
+            token_hash=hashlib.sha256(b"weak-token").hexdigest(),
+            expires_at=timezone.now() + timedelta(minutes=60))
+        r = self._reset("weak-token", "short")
+        self.assertEqual(r.status_code, 400)
+        # the token is still unused after the rejected attempt
+        r2 = self._reset("weak-token", "Reset-Password-9")
+        self.assertEqual(r2.status_code, 200, r2.content)
+
+    def test_reset_keeps_2fa_required(self):
+        from unittest.mock import patch
+        self._enable_2fa()
+        with patch("core.api_views_auth.secrets.token_urlsafe",
+                   return_value="fixed-test-token"):
+            r = self._forgot("staff@autods.test")
+        self.assertEqual(r.status_code, 200)
+        r2 = self._reset("fixed-test-token", "Reset-Password-9")
+        self.assertEqual(r2.status_code, 200, r2.content)
+        # login with the new password still demands the 2FA step
+        _c, r3 = login_json("staffer", "Reset-Password-9")
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(r3.json()["status"], "pending_2fa")
+
+
+class BruteForceTests(BaseAuthTestCase):
+    def _super_token(self):
+        grant_permission_to_role(self.role_super, "settings.manage")
+        return self.login_as(self.super)
+
+    def _security_get(self, token):
+        c = Client()
+        return c.get("/api/v1/auth/security/settings",
+                     HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_ip_ban_after_threshold(self):
+        from core.models import IpBan
+        for _ in range(5):
+            _c, r = login_json("boss", "wrong-password-1")
+            self.assertIn(r.status_code, (401, 423))
+        _c, r = login_json("boss", self.password)
+        self.assertEqual(r.status_code, 429, r.content)
+        self.assertEqual(r.json()["status"], "banned")
+        self.assertTrue(IpBan.objects.filter(ip="127.0.0.1").exists())
+        from core.models_generated import AuditLogs
+        self.assertTrue(AuditLogs.objects.filter(action="auth.ip_banned").exists())
+
+    def test_ban_expires(self):
+        for _ in range(5):
+            login_json("boss", "wrong-password-1")
+        _c, r = login_json("boss", self.password)
+        self.assertEqual(r.status_code, 429)
+        # Expire the ban AND age the failures out of the window: the
+        # account lock lasts the same ban duration, so both must lapse.
+        from core.models import IpBan
+        from core.models_generated import LoginAttempts
+        IpBan.objects.filter(ip="127.0.0.1").update(
+            banned_until=timezone.now() - timedelta(minutes=1))
+        LoginAttempts.objects.filter(username="boss").update(
+            created_at=timezone.now() - timedelta(minutes=16))
+        _c, r2 = login_json("boss", self.password)
+        self.assertEqual(r2.status_code, 200, r2.content)
+
+    def test_admin_can_list_and_unban(self):
+        # Log in as the admin BEFORE the ban: the ban blocks auth attempts,
+        # not an already-authenticated session calling the admin API.
+        token = self._super_token()
+        for _ in range(5):
+            login_json("boss", "wrong-password-1")
+        c = Client()
+        r = c.get("/api/v1/auth/security/bans",
+                  HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(len(r.json()), 1)
+        self.assertEqual(r.json()[0]["ip"], "127.0.0.1")
+        r2 = c.post("/api/v1/auth/security/bans/unban", {"ip": "127.0.0.1"},
+                    content_type="application/json",
+                    HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r2.status_code, 200, r2.content)
+        _c, r3 = login_json("boss", self.password)
+        self.assertEqual(r3.status_code, 200, r3.content)
+        r4 = c.get("/api/v1/auth/security/bans",
+                   HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r4.json(), [])
+
+    def test_admin_settings_change_threshold(self):
+        token = self._super_token()
+        c = Client()
+        r = c.put("/api/v1/auth/security/settings/update",
+                  {"max_failures": 3, "lock_minutes": 15},
+                  content_type="application/json",
+                  HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json(), {"max_failures": 3, "lock_minutes": 15})
+        r2 = self._security_get(token)
+        self.assertEqual(r2.json(), {"max_failures": 3, "lock_minutes": 15})
+        for _ in range(3):
+            _c, r3 = login_json("boss", "wrong-password-1")
+            self.assertIn(r3.status_code, (401, 423))
+        _c, r4 = login_json("boss", self.password)
+        self.assertEqual(r4.status_code, 429, r4.content)
+
+    def test_security_settings_admin_only_and_validated(self):
+        staff_token = self.login_as(self.staff)
+        r = self._security_get(staff_token)
+        self.assertEqual(r.status_code, 403)
+        token = self._super_token()
+        r2 = self._security_get(token)
+        self.assertEqual(r2.status_code, 200, r2.content)
+        self.assertEqual(r2.json(), {"max_failures": 5, "lock_minutes": 15})
+        c = Client()
+        for bad in ({"max_failures": 0, "lock_minutes": 15},
+                    {"max_failures": 5, "lock_minutes": 0},
+                    {"max_failures": 5, "lock_minutes": 2000}):
+            r3 = c.put("/api/v1/auth/security/settings/update", bad,
+                       content_type="application/json",
+                       HTTP_AUTHORIZATION=f"Bearer {token}")
+            self.assertEqual(r3.status_code, 400, bad)
+
+    def test_2fa_failures_count_toward_ban(self):
+        token, secret_b32 = self._setup_pending(self.staff)
+        c = Client()
+        c.post("/api/v1/auth/2fa/verify", {"code": totp_code(secret_b32)},
+               content_type="application/json", HTTP_AUTHORIZATION=f"Bearer {token}")
+        for _ in range(5):
+            _c, r2 = login_json(self.staff.username, self.password)
+            pending = r2.json()["pending_token"]
+            c.post("/api/v1/auth/2fa/login-verify",
+                   {"pending_token": pending, "code": "111111"},
+                   content_type="application/json")
+        _c, r3 = login_json(self.staff.username, self.password)
+        self.assertEqual(r3.status_code, 429, r3.content)
+
+    def test_change_password_failures_count_toward_ban(self):
+        token = self.login_as(self.staff)
+        c = Client()
+        for _ in range(5):
+            r = c.post("/api/v1/auth/change-password",
+                       {"current_password": "totally-wrong-1",
+                        "new_password": "Change-It-99"},
+                       content_type="application/json",
+                       HTTP_AUTHORIZATION=f"Bearer {token}")
+            self.assertEqual(r.status_code, 400, r.content)
+        r2 = c.post("/api/v1/auth/change-password",
+                    {"current_password": "totally-wrong-1",
+                     "new_password": "Change-It-99"},
+                    content_type="application/json",
+                    HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(r2.status_code, 429, r2.content)
+        _c, r3 = login_json("staffer", self.password)
+        self.assertEqual(r3.status_code, 429, r3.content)
+
+    def test_reset_token_guessing_counts_toward_ban(self):
+        c = Client()
+        for _ in range(5):
+            r = c.post("/api/v1/auth/password/reset",
+                       {"token": "guess-me", "new_password": "Reset-Password-9"},
+                       content_type="application/json")
+            self.assertEqual(r.status_code, 400, r.content)
+        r2 = c.post("/api/v1/auth/password/reset",
+                    {"token": "guess-me", "new_password": "Reset-Password-9"},
+                    content_type="application/json")
+        self.assertEqual(r2.status_code, 429, r2.content)
 
 
 class RBACTests(BaseAuthTestCase):

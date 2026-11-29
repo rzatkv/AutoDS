@@ -95,6 +95,7 @@ from core.models_generated import (
 )
 from core.phase3_engine import TemplateError, validate_variable
 from core.phase4_services import ensure_period, recompute_aggregates
+from core.rate_limit import reset_rate_limits
 
 PERMS = (
     "usage.read", "usage.write", "reports.read", "settings.manage",
@@ -127,6 +128,11 @@ def login(username, password):
 
 
 class BaseSecurity(TestCase):
+
+    def setUp(self):
+        # Fresh 60/min IP/user throttle budget per test (the limiter is
+        # in-memory and shared across the whole test process).
+        reset_rate_limits()
     password = "Correct-Horse-1"
 
     @classmethod
@@ -180,6 +186,11 @@ class BaseSecurity(TestCase):
 
 
 class SessionSecurityTests(TestCase):
+
+    def setUp(self):
+        # Fresh 60/min IP/user throttle budget per test (the limiter is
+        # in-memory and shared across the whole test process).
+        reset_rate_limits()
     def test_samesite_is_strict(self):
         self.assertEqual(dj_settings.SESSION_COOKIE_SAMESITE, "Strict")
         self.assertIn(dj_settings.SESSION_COOKIE_SAMESITE, ("Strict", "Lax", "None"))
@@ -219,6 +230,11 @@ class SessionSecurityTests(TestCase):
 
 
 class HardeningTests(TestCase):
+
+    def setUp(self):
+        # Fresh 60/min IP/user throttle budget per test (the limiter is
+        # in-memory and shared across the whole test process).
+        reset_rate_limits()
     def test_csrf_middleware_present(self):
         self.assertIn(
             "django.middleware.csrf.CsrfViewMiddleware", dj_settings.MIDDLEWARE

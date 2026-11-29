@@ -8,7 +8,7 @@ export type Route =
   | 'login' | 'dashboard' | 'services' | 'usage'
   | 'reports' | 'profile' | 'nfsen' | 'templates' | 'policies'
   | 'service-detail' | 'analyzer' | 'devices' | 'admins' | 'settings'
-  | 'notifications' | 'audit' | 'system-log'
+  | 'notifications' | 'audit' | 'system-log' | 'reset-password'
 
 export type LoggedInUser = {
   username: string
@@ -38,11 +38,13 @@ const ALL_ROUTES: Route[] = [
   'login', 'dashboard', 'services', 'usage',
   'reports', 'profile', 'nfsen', 'templates', 'policies',
   'service-detail', 'analyzer', 'devices', 'admins', 'settings',
-  'notifications', 'audit', 'system-log',
+  'notifications', 'audit', 'system-log', 'reset-password',
 ]
 
 function routeFromHash(): Route {
-  const value = window.location.hash.replace('#/', '') as Route
+  // The reset page carries its token in the hash query
+  // (#/reset-password?token=...): split it off before matching.
+  const value = window.location.hash.replace('#/', '').split('?')[0] as Route
   // Unknown or empty hash lands on the login page — including in demo
   // mode (the 2026-11-29 redirect: the demo boots to the login page,
   // never straight into the dashboard).

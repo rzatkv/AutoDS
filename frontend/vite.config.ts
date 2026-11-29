@@ -8,6 +8,14 @@ export default defineConfig({
   // Demo builds use VITE_BASE=/AutoDS/ for GitHub Pages; lab keeps '/'.
   base: process.env.VITE_BASE || '/',
   plugins: [react()],
+  // Dev only: proxy /api to a local Django dev server so the real auth
+  // flow (login + 2FA) can be checked in a browser without CORS issues.
+  // Production/demo builds are unaffected (they use VITE_USE_MOCK).
+  server: {
+    proxy: {
+      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+    },
+  },
   test: {
     environment: 'jsdom',
     environmentOptions: {

@@ -85,6 +85,7 @@ import django
 django.setup()
 
 from django.test import Client, TestCase
+from core.rate_limit import reset_rate_limits
 from django.utils import timezone
 
 from core.auth_permissions import with_perm
@@ -172,6 +173,11 @@ def login_json(identifier, password):
 
 
 class BasePhase3(TestCase):
+
+    def setUp(self):
+        # Fresh 60/min IP/user throttle budget per test (the limiter is
+        # in-memory and shared across the whole test process).
+        reset_rate_limits()
     password = "Correct-Horse-1"
 
     @classmethod

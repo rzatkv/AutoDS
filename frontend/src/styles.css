@@ -598,6 +598,13 @@ table th {
 .settings-form { display: flex; flex-direction: column; }
 .settings-form .btn-primary { align-self: flex-start; }
 .settings-meta { color: var(--muted); font-size: 14px; }
+.muted-text { color: var(--muted); font-size: 14px; }
+
+/* Sign-in security (Settings → banned IPs): plain rows, no new pattern. */
+.bans-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.ban-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.ban-row .ban-ip { font-weight: 600; font-family: ui-monospace, 'JetBrains Mono', monospace; }
+.ban-row .btn-secondary { margin-inline-start: auto; }
 
 /* ------------------------------------------------------------------ profile (LMP Profile.css) */
 .profile-container { display: flex; flex-direction: column; min-width: 0; }

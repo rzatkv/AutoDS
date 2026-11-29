@@ -896,3 +896,11 @@ CREATE TABLE notifications (
 -- (MariaDB rejects CHECK on columns with referential actions SET NULL).
 -- End of schema
 -- -----------------------------------------------------------------------------
+
+-- 2026-11-29: brute-force protection + password reset (migration 0005).
+CREATE TABLE `security_settings` (`id` smallint NOT NULL PRIMARY KEY, `max_failures` smallint NOT NULL, `lock_minutes` smallint NOT NULL, `updated_at` datetime(6) NOT NULL, `updated_by_id` bigint NULL);
+CREATE TABLE `ip_bans` (`id` bigint AUTO_INCREMENT NOT NULL PRIMARY KEY, `ip` varchar(45) NOT NULL UNIQUE, `banned_until` datetime(6) NOT NULL, `reason` varchar(40) NOT NULL, `identifier` varchar(64) NULL, `created_at` datetime(6) NOT NULL, `created_by_id` bigint NULL);
+CREATE TABLE `password_reset_tokens` (`id` bigint AUTO_INCREMENT NOT NULL PRIMARY KEY, `token_hash` varchar(64) NOT NULL UNIQUE, `expires_at` datetime(6) NOT NULL, `used_at` datetime(6) NULL, `created_at` datetime(6) NOT NULL, `admin_id` bigint unsigned NOT NULL);
+CREATE INDEX `ix_ip_bans_until` ON `ip_bans` (`banned_until`);
+ALTER TABLE `password_reset_tokens` ADD CONSTRAINT `password_reset_tokens_admin_id_99387cb6_fk_admins_id` FOREIGN KEY (`admin_id`) REFERENCES `admins` (`id`);
+CREATE INDEX `ix_pwreset_hash` ON `password_reset_tokens` (`token_hash`);

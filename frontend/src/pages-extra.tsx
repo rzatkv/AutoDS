@@ -7,6 +7,7 @@ import { useLiveQuery } from './components/widgets'
 import { ConfirmDialog, RowDetailModal, ServiceDetailModal } from './components/Modal'
 import { Chart } from './components/Chart'
 import { ThemePicker } from './components/ThemePicker'
+import { SecuritySection } from './components/SecuritySection'
 import { DataTable, EmptyState, LoadState, PageIntro } from './pages'
 import type { ServiceItem } from './mockData'
 
@@ -223,6 +224,9 @@ export function SettingsPage() {
           </p>
         )}
         {saveError && <p data-testid="settings-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
+      </div>
+      <div className="col-span-full">
+        <SecuritySection lang={lang} />
       </div>
       {confirmOpen && (
         <ConfirmDialog

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom'
 import {
   Bell, ChartColumn, ChevronDown, ClipboardList, Cpu, FileText,
-  Gauge, Globe, LayoutDashboard, LogOut, Moon, Radio, ScrollText, Server,
+  Gauge, Globe, KeyRound, LayoutDashboard, LogOut, Moon, Radio, ScrollText, Server,
   ServerCog, Settings, ShieldCheck, SlidersHorizontal, Sun, Terminal,
   User, Users,
 } from 'lucide-react'
@@ -71,6 +71,8 @@ const ROUTE_ICONS: Record<Route, ReactNode> = {
   notifications: <Bell size={18} />,
   audit: <ScrollText size={18} />,
   'system-log': <Terminal size={18} />,
+  // Public route, never in the nav — the Record still needs the key.
+  'reset-password': <KeyRound size={18} />,
 }
 
 const GROUPS: NavGroup[] = [
@@ -402,7 +404,7 @@ export function NotificationsBell() {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const [panelStyle, setPanelStyle] = useState<CSSProperties | null>(null)
 
-  const alerts = data.alerts
+  const alerts = data.alerts ?? []
   const unread = alerts.filter((alert) => !readIds.has(alert.id))
 
   useEffect(() => {

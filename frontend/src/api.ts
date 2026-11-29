@@ -34,9 +34,28 @@ export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
   return { data: (await response.json()) as T, source: 'api' }
 }
 
+export async function apiPut<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
+  if (useMock()) {
+    return { data: mockGet(path, body) as T, source: 'mock' }
+  }
+  const token = getToken()
+  const response = await fetch(`${baseUrl()}${path}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw new Error(`API ${response.status}`)
+  }
+  return { data: (await response.json()) as T, source: 'api' }
+}
+
 export async function apiPost<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
   if (useMock()) {
-    return { data: mockGet(path) as T, source: 'mock' }
+    return { data: mockGet(path, body) as T, source: 'mock' }
   }
   const token = getToken()
   const response = await fetch(`${baseUrl()}${path}`, {

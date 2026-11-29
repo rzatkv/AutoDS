@@ -24,8 +24,22 @@ export function useLiveQuery<T>(path: string, fallback: T) {
     error?: string | null
   }
   const resolved = (data as T | undefined | null) ?? fallback
+  // Real-backend list endpoints return the paginated envelope
+  // {data: [...], next_cursor} while the mock contract is {<name>: [...]}.
+  // Adapt the envelope into the fallback's single list key, so consumers
+  // never see `undefined` (GlobalSearch / ServicesPage crashed on it the
+  // first time the real backend returned 200 with the envelope shape).
+  let adapted = resolved
+  if (resolved && typeof resolved === 'object' && !Array.isArray(resolved)) {
+    const rec = resolved as unknown as Record<string, unknown>
+    const fb = fallback as unknown as Record<string, unknown>
+    const listKeys = Object.keys(fb).filter((k) => Array.isArray(fb[k]))
+    if (listKeys.length === 1 && rec[listKeys[0]] === undefined && Array.isArray(rec.data)) {
+      adapted = { ...(fb as object), [listKeys[0]]: rec.data } as T
+    }
+  }
   return {
-    data: resolved,
+    data: adapted,
     loading: data == null && !error,
     error: error ?? null,
     retry: refresh,

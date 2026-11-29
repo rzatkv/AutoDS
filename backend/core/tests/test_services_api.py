@@ -92,6 +92,7 @@ import django
 django.setup()
 
 from django.test import Client, TestCase
+from core.rate_limit import reset_rate_limits
 
 from core.models import Admin
 from core.models_generated import (
@@ -160,6 +161,11 @@ def uuid_str(raw):
 
 
 class BaseServices(TestCase):
+
+    def setUp(self):
+        # Fresh 60/min IP/user throttle budget per test (the limiter is
+        # in-memory and shared across the whole test process).
+        reset_rate_limits()
     password = "Correct-Horse-1"
 
     @classmethod

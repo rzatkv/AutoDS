@@ -37,5 +37,56 @@ class Admin(AdminMixin):
         indexes = [models.Index(fields=["is_active", "deleted_at"], name="ix_admins_active")]
 
 
+class SecuritySettings(models.Model):
+    """Singleton row (id=1): the brute-force policy, admin-configurable in
+    Settings. Seeded from AUTODS_LOGIN_MAX_FAILURES /
+    AUTODS_LOGIN_LOCK_SECONDS the first time it is read."""
+
+    id = models.SmallIntegerField(primary_key=True, db_column="id")
+    max_failures = models.SmallIntegerField(default=5, db_column="max_failures")
+    lock_minutes = models.SmallIntegerField(default=15, db_column="lock_minutes")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+    updated_by_id = models.BigIntegerField(null=True, blank=True, db_column="updated_by_id")
+
+    class Meta:
+        db_table = "security_settings"
+        managed = True
+
+
+class IpBan(models.Model):
+    """Banned IP: automatic (brute-force threshold reached) or manual.
+    banned_until is absolute; expired rows are ignored and pruned on read."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    ip = models.CharField(max_length=45, unique=True, db_column="ip")
+    banned_until = models.DateTimeField(db_column="banned_until")
+    reason = models.CharField(max_length=40, db_column="reason")
+    identifier = models.CharField(max_length=64, null=True, blank=True, db_column="identifier")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+    created_by_id = models.BigIntegerField(null=True, blank=True, db_column="created_by_id")
+
+    class Meta:
+        db_table = "ip_bans"
+        managed = True
+        indexes = [models.Index(fields=["banned_until"], name="ix_ip_bans_until")]
+
+
+class PasswordResetToken(models.Model):
+    """Single-use expiring password-reset token. Only the SHA-256 hash is
+    stored — the raw token is never persisted, logged or returned."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    admin = models.ForeignKey(Admin, on_delete=models.CASCADE, db_column="admin_id", related_name="password_reset_tokens")
+    token_hash = models.CharField(max_length=64, unique=True, db_column="token_hash")
+    expires_at = models.DateTimeField(db_column="expires_at")
+    used_at = models.DateTimeField(null=True, blank=True, db_column="used_at")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+
+    class Meta:
+        db_table = "password_reset_tokens"
+        managed = True
+        indexes = [models.Index(fields=["token_hash"], name="ix_pwreset_hash")]
+
+
 # Register every generated table model with the core app, so migrations see all 46 tables.
 from core import models_generated  # noqa: E402,F401

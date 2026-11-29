@@ -96,6 +96,7 @@ dj_settings.DATABASES["default"] = _dj
 django.setup()
 
 from django.test import Client, TestCase
+from core.rate_limit import reset_rate_limits
 from django.utils import timezone
 
 from core.models import Admin
@@ -146,6 +147,7 @@ class BaseAuthTestCase(TestCase):
         # idempotency cache must be isolated per test
         from django.core.cache import cache
         cache.clear()
+        reset_rate_limits()
 
     @classmethod
     def setUpTestData(cls):
@@ -407,6 +409,7 @@ class IdempotencyAndHmacTests(TestCase):
     def setUp(self):
         from django.core.cache import cache
         cache.clear()
+        reset_rate_limits()
 
     def _headers(self, secret: str = "k" * 32, body: bytes = b"{}",
                  method: str = "POST", path: str = "/whmcs/create"):

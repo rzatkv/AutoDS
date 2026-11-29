@@ -271,7 +271,79 @@ const settings = {
   session_timeout_minutes: 60,
 }
 
-export function mockGet(path: string): unknown {
+// ---------- demo 2FA state (mock only) ----------
+// The demo account has 2FA OFF by default, so the demo login stays
+// code-free. Turning it on in Profile (demo) flips this module state;
+// the demo login then asks for a code, like the real flow. Any 6-digit
+// code is accepted in the mock; the real validation is backend-tested.
+const DEMO_TOTP_SECRET = 'JBSWY3DPEHPK3PXP' // classic demo secret, mock only
+const DEMO_TOTP_URI =
+  `otpauth://totp/AutoDS:demo%40autods.local?secret=${DEMO_TOTP_SECRET}&issuer=AutoDS&algorithm=SHA1&digits=6&period=30`
+let mockTwoFaOn = false
+let mockRecoveryCodes: string[] = []
+let mockRegenCount = 0
+
+function demoRecoveryCodes(): string[] {
+  // Deterministic 10-digit demo codes; regenerate rotates the set.
+  return Array.from({ length: 8 }, (_, i) => String(1000000000 + mockRegenCount * 8 + i))
+}
+
+/** Demo-mode 2FA state, for the demo login branch. */
+export function mockTwoFaEnabled(): boolean {
+  return mockTwoFaOn
+}
+
+/** Reset demo 2FA state (tests only). */
+export function resetMockTwoFa(): void {
+  mockTwoFaOn = false
+  mockRecoveryCodes = []
+  mockRegenCount = 0
+}
+
+// Demo password: session-local, changed by the demo change-password /
+// reset flows. The demo login accepts the published demo password until
+// it is changed in the demo Profile — exactly like a real account.
+let mockDemoPassword = 'demo1234'
+export function demoPassword(): string {
+  return mockDemoPassword
+}
+
+/** Reset demo password + reset tokens (tests only). */
+export function resetMockPassword(): void {
+  mockDemoPassword = 'demo1234'
+  mockResetTokens = {}
+}
+
+// Demo reset tokens: email -> token, single-use (demo only — the real
+// backend stores only a hash and never returns the token).
+let mockResetTokens: Record<string, string> = {}
+
+// Demo brute-force policy + bans (admin-configurable in Settings).
+let mockSecuritySettings = { max_failures: 5, lock_minutes: 15 }
+let mockBannedIps: Array<{ ip: string; banned_until: string; reason: string; identifier: string | null; created_at: string }> = []
+
+/** Reset demo security state (tests only). */
+export function resetMockSecurity(): void {
+  mockSecuritySettings = { max_failures: 5, lock_minutes: 15 }
+  mockBannedIps = []
+}
+
+/** Seed one banned IP in the demo (tests only). */
+export function seedMockBannedIp(ip: string): void {
+  mockBannedIps = [{
+    ip, banned_until: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+    reason: 'brute_force', identifier: 'demo@autods.local',
+    created_at: new Date().toISOString(),
+  }]
+}
+
+function passwordPolicyError(password: string): string | null {
+  if (password.length < 12) return 'password must be at least 12 characters'
+  if (/^\d+$/.test(password) || /^[A-Za-z]+$/.test(password)) return 'password must mix letters and digits'
+  return null
+}
+
+export function mockGet(path: string, body?: unknown): unknown {
   const [clean, queryString] = path.split('?')
   const query = new URLSearchParams(queryString || '')
   // Specific write/dry-run actions first: the generic list branches below
@@ -324,7 +396,99 @@ export function mockGet(path: string): unknown {
   if (clean.includes('/system-logs')) return { logs: systemLogs }
   if (clean.includes('/notifications/history')) return { history: notificationHistory }
   if (clean.includes('/notifications/channels')) return { channels: notificationChannels }
+  if (clean.includes('/auth/security/settings/update')) {
+    const b = body as { max_failures?: number; lock_minutes?: number } | undefined
+    if (!b || b.max_failures == null || b.lock_minutes == null
+      || b.max_failures < 1 || b.max_failures > 100
+      || b.lock_minutes < 1 || b.lock_minutes > 1440) throw new Error('invalid settings')
+    mockSecuritySettings = { max_failures: b.max_failures, lock_minutes: b.lock_minutes }
+    return { ...mockSecuritySettings }
+  }
+  if (clean.includes('/auth/security/settings')) {
+    return { ...mockSecuritySettings }
+  }
+  if (clean.includes('/auth/security/bans/unban')) {
+    const b = body as { ip?: string } | undefined
+    mockBannedIps = mockBannedIps.filter((x) => x.ip !== b?.ip)
+    return { status: 'ok' }
+  }
+  if (clean.includes('/auth/security/bans')) {
+    return mockBannedIps
+  }
   if (clean.includes('/settings')) return settings
+  if (clean.includes('/auth/me')) {
+    return {
+      id: 1, username: 'demo', email: 'demo@autods.local', full_name: 'Demo',
+      totp_enabled: mockTwoFaOn, roles: ['super_admin'], permissions: [],
+    }
+  }
+  if (clean.includes('/auth/2fa/setup')) {
+    return { otpauth_uri: DEMO_TOTP_URI, secret: DEMO_TOTP_SECRET }
+  }
+  if (clean.includes('/auth/2fa/recovery-codes/regenerate')) {
+    const code = (body as { code?: string } | undefined)?.code || ''
+    if (!mockTwoFaOn) throw new Error('2fa not enabled')
+    if (!/^\d{6}$/.test(code)) throw new Error('invalid code')
+    mockRegenCount += 1
+    mockRecoveryCodes = demoRecoveryCodes()
+    return { status: 'ok', recovery_codes: mockRecoveryCodes }
+  }
+  if (clean.includes('/auth/2fa/verify')) {
+    const code = (body as { code?: string } | undefined)?.code || ''
+    if (!/^\d{6}$/.test(code)) throw new Error('invalid code')
+    mockTwoFaOn = true
+    mockRecoveryCodes = demoRecoveryCodes()
+    return { status: 'ok', recovery_codes: mockRecoveryCodes }
+  }
+  if (clean.includes('/auth/2fa/disable')) {
+    const b = body as { password?: string; code?: string } | undefined
+    if (!b?.password || !/^\d{6}$/.test(b.code || '')) throw new Error('invalid code')
+    mockTwoFaOn = false
+    mockRecoveryCodes = []
+    return { status: 'ok' }
+  }
+  if (clean.includes('/auth/2fa/login-verify')) {
+    const b = body as { code?: string; recovery_code?: string } | undefined
+    if (b?.recovery_code) {
+      if (!mockRecoveryCodes.includes(b.recovery_code)) throw new Error('invalid recovery code')
+      mockRecoveryCodes = mockRecoveryCodes.filter((c) => c !== b.recovery_code)
+      return { status: 'ok', token: 'mock-token' }
+    }
+    if (!/^\d{6}$/.test(b?.code || '')) throw new Error('invalid code')
+    return { status: 'ok', token: 'mock-token' }
+  }
+  if (clean.includes('/auth/change-password')) {
+    const b = body as { current_password?: string; new_password?: string } | undefined
+    if (b?.current_password !== mockDemoPassword) throw new Error('current password wrong')
+    const err = passwordPolicyError(b?.new_password || '')
+    if (err) throw new Error(err)
+    mockDemoPassword = b!.new_password!
+    return { status: 'ok' }
+  }
+  if (clean.includes('/auth/password/forgot')) {
+    const b = body as { email?: string } | undefined
+    const email = (b?.email || '').trim().toLowerCase()
+    // Demo: only the demo account exists. The response never reveals
+    // that; the demo_token field is demo-only surfacing (no real email
+    // is sent in the demo) so the flow stays testable without email.
+    if (email === 'demo@autods.local') {
+      mockResetTokens[email] = 'demo-reset-token-1'
+    }
+    return {
+      detail: 'If an account exists for this email, a reset link has been sent.',
+      demo_token: email === 'demo@autods.local' ? mockResetTokens[email] : undefined,
+    }
+  }
+  if (clean.includes('/auth/password/reset')) {
+    const b = body as { token?: string; new_password?: string } | undefined
+    const entry = Object.entries(mockResetTokens).find(([, tok]) => tok === b?.token)
+    if (!entry) throw new Error('invalid or expired token')
+    const err = passwordPolicyError(b?.new_password || '')
+    if (err) throw new Error(err)
+    delete mockResetTokens[entry[0]]
+    mockDemoPassword = b!.new_password!
+    return { status: 'ok' }
+  }
   if (clean.includes('/auth/login')) return { status: 'ok', token: 'mock-token' }
   // Defensive fallback: every path the pages call is covered above, but an
   // unknown path must never hand a page `undefined` for a list it maps over.

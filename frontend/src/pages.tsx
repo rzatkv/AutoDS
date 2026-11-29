@@ -10,6 +10,8 @@ import {
 } from './components/widgets'
 import { AlertDetailModal, AlertsListModal, ConfirmDialog, Modal, RowDetailModal, ServiceDetailModal } from './components/Modal'
 import { Chart } from './components/Chart'
+import { TwoFactorSection } from './components/TwoFactorSection'
+import { ChangePasswordSection } from './components/ChangePasswordSection'
 
 type Row = Record<string, string | number | boolean>
 
@@ -340,8 +342,9 @@ export function ProfilePage() {
   // LMP Profile.js: gradient avatar circle with initials, name + role
   // badge + email in the header, then the account fields as a labelled
   // read-only form inside a glass card. AutoDS has no profile-update
-  // endpoint and no 2FA/OAuth, so the fields stay read-only — the same
-  // data as before, presented the LMP way. No new features.
+  // endpoint and no OAuth, so the fields stay read-only — the same
+  // data as before, presented the LMP way. Two-factor authentication
+  // (TOTP authenticator app) lives in the section below.
   const name = user?.username || '—'
   const initials = name
     .split(/[@\s._-]+/)
@@ -377,6 +380,8 @@ export function ProfilePage() {
               <input id="profile-language" type="text" value={lang.toUpperCase()} readOnly />
             </form>
           </section>
+          <TwoFactorSection lang={lang} />
+          <ChangePasswordSection lang={lang} />
         </div>
       </div>
     </>

@@ -1,7 +1,7 @@
 """Schema-level integration tests: Django models vs the reference DDL / live schema.
 
 These tests are read-only against the isolated autods_dev database. They assert:
-  * 46 Django models exist in the core app
+  * 49 Django models exist in the core app
   * Django models match information_schema column-by-column
   * traffic_raw_usage RANGE partitioning (p2026_10 .. p_future)
   * generated columns bytes_total / active_key with the exact DDL expressions
@@ -126,7 +126,7 @@ def live_rows(sql, args=()):
 class ModelCountTests(TestCase):
     def test_core_has_46_models(self):
         models = [m for m in apps.get_app_config("core").get_models()]
-        self.assertEqual(len(models), 46)
+        self.assertEqual(len(models), 49)
 
     def test_admin_is_single_auth_model(self):
         model = apps.get_model("core", "Admin")
@@ -244,4 +244,4 @@ class SchemaDiffTests(TestCase):
             "WHERE constraint_schema=%s AND constraint_type='FOREIGN KEY'",
             ["autods_dev"],
         )
-        self.assertEqual(rows[0][0], 60)
+        self.assertEqual(rows[0][0], 61)

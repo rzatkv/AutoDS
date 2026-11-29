@@ -2,6 +2,7 @@ import { AppProvider, useApp } from './context'
 import { LiveProvider } from './live/LiveProvider'
 import { Layout } from './components/Layout'
 import { LoginPage } from './components/LoginPage'
+import { ResetPasswordPage } from './components/ResetPasswordPage'
 import {
   DashboardPage, ServicesPage, UsagePage,
   ReportsPage, ProfilePage, NfsenPage, TemplatesPage, PoliciesPage,
@@ -14,6 +15,9 @@ import {
 function CurrentPage() {
   const { route, authenticated } = useApp()
   if (route === 'login') return <LoginPage />
+  // The reset page is public (the user arrives from the emailed link
+  // without a session); it must render before the auth guard.
+  if (route === 'reset-password') return <ResetPasswordPage />
   // Auth guard: unauthenticated users always land on the login page —
   // including in demo mode (the 2026-11-29 redirect: no direct boot).
   if (!authenticated) return <LoginPage />

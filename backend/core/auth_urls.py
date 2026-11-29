@@ -8,11 +8,18 @@ urlpatterns = [
     path("auth/logout", v.logout, name="auth-logout"),
     path("auth/refresh", v.refresh, name="auth-refresh"),
     path("auth/change-password", v.change_password, name="auth-change-password"),
+    path("auth/password/forgot", v.password_forgot, name="auth-password-forgot"),
+    path("auth/password/reset", v.password_reset, name="auth-password-reset"),
+    path("auth/security/settings", v.security_settings_get, name="auth-security-settings-get"),
+    path("auth/security/settings/update", v.security_settings_put, name="auth-security-settings-put"),
+    path("auth/security/bans", v.security_bans_list, name="auth-security-bans-list"),
+    path("auth/security/bans/unban", v.security_bans_unban, name="auth-security-bans-unban"),
     path("auth/me", v.me, name="auth-me"),
     # 2FA
     path("auth/2fa/setup", v.twofa_setup, name="auth-2fa-setup"),
     path("auth/2fa/verify", v.twofa_verify, name="auth-2fa-verify"),
     path("auth/2fa/disable", v.twofa_disable, name="auth-2fa-disable"),
+    path("auth/2fa/recovery-codes/regenerate", v.twofa_recovery_regenerate, name="auth-2fa-recovery-regenerate"),
     path("auth/2fa/login-verify", v.twofa_login_verify, name="auth-2fa-login-verify"),
     # admin management (Super Admin)
     path("admins", v.admins_list, name="admins-list"),
