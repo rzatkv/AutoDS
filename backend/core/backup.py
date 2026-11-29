@@ -106,8 +106,27 @@ def dump_sql():
 
 
 def restore_sql(sql_text):
-    statements = [line.strip() + ";" for line in sql_text.splitlines()
-                  if line.strip().endswith(";")]
+    """Split sql_text into statements and execute them.
+
+    A statement may span several lines: lines are accumulated until a line
+    whose stripped form ends with ';', and the accumulated lines are joined
+    into one statement. The terminator is kept exactly once — a line that
+    already ends with ';' gets no second one (the old code appended ';'
+    unconditionally, producing ';;'). Blank lines and '--' comment lines are
+    ignored. A trailing unterminated fragment is executed as-is.
+    """
+    statements = []
+    buf = []
+    for raw_line in sql_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("--"):
+            continue
+        buf.append(line)
+        if line.endswith(";"):
+            statements.append(" ".join(buf))
+            buf = []
+    if buf:
+        statements.append(" ".join(buf))
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SET FOREIGN_KEY_CHECKS=0")

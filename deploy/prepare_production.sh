@@ -31,8 +31,8 @@ AUTODS_API_RATE_LIMIT_PER_MIN=60
 AUTODS_RATE_LIMIT_ENABLED=1
 EOF
 
-if [ -f "$ROOT/docs/18-production-checklist.md" ]; then
-  echo "Checklist present: $ROOT/docs/18-production-checklist.md"
+if [ -f "$ROOT/docs/15-production-checklist.md" ]; then
+  echo "Checklist present: $ROOT/docs/15-production-checklist.md"
 fi
 
 echo "Done. Fill the generated env file on the host only after owner approval."

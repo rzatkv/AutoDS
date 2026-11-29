@@ -114,7 +114,13 @@ CELERY_TIMEZONE = "UTC"
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": [],
+    # Fail closed: a view that forgets its explicit @authentication_classes
+    # still gets SessionAuthentication (Bearer session token) instead of no
+    # authentication at all. Public endpoints (login, 2FA login-verify)
+    # override this explicitly with @authentication_classes([]).
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "core.auth_permissions.SessionAuthentication",
+    ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_THROTTLE_CLASSES": [
@@ -164,3 +170,8 @@ AUTODS_LOGIN_WINDOW_SECONDS = 15 * 60
 AUTODS_LOGIN_LOCK_SECONDS = 15 * 60
 AUTODS_REAUTH_WINDOW_SECONDS = 5 * 60
 AUTODS_ENCRYPTION_KEY_FILE = os.environ.get("AUTODS_ENCRYPTION_KEY_FILE", "")
+# Alternative to the key file: base64 (or hex) encoding of the 32-byte master
+# key. Env value wins over the file; at least one must be set wherever the
+# crypto helpers run. The lab compose uses this so no enc.key file mount is
+# needed. Never commit a real key value.
+AUTODS_ENCRYPTION_KEY = os.environ.get("AUTODS_ENCRYPTION_KEY", "")

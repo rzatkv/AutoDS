@@ -12,7 +12,65 @@ import sys
 import uuid
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "autods_project.settings")
-sys.path.insert(0, "/app/backend")
+
+from pathlib import Path as _Path
+
+_REPO_ROOT = _Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(_REPO_ROOT / "backend"))
+sys.path.insert(0, str(_REPO_ROOT))
+
+
+def _db_password():
+    """DB password: env first, then the lab secrets file (repo or /app)."""
+    password = os.environ.get("AUTODS_DB_PASSWORD", "")
+    if password:
+        return password
+    for _candidate in (
+        _REPO_ROOT / "database" / ".secrets" / "autods_dev.env",
+        _Path("/app/database/.secrets/autods_dev.env"),
+    ):
+        try:
+            for _line in _candidate.read_text(encoding="utf-8").splitlines():
+                _line = _line.strip()
+                if _line and not _line.startswith("#") and "=" in _line:
+                    _k, _v = _line.split("=", 1)
+                    if _k == "AUTODS_DEV_DB_PASSWORD":
+                        return _v
+        except OSError:
+            continue
+    return ""
+
+
+def _ensure_encryption_key():
+    """Tests need a master key: prefer env/file when set, else a random
+    in-process test key (never written to disk)."""
+    if os.environ.get("AUTODS_ENCRYPTION_KEY") or os.environ.get(
+        "AUTODS_ENCRYPTION_KEY_FILE"
+    ):
+        return
+    import base64
+
+    os.environ["AUTODS_ENCRYPTION_KEY"] = base64.b64encode(
+        os.urandom(32)
+    ).decode()
+
+
+def _db_overrides(db):
+    """Point a DATABASES entry at the test MariaDB (TCP by default)."""
+    db = dict(db)
+    db["OPTIONS"] = {"charset": "utf8mb4"}
+    db["HOST"] = os.environ.get("AUTODS_DB_HOST", "127.0.0.1")
+    db["PORT"] = os.environ.get("AUTODS_DB_PORT", "3306")
+    db["PASSWORD"] = _db_password()
+    if os.environ.get("AUTODS_DB_SOCKET"):
+        db["OPTIONS"] = dict(
+            db["OPTIONS"], unix_socket=os.environ["AUTODS_DB_SOCKET"]
+        )
+        db["HOST"] = ""
+    return db
+
+_ensure_encryption_key()
+
 
 import pymysql  # noqa: E402
 
@@ -21,16 +79,9 @@ pymysql.install_as_MySQLdb()
 from django.conf import settings  # noqa: E402
 
 _dj = dict(settings.DATABASES["default"])
-_dj["OPTIONS"] = dict(_dj.get("OPTIONS", {}), unix_socket="/var/lib/mysql/mysql.sock")
-_dj["HOST"] = ""
-_creds = {}
-for _line in open("/app/database/.secrets/autods_dev.env"):
-    _line = _line.strip()
-    if _line and not _line.startswith("#") and "=" in _line:
-        _k, _v = _line.split("=", 1)
-        _creds[_k] = _v
-_dj["PASSWORD"] = _creds["AUTODS_DEV_DB_PASSWORD"]
+_dj = _db_overrides(_dj)
 settings.DATABASES["default"] = _dj
+
 
 import django  # noqa: E402
 
@@ -55,13 +106,21 @@ ServiceProfiles = dj_apps.get_model('core', 'ServiceProfiles')
 TrafficAdjustments = dj_apps.get_model('core', 'TrafficAdjustments')
 
 
-def live_rows(sql, args=()):
-    conn = pymysql.connect(
-        unix_socket="/var/lib/mysql/mysql.sock",
-        user=_creds["AUTODS_DEV_DB_USER"],
-        password=_creds["AUTODS_DEV_DB_PASSWORD"],
+
+def _live_connect():
+    """Direct pymysql connection to the live autods_dev reference DB."""
+    import pymysql
+
+    return pymysql.connect(
+        host=os.environ.get("AUTODS_DB_HOST", "127.0.0.1"),
+        port=int(os.environ.get("AUTODS_DB_PORT", "3306")),
+        user=os.environ.get("AUTODS_DB_USER", "autods_dev"),
+        password=_db_password(),
         database="autods_dev",
     )
+
+def live_rows(sql, args=()):
+    conn = _live_connect()
     try:
         with conn.cursor() as cur:
             cur.execute(sql, args)
@@ -165,12 +224,7 @@ class CheckConstraintTests(TestCase):
 
     def _live_conn(self):
         import pymysql
-        return pymysql.connect(
-            unix_socket="/var/lib/mysql/mysql.sock",
-            user=_creds["AUTODS_DEV_DB_USER"],
-            password=_creds["AUTODS_DEV_DB_PASSWORD"],
-            database="autods_dev",
-        )
+        return _live_connect()
 
     def test_check_clause_rejected_on_live_ddl_schema(self):
         """delta_bytes=0 must be rejected by ck_traffic_adjust_delta (error 4025)
@@ -289,12 +343,7 @@ class CustomerTypeTests(BaseDataTestCase):
         """ENUM is only enforced correctly on the DDL schema; the Django-built
         test DB renders choices at app level. Validate via live autods_dev."""
         import pymysql
-        conn = pymysql.connect(
-            unix_socket="/var/lib/mysql/mysql.sock",
-            user=_creds["AUTODS_DEV_DB_USER"],
-            password=_creds["AUTODS_DEV_DB_PASSWORD"],
-            database="autods_dev",
-        )
+        conn = _live_connect()
         try:
             with conn.cursor() as cur:
                 _expect_db_error(

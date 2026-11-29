@@ -154,7 +154,7 @@ Collector host firewall: allow 2055/udp only from configured router management/e
 
 ## Phase 9 final status
 Release `v1.0.0` is prepared in `release/RELEASE_TAG` and `RELEASE_NOTES.md`.
-`docs/18-production-checklist.md` contains every deployment gate; none was
+`docs/15-production-checklist.md` contains every deployment gate; none was
 executed. Production compose/nginx examples were validated as YAML/syntax only.
 No live host, DNS, Nginx, SSL, firewall, WHMCS install or network device was
 changed. A Git tag was not created because `/root/autods` is not a Git repository.

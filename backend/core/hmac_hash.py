@@ -1,9 +1,12 @@
 """HMAC-SHA256 blind index helpers for exact search over sensitive columns.
 
-The HMAC key is derived from the master encryption key file
-(HKDF-Expand with the info string "autods-blind-index"), so the index key never
-equals the encryption key itself. Normalisation makes lookups deterministic.
+The HMAC key is derived from the master encryption key — from the
+AUTODS_ENCRYPTION_KEY env var (base64/hex of 32 bytes) or, failing that, the
+key file (HKDF-Expand with the info string "autods-blind-index"), so the
+index key never equals the encryption key itself. Normalisation makes
+lookups deterministic.
 """
+import base64
 import hashlib
 import hmac
 import os
@@ -45,22 +48,54 @@ def normalize_national_id(raw: str) -> str:
     return digits.zfill(10)[-10:]
 
 
-def _index_key() -> bytes:
-    global _KEY_CACHE
-    if _KEY_CACHE is not None:
-        return _KEY_CACHE
-    path = getattr(settings, "AUTODS_ENCRYPTION_KEY_FILE", "")
+def _load_master_key() -> bytes:
+    """Master key from AUTODS_ENCRYPTION_KEY (env, wins) or the key file.
+
+    Precedence: Django setting first (override_settings can change it in
+    tests), then the live process env var (manage.py loads settings before
+    test modules import), then the key file.
+    """
+    raw = (getattr(settings, "AUTODS_ENCRYPTION_KEY", "") or "").strip()
+    if not raw:
+        raw = (os.environ.get("AUTODS_ENCRYPTION_KEY", "") or "").strip()
+    if raw:
+        try:
+            master = base64.b64decode(raw, validate=True)
+        except Exception:
+            master = None
+        if master is None or len(master) != 32:
+            try:
+                master = bytes.fromhex(raw)
+            except Exception:
+                master = None
+        if master is None or len(master) != 32:
+            raise ImproperlyConfigured(
+                "AUTODS_ENCRYPTION_KEY must be base64 or hex of exactly 32 bytes"
+            )
+        return master
+    path = (
+        getattr(settings, "AUTODS_ENCRYPTION_KEY_FILE", "")
+        or os.environ.get("AUTODS_ENCRYPTION_KEY_FILE", "")
+    )
     if not path or not os.path.exists(path):
         raise ImproperlyConfigured(
-            "AUTODS_ENCRYPTION_KEY_FILE must point to a 32-byte key file"
+            "Set AUTODS_ENCRYPTION_KEY (base64/hex of 32 bytes) or point "
+            "AUTODS_ENCRYPTION_KEY_FILE at a 32-byte key file"
         )
     with open(path, "rb") as f:
         master = f.read()
     if len(master) != 32:
         raise ImproperlyConfigured("encryption key file must contain exactly 32 bytes")
+    return master
+
+
+def _index_key() -> bytes:
+    global _KEY_CACHE
+    if _KEY_CACHE is not None:
+        return _KEY_CACHE
     _KEY_CACHE = HKDF(
         algorithm=hashes.SHA256(), length=32, salt=None, info=b"autods-blind-index"
-    ).derive(master)
+    ).derive(_load_master_key())
     return _KEY_CACHE
 
 

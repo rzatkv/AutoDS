@@ -42,12 +42,12 @@ CSRF_COOKIE_HTTPONLY`، `X_FRAME_OPTIONS=DENY` و اعتبارسنج رمز فع
 
 ## بکاپ و بازیابی
 
-استراتژی و اسکریپتها در `docs/19-backup-recovery-design.md` و
+استراتژی و اسکریپتها در `docs/16-backup-recovery-design.md` و
 `deploy/backup/` مستنداند. رمزنگاری AES-256، فشردهسازی gzip و فایل
 `.sha256` الزامی است. بازیابی Production تنها با تأیید صریح `--confirm` و
 پس از تأیید مالک پروژه انجام میشود.
 
 ## استقرار
 
-چکلیست `docs/18-production-checklist.md` را تا انتها طی کنید. تمام موارد
+چکلیست `docs/15-production-checklist.md` را تا انتها طی کنید. تمام موارد
 `[APPROVAL]` نیاز به تأیید صریحyou دارند. هیچکدام از عملیات توسط این پروژه اعمال نشدهاند.

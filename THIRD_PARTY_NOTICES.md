@@ -15,8 +15,11 @@ Verified on 2026-11-22. Method: licence text fetched from the upstream repositor
 | Django Channels | 4.3.2 | BSD-3-Clause (LICENSE in repo; text matches BSD-3) | https://pypi.org/project/channels/ ; https://github.com/django/channels/blob/main/LICENSE | WebSocket live updates |
 | Celery | 5.7.0 | BSD-3-Clause (LICENSE file verified; docs under CC BY-SA 4.0, not shipped) | https://pypi.org/project/celery/ ; https://github.com/celery/celery/blob/main/LICENSE | jobs, Beat scheduler |
 | redis (redis-py) | 8.1.0 | MIT | https://pypi.org/project/redis/ ; https://github.com/redis/redis-py/blob/master/LICENSE | Redis client |
-| PyOTP | 2.12.1 | MIT (verify in registry metadata before install) | https://pypi.org/project/PyOTP/ | TOTP 2FA (RFC 6238) |
 | argon2-cffi | 25.1.0 | MIT (verify in registry metadata before install) | https://pypi.org/project/argon2-cffi/ | Argon2id password hashing |
+
+Removed 2026-11-29: PyOTP was listed for TOTP 2FA but no code imports it —
+`core/totp.py` is hand-rolled (hmac/hashlib) — so the dependency was dropped
+from `backend/requirements.txt`. Do not re-add it without a code import.
 | cryptography | UNVERIFIED | UNVERIFIED | not checked | AES-256-GCM envelope (needed for credential encryption) |
 | mysqlclient / PyMySQL | UNVERIFIED | UNVERIFIED | not checked | MariaDB driver; choice pending (see note) |
 

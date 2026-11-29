@@ -6,7 +6,6 @@ daphne==4.1.2
 celery==5.7.0
 redis==8.1.0
 django-celery-beat==2.8.1
-PyOTP==2.12.1
 argon2-cffi==25.1.0
 cryptography==46.0.3
 PyMySQL==1.1.1

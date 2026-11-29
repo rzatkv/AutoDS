@@ -1,14 +1,32 @@
 # AutoDS backup cron EXAMPLE — not installed in Phase 8.
-# Install only after owner approval; use a root-only env file for credentials.
+# Install only after owner approval.
+#
+# Credentials come from a root-only env file, /etc/autods/backup.env
+# (mode 0600, root:root), which must define:
+#   MYSQL_PWD, AUTODS_DB_USER, AUTODS_DB_HOST, AUTODS_DB_PORT,
+#   AUTODS_BACKUP_KEY_FILE
+# Each cron line sources that file first; if it is missing, the backup
+# scripts fail closed on their own credential checks instead of running
+# without credentials.
+#
+# Retention tiers — each tier writes to its OWN directory, so a
+# short-retention run never deletes a long-retention archive:
+#   daily   DB backup    02:00 UTC        retention 30 days
+#   weekly  files backup Sun 03:00 UTC    retention 90 days
+#   monthly DB backup    1st 04:00 UTC    retention 365 days
+#   monthly verification 1st 04:30 UTC    checksum + decryptability
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 MAILTO=""
 
-# Daily full database backup at 02:00 UTC
-0 2 * * * root /usr/bin/env bash /opt/autods/deploy/backup/backup_database.sh production /var/backups/autods >> /var/log/autods/backup.log 2>&1
+# Daily full database backup at 02:00 UTC (30-day retention)
+0 2 * * * root /usr/bin/env bash -c 'set -a; [ -f /etc/autods/backup.env ] && . /etc/autods/backup.env; set +a; AUTODS_BACKUP_KEEP_DAYS=30 exec /opt/autods/deploy/backup/backup_database.sh production /var/backups/autods/daily' >> /var/log/autods/backup.log 2>&1
 
-# Weekly configuration/static/site files at 03:00 UTC on Sunday
-0 3 * * 0 root /usr/bin/env bash /opt/autods/deploy/backup/backup_files.sh production /var/backups/autods >> /var/log/autods/backup.log 2>&1
+# Weekly configuration/static/site files at 03:00 UTC on Sunday (90-day retention)
+0 3 * * 0 root /usr/bin/env bash -c 'set -a; [ -f /etc/autods/backup.env ] && . /etc/autods/backup.env; set +a; AUTODS_BACKUP_KEEP_DAYS=90 exec /opt/autods/deploy/backup/backup_files.sh production /var/backups/autods/weekly' >> /var/log/autods/backup.log 2>&1
 
-# Monthly archive verification at 04:00 UTC on the 1st
-0 4 1 * * root /usr/bin/env bash /opt/autods/deploy/backup/verify_backup.sh latest /var/backups/autods production >> /var/log/autods/backup.log 2>&1
+# Monthly full database backup at 04:00 UTC on the 1st (365-day retention)
+0 4 1 * * root /usr/bin/env bash -c 'set -a; [ -f /etc/autods/backup.env ] && . /etc/autods/backup.env; set +a; AUTODS_BACKUP_KEEP_DAYS=365 exec /opt/autods/deploy/backup/backup_database.sh production /var/backups/autods/monthly' >> /var/log/autods/backup.log 2>&1
+
+# Monthly archive verification at 04:30 UTC on the 1st (checksum + decryptability)
+0 4 1 * * root /usr/bin/env bash -c 'set -a; [ -f /etc/autods/backup.env ] && . /etc/autods/backup.env; set +a; exec /opt/autods/deploy/backup/verify_backup.sh latest /var/backups/autods/monthly production' >> /var/log/autods/backup.log 2>&1

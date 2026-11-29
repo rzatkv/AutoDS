@@ -313,7 +313,8 @@ The implemented API adds phase 3 (`/nfsen-sources`, `/command-templates`,
 `/policies`, `/command-queue`, `/audit-logs`, `/system-logs`), phase 4
 (`/usage/*`, `/reports/usage`, `/reports/alerts`), phase 6
 (`/notifications/*`) and phase 8 (backup is script-based, not an HTTP API).
-`docs/openapi.yaml` now documents 90 paths and `docs/openapi-auth.yaml` 15
-paths; both pass `openapi_spec_validator.validate()`. CSV/JSON report endpoints
+`docs/openapi.yaml` now documents 95 paths and `docs/openapi-auth.yaml` 15
+paths; both are version 1.0.0, every operation has an `operationId`, and both
+pass `openapi_spec_validator.validate()`. CSV/JSON report endpoints
 use the `output` query parameter because DRF reserves `format`.
 

@@ -20,9 +20,68 @@ from unittest import mock
 
 import django
 import os
+import sys
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "autods_project.settings")
-os.environ.setdefault("AUTODS_ENCRYPTION_KEY_FILE", "/lab/enc.key")
+
+from pathlib import Path as _Path
+
+_REPO_ROOT = _Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(_REPO_ROOT / "backend"))
+sys.path.insert(0, str(_REPO_ROOT))
+
+
+def _db_password():
+    """DB password: env first, then the lab secrets file (repo or /app)."""
+    password = os.environ.get("AUTODS_DB_PASSWORD", "")
+    if password:
+        return password
+    for _candidate in (
+        _REPO_ROOT / "database" / ".secrets" / "autods_dev.env",
+        _Path("/app/database/.secrets/autods_dev.env"),
+    ):
+        try:
+            for _line in _candidate.read_text(encoding="utf-8").splitlines():
+                _line = _line.strip()
+                if _line and not _line.startswith("#") and "=" in _line:
+                    _k, _v = _line.split("=", 1)
+                    if _k == "AUTODS_DEV_DB_PASSWORD":
+                        return _v
+        except OSError:
+            continue
+    return ""
+
+
+def _ensure_encryption_key():
+    """Tests need a master key: prefer env/file when set, else a random
+    in-process test key (never written to disk)."""
+    if os.environ.get("AUTODS_ENCRYPTION_KEY") or os.environ.get(
+        "AUTODS_ENCRYPTION_KEY_FILE"
+    ):
+        return
+    import base64
+
+    os.environ["AUTODS_ENCRYPTION_KEY"] = base64.b64encode(
+        os.urandom(32)
+    ).decode()
+
+
+def _db_overrides(db):
+    """Point a DATABASES entry at the test MariaDB (TCP by default)."""
+    db = dict(db)
+    db["OPTIONS"] = {"charset": "utf8mb4"}
+    db["HOST"] = os.environ.get("AUTODS_DB_HOST", "127.0.0.1")
+    db["PORT"] = os.environ.get("AUTODS_DB_PORT", "3306")
+    db["PASSWORD"] = _db_password()
+    if os.environ.get("AUTODS_DB_SOCKET"):
+        db["OPTIONS"] = dict(
+            db["OPTIONS"], unix_socket=os.environ["AUTODS_DB_SOCKET"]
+        )
+        db["HOST"] = ""
+    return db
+
+_ensure_encryption_key()
+
 
 import pymysql
 
@@ -31,9 +90,7 @@ pymysql.install_as_MySQLdb()
 from django.conf import settings as dj_settings
 
 _dj = dict(dj_settings.DATABASES["default"])
-_dj["OPTIONS"] = dict(_dj.get("OPTIONS", {}), unix_socket="/var/lib/mysql/mysql.sock")
-_dj["HOST"] = ""
-_dj["PASSWORD"] = os.environ.get("AUTODS_DB_PASSWORD", "")
+_dj = _db_overrides(_dj)
 dj_settings.DATABASES["default"] = _dj
 
 django.setup()
@@ -551,6 +608,120 @@ class IdempotencyAndHmacTests(TestCase):
             self.assertIn("IP", ctx.exception.detail)
 
 
+class IpWhitelistTests(TestCase):
+    """Real IP-whitelist enforcement (was: _allowed_ip always returned True).
+
+    The allowlist is per API key (ApiKeys.ip_allowlist): exact IPs and CIDR
+    ranges are honoured; an empty allowlist means no restriction; unknown or
+    inactive keys are always rejected.
+    """
+
+    def _make_key(self, key_id, allowlist, active=True):
+        from core.models_generated import ApiKeys
+
+        return ApiKeys.objects.create(
+            key_id=key_id, name=key_id, secret_enc=b"k" * 32,
+            scopes_json=[], ip_allowlist=allowlist, is_active=active,
+        )
+
+    def test_exact_ip_allowed(self):
+        from api_security.whmcs_verify import _allowed_ip
+
+        self._make_key("k-exact", ["203.0.113.5"])
+        self.assertTrue(_allowed_ip("k-exact", "203.0.113.5"))
+
+    def test_exact_ip_rejected(self):
+        from api_security.whmcs_verify import _allowed_ip
+
+        self._make_key("k-exact", ["203.0.113.5"])
+        self.assertFalse(_allowed_ip("k-exact", "203.0.113.6"))
+
+    def test_cidr_range_allowed(self):
+        from api_security.whmcs_verify import _allowed_ip
+
+        self._make_key("k-cidr", ["203.0.113.0/24"])
+        self.assertTrue(_allowed_ip("k-cidr", "203.0.113.200"))
+
+    def test_cidr_range_rejected(self):
+        from api_security.whmcs_verify import _allowed_ip
+
+        self._make_key("k-cidr", ["203.0.113.0/24"])
+        self.assertFalse(_allowed_ip("k-cidr", "203.0.114.1"))
+
+    def test_empty_allowlist_allows_any_ip(self):
+        from api_security.whmcs_verify import _allowed_ip
+
+        self._make_key("k-open", [])
+        self.assertTrue(_allowed_ip("k-open", "198.51.100.77"))
+
+    def test_unknown_key_rejected(self):
+        from api_security.whmcs_verify import _allowed_ip
+
+        self.assertFalse(_allowed_ip("no-such-key", "203.0.113.5"))
+
+    def test_inactive_key_rejected(self):
+        from api_security.whmcs_verify import _allowed_ip
+
+        self._make_key("k-off", ["203.0.113.5"], active=False)
+        self.assertFalse(_allowed_ip("k-off", "203.0.113.5"))
+
+    def test_malformed_entries_fail_closed(self):
+        from api_security.whmcs_verify import _allowed_ip
+
+        self._make_key("k-bad", ["not-an-ip", "10.0.0.0/33", "", 42])
+        self.assertFalse(_allowed_ip("k-bad", "10.0.0.1"))
+
+    def test_verify_request_enforces_allowlist_end_to_end(self):
+        import hashlib
+        import hmac
+        import time
+
+        from api_security.whmcs_verify import AutoDSApiError, verify_request
+
+        self._make_key("test-key", ["203.0.113.5"])
+        body = b"{}"
+
+        def signed_request(remote):
+            # Fresh nonce per call: verify_request consumes the nonce before
+            # the IP check, so a reused nonce would fail as a replay.
+            ts = str(int(time.time()))
+            nonce = "n" + str(time.time_ns())[-31:]
+            body_hash = hashlib.sha256(body).hexdigest()
+            msg = "|".join(["POST", "/whmcs/create", ts, nonce, body_hash])
+            sig = hmac.new(b"k" * 32, msg.encode(), hashlib.sha256).hexdigest()
+
+            class FakeRequest:
+                META = {"REMOTE_ADDR": remote}
+                headers = {
+                    "X-API-Key": "test-key",
+                    "X-AutoDS-Timestamp": ts,
+                    "X-AutoDS-Nonce": nonce,
+                    "X-AutoDS-Signature": sig,
+                    "Idempotency-Key": "",
+                }
+
+            return FakeRequest()
+
+        from django.core.cache import cache
+        from unittest import mock
+
+        cache.clear()
+        with mock.patch(
+            "api_security.whmcs_verify._secret_for_key", return_value="k" * 32
+        ), mock.patch(
+            "api_security.whmcs_verify._rate_limited", return_value=False
+        ):
+            with self.assertRaises(AutoDSApiError) as ctx:
+                verify_request(
+                    signed_request("203.0.113.99"), "POST", "/whmcs/create", body
+                )
+            self.assertEqual(ctx.exception.status, 403)
+            info = verify_request(
+                signed_request("203.0.113.5"), "POST", "/whmcs/create", body
+            )
+            self.assertEqual(info["api_key"], "test-key")
+
+
 class ClientAreaWidgetTests(BaseAuthTestCase):
     def test_client_area_hides_internal_fields(self):
         """The overview payload must never contain bandwidth limit, template
@@ -610,7 +781,7 @@ class OpenApiContractTests(TestCase):
     def test_openapi_auth_spec_loads_and_has_all_paths(self):
         import yaml
 
-        spec = yaml.safe_load(open("/app/docs/openapi-auth.yaml", encoding="utf-8"))
+        spec = yaml.safe_load(open(_REPO_ROOT / "docs" / "openapi-auth.yaml", encoding="utf-8"))
         paths = spec["paths"]
         required = [
             "/auth/login", "/auth/logout", "/auth/refresh", "/auth/change-password",

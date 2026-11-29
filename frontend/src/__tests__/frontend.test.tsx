@@ -1,16 +1,27 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { dirFor, formatBytes, t } from '../i18n'
 import { apiGet } from '../api'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
 
 function renderRoute(route: string) {
   window.location.hash = '#/' + route
   return render(<App />)
 }
 
+/** Render a protected route as an authenticated user (token in storage). */
+function renderAuthed(route: string) {
+  window.localStorage.setItem('autods.token', 'test-token')
+  return renderRoute(route)
+}
+
 async function renderWithTable(route: string, testId: string) {
-  renderRoute(route)
+  renderAuthed(route)
   await waitFor(() => expect(screen.getByTestId(testId)).toBeInTheDocument())
 }
 
@@ -26,7 +37,7 @@ describe('rendering all pages', () => {
   })
 
   it('renders dashboard with all four widgets', async () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
     expect(screen.getByTestId('alerts-widget')).toBeInTheDocument()
     expect(screen.getByTestId('service-status-widget')).toBeInTheDocument()
@@ -38,18 +49,18 @@ describe('rendering all pages', () => {
   })
 
   it('renders usage page', () => {
-    renderRoute('usage')
+    renderAuthed('usage')
     expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
     expect(screen.getByTestId('alerts-widget')).toBeInTheDocument()
   })
 
   it('renders reports page', () => {
-    renderRoute('reports')
+    renderAuthed('reports')
     expect(screen.getByTestId('reports-widget')).toBeInTheDocument()
   })
 
   it('renders profile page', () => {
-    renderRoute('profile')
+    renderAuthed('profile')
     expect(screen.getByTestId('profile-card')).toBeInTheDocument()
   })
 
@@ -73,11 +84,19 @@ describe('user interaction', () => {
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'secret' } })
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
   })
 
-  it('shows error for empty login in real API mode only', async () => {
+  it('shows error for failed login in real API mode', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false, status: 401, json: async () => ({}),
+    })) as unknown as typeof fetch)
     renderRoute('login')
-    expect(screen.getByTestId('login-form')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('login-username'), { target: { value: 'admin' } })
+    fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByTestId('login-submit'))
+    await waitFor(() => expect(screen.getByTestId('login-error')).toBeInTheDocument())
   })
 
   it('navigates from login to register', () => {
@@ -99,10 +118,28 @@ describe('user interaction', () => {
 
   it('rejects mismatched registration passwords', async () => {
     renderRoute('register')
+    fireEvent.change(screen.getByTestId('register-username'), { target: { value: 'newadmin' } })
+    fireEvent.change(screen.getByTestId('register-email'), { target: { value: 'a@b.test' } })
+    fireEvent.change(screen.getByTestId('register-fullName'), { target: { value: 'New Admin' } })
     fireEvent.change(screen.getByTestId('register-password'), { target: { value: 'Pass-1234' } })
     fireEvent.change(screen.getByTestId('register-confirm'), { target: { value: 'Other-1234' } })
     fireEvent.click(screen.getByTestId('register-submit'))
     expect(screen.getByTestId('register-mismatch')).toBeInTheDocument()
+  })
+
+  it('shows an error when registration fails in real API mode', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new Error('network down')
+    }) as unknown as typeof fetch)
+    renderRoute('register')
+    fireEvent.change(screen.getByTestId('register-username'), { target: { value: 'newadmin' } })
+    fireEvent.change(screen.getByTestId('register-email'), { target: { value: 'a@b.test' } })
+    fireEvent.change(screen.getByTestId('register-fullName'), { target: { value: 'New Admin' } })
+    fireEvent.change(screen.getByTestId('register-password'), { target: { value: 'Pass-1234' } })
+    fireEvent.change(screen.getByTestId('register-confirm'), { target: { value: 'Pass-1234' } })
+    fireEvent.click(screen.getByTestId('register-submit'))
+    await waitFor(() => expect(screen.getByTestId('register-error')).toBeInTheDocument())
   })
 
   it('filters services by public id', async () => {
@@ -111,68 +148,75 @@ describe('user interaction', () => {
     expect(screen.getByText('ADS-SRV-2026-000002')).toBeInTheDocument()
   })
 
+  it('shows no results instead of loading for an empty service search', async () => {
+    await renderWithTable('services', 'services-table')
+    fireEvent.change(screen.getByTestId('service-search'), { target: { value: 'zzz-no-such' } })
+    expect(screen.getByTestId('services-table-empty')).toBeInTheDocument()
+  })
+
   it('switches usage granularity', () => {
-    renderRoute('usage')
+    renderAuthed('usage')
     fireEvent.click(screen.getByTestId('granularity-weekly'))
     expect(screen.getByTestId('granularity-weekly')).toHaveClass('bg-brand-600')
   })
 
   it('exports json report', async () => {
-    renderRoute('reports')
+    renderAuthed('reports')
     fireEvent.click(screen.getByTestId('export-json'))
     await waitFor(() => expect(screen.getByTestId('export-result')).toHaveTextContent('mock:json'))
   })
 
   it('exports csv report', async () => {
-    renderRoute('reports')
+    renderAuthed('reports')
     fireEvent.click(screen.getByTestId('export-csv'))
     await waitFor(() => expect(screen.getByTestId('export-result')).toHaveTextContent('mock:csv'))
   })
 
   it('runs mock dry run without real command', async () => {
-    renderRoute('templates')
+    renderAuthed('templates')
     fireEvent.click(screen.getByTestId('template-dry-run'))
     await waitFor(() => expect(screen.getByTestId('dry-run-result')).toBeInTheDocument())
     expect(screen.getByTestId('dry-run-result')).toHaveTextContent('mock')
   })
 
   it('logs out back to login page', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('logout'))
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
+    expect(window.localStorage.getItem('autods.token')).toBeNull()
   })
 })
 
 describe('language and direction', () => {
   it('toggles language fa -> en', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     expect(screen.getByTestId('language-toggle')).toHaveTextContent('EN')
     fireEvent.click(screen.getByTestId('language-toggle'))
     expect(screen.getByTestId('language-toggle')).toHaveTextContent('FA')
   })
 
   it('sets document direction to rtl for Persian', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     expect(document.documentElement.dir).toBe('rtl')
     expect(document.documentElement.lang).toBe('fa')
   })
 
   it('switches direction to ltr for English', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('language-toggle'))
     expect(document.documentElement.dir).toBe('ltr')
     expect(document.documentElement.lang).toBe('en')
   })
 
   it('translates navigation labels on language change', () => {
-    renderRoute('dashboard')
-    expect(screen.getByTestId('nav-services')).toHaveTextContent('سرویسها')
+    renderAuthed('dashboard')
+    expect(screen.getByTestId('nav-services')).toHaveTextContent('سرویس‌ها')
     fireEvent.click(screen.getByTestId('language-toggle'))
     expect(screen.getByTestId('nav-services')).toHaveTextContent('Services')
   })
 
   it('translates widget titles on language change', async () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('language-toggle'))
     expect(screen.getByTestId('usage-widget')).toHaveTextContent('Usage')
@@ -191,55 +235,55 @@ describe('language and direction', () => {
 
 describe('theme', () => {
   it('defaults to light mode', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     expect(document.documentElement).not.toHaveClass('dark')
   })
 
   it('toggles dark mode on', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('theme-toggle'))
     expect(document.documentElement).toHaveClass('dark')
     expect(document.documentElement.dataset.theme).toBe('dark')
   })
 
   it('toggles dark mode off', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('theme-toggle'))
     fireEvent.click(screen.getByTestId('theme-toggle'))
     expect(document.documentElement).not.toHaveClass('dark')
   })
 
   it('persists theme in localStorage', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('theme-toggle'))
     expect(window.localStorage.getItem('autods.theme')).toBe('dark')
   })
 
   it('restores persisted dark theme', () => {
     window.localStorage.setItem('autods.theme', 'dark')
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     expect(document.documentElement).toHaveClass('dark')
   })
 })
 
 describe('responsive layout', () => {
   it('uses a responsive grid on the dashboard', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     expect(document.querySelector('main > div')).toHaveClass('lg:grid-cols-2')
   })
 
   it('uses mobile-first nav classes', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     expect(screen.getByTestId('main-nav').className).toContain('md:block')
   })
 
   it('uses responsive sidebar width', () => {
-    renderRoute('dashboard')
+    renderAuthed('dashboard')
     expect(screen.getByTestId('main-nav').parentElement?.className).toContain('md:w-64')
   })
 
-  it('formats bytes for Persian and English consistently', () => {
-    expect(formatBytes(2048, 'fa')).toBe('2.0 KB')
+  it('formats bytes with Persian digits for fa and Latin digits for en', () => {
+    expect(formatBytes(2048, 'fa')).toBe('۲٫۰ KB')
     expect(formatBytes(2048, 'en')).toBe('2.0 KB')
   })
 })
@@ -268,6 +312,151 @@ describe('mock API connection', () => {
     const text = JSON.stringify(response.data)
     for (const forbidden of ['mgmt_ip', 'ilo_ip', 'password', 'secret', 'nfsen_source_id']) {
       expect(text).not.toContain(forbidden)
+    }
+  })
+})
+
+describe('auth token and guard', () => {
+  it('stores the login token and shows the logged-in username on the profile', async () => {
+    renderRoute('login')
+    fireEvent.change(screen.getByTestId('login-username'), { target: { value: 'admin' } })
+    fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByTestId('login-submit'))
+    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+    fireEvent.click(screen.getByTestId('nav-profile'))
+    expect(screen.getByTestId('profile-card')).toHaveTextContent('admin')
+    expect(screen.getByTestId('profile-card')).not.toHaveTextContent('super_admin')
+  })
+
+  it('redirects unauthenticated users from the dashboard to login', () => {
+    renderRoute('dashboard')
+    expect(screen.getByTestId('login-page')).toBeInTheDocument()
+    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+  })
+
+  it('redirects unauthenticated users from the usage page to login', () => {
+    renderRoute('usage')
+    expect(screen.getByTestId('login-page')).toBeInTheDocument()
+  })
+
+  it('sends the stored token as an Authorization header in real API mode', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    window.localStorage.setItem('autods.token', 'test-token')
+    let capturedInit: { headers?: Record<string, string> } | undefined
+    const fetchMock = vi.fn(async (_url: string, init?: { headers?: Record<string, string> }) => {
+      capturedInit = init
+      return { ok: true, json: async () => ({ used_percent: 30 }) }
+    })
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+    await apiGet('/usage/summary')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(capturedInit?.headers?.Authorization).toBe('Bearer test-token')
+  })
+
+  it('restores the session from a stored token on load', () => {
+    renderAuthed('dashboard')
+    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
+    expect(screen.getByTestId('main-nav')).toBeInTheDocument()
+  })
+
+  it('shows language and theme toggles on the login page', () => {
+    renderRoute('login')
+    expect(screen.getByTestId('language-toggle')).toBeInTheDocument()
+    expect(screen.getByTestId('theme-toggle')).toBeInTheDocument()
+  })
+})
+
+describe('usage granularity and chart', () => {
+  it('shows different series data for weekly than for daily', async () => {
+    renderAuthed('usage')
+    await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11-18'))
+    fireEvent.click(screen.getByTestId('granularity-weekly'))
+    await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-W47'))
+    expect(screen.getByTestId('series-list')).not.toHaveTextContent('2026-11-18')
+  })
+
+  it('shows different series data for monthly than for daily', async () => {
+    renderAuthed('usage')
+    await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11-18'))
+    fireEvent.click(screen.getByTestId('granularity-monthly'))
+    await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11'))
+    expect(screen.getByTestId('series-list')).not.toHaveTextContent('2026-11-18')
+  })
+
+  it('renders an SVG usage chart', async () => {
+    renderAuthed('usage')
+    await waitFor(() => expect(screen.getByTestId('usage-chart')).toBeInTheDocument())
+    expect(screen.getByTestId('usage-chart').querySelector('svg')).not.toBeNull()
+  })
+
+  it('exposes the usage progress bar with ARIA values', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    const bar = screen.getByRole('progressbar')
+    expect(bar).toHaveAttribute('aria-valuenow', '30')
+    expect(bar).toHaveAttribute('aria-valuemax', '100')
+  })
+})
+
+describe('loading and error states', () => {
+  it('shows an error banner when the API fails in real mode', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new Error('network down')
+    }) as unknown as typeof fetch)
+    renderAuthed('services')
+    await waitFor(() => expect(screen.getByTestId('error-state')).toBeInTheDocument())
+    expect(screen.queryByTestId('services-table')).not.toBeInTheDocument()
+  })
+})
+
+describe('new wireframe pages', () => {
+  it('renders the service detail page', async () => {
+    renderAuthed('service-detail')
+    await waitFor(() => expect(screen.getByTestId('service-usage-chart')).toBeInTheDocument())
+    expect(screen.getByText('ADS-SRV-2026-000001')).toBeInTheDocument()
+  })
+
+  it('renders the analyzer page', async () => {
+    await renderWithTable('analyzer', 'analyzer-table')
+    expect(screen.getByTestId('analyzer-peak')).toBeInTheDocument()
+  })
+
+  it('renders the devices page', async () => {
+    await renderWithTable('devices', 'devices-table')
+    expect(screen.getByText('srv-01')).toBeInTheDocument()
+  })
+
+  it('renders the admins and roles page', async () => {
+    await renderWithTable('admins', 'admins-table')
+    expect(screen.getByText('ops')).toBeInTheDocument()
+  })
+
+  it('renders the settings page', async () => {
+    renderAuthed('settings')
+    await waitFor(() => expect(screen.getByTestId('settings-form')).toBeInTheDocument())
+  })
+
+  it('renders the notifications page', async () => {
+    await renderWithTable('notifications', 'notifications-table')
+    expect(screen.getByTestId('notification-channels-table')).toBeInTheDocument()
+  })
+
+  it('renders the audit log page', async () => {
+    await renderWithTable('audit', 'audit-table')
+    expect(screen.getByText('policy_toggle')).toBeInTheDocument()
+  })
+
+  it('renders the system log page', async () => {
+    await renderWithTable('system-log', 'system-table')
+    expect(screen.getByText('usage collection finished')).toBeInTheDocument()
+  })
+
+  it('shows the new pages in the main navigation', () => {
+    renderAuthed('dashboard')
+    for (const route of ['service-detail', 'analyzer', 'devices', 'admins', 'settings', 'notifications', 'audit', 'system-log']) {
+      expect(screen.getByTestId(`nav-${route}`)).toBeInTheDocument()
     }
   })
 })

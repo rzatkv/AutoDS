@@ -13,6 +13,7 @@ Security contract (docs/05 §8 and D-29):
 """
 import hashlib
 import hmac as hmac_mod
+import ipaddress
 import json
 import time
 
@@ -49,10 +50,26 @@ def _secret_for_key(api_key: str) -> str | None:
         return None
 
 
-def _allowed_ip(remote_ip: str) -> bool:
-    from core.models_generated import ApiKeys  # ip_allowlist JSON per key
-
-    return True  # actual whitelist enforced below per key (see verify_request)
+def _ip_matches_allowlist(remote_ip: str, allowlist) -> bool:
+    """True when remote_ip equals an allowlist entry or falls inside a CIDR
+    entry (e.g. "203.0.113.0/24"). Malformed entries never match (fail closed)
+    and an unparseable remote IP never matches."""
+    try:
+        addr = ipaddress.ip_address(remote_ip)
+    except ValueError:
+        return False
+    for entry in allowlist:
+        if not isinstance(entry, str) or not entry:
+            continue
+        try:
+            if "/" in entry:
+                if addr in ipaddress.ip_network(entry, strict=False):
+                    return True
+            elif addr == ipaddress.ip_address(entry):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _ip_allowed_for_key(api_key: str, remote_ip: str) -> bool:
@@ -69,7 +86,17 @@ def _ip_allowed_for_key(api_key: str, remote_ip: str) -> bool:
             allowlist = []
     if not allowlist:
         return True  # empty allowlist = no IP restriction (documented default)
-    return remote_ip in allowlist
+    return _ip_matches_allowlist(remote_ip, allowlist)
+
+
+def _allowed_ip(api_key: str, remote_ip: str) -> bool:
+    """Enforcement entry point used by verify_request.
+
+    The allowlist is per API key (ApiKeys.ip_allowlist): when it has entries,
+    only listed IPs/CIDRs are accepted; an empty allowlist means no IP
+    restriction (documented default). Unknown/inactive keys are rejected.
+    """
+    return _ip_allowed_for_key(api_key, remote_ip)
 
 
 def _rate_limited(api_key: str) -> bool:
@@ -112,7 +139,7 @@ def verify_request(request, method: str, path: str, body_bytes: bytes) -> dict:
         raise AutoDSApiError(401, "replayed nonce")
 
     remote = request.META.get("REMOTE_ADDR", "")
-    if not _ip_allowed_for_key(api_key, remote):
+    if not _allowed_ip(api_key, remote):
         raise AutoDSApiError(403, "IP not allowed")
 
     if _rate_limited(api_key):

@@ -3,6 +3,10 @@
 -- No real customer, company, national id, economic code, phone or email.
 -- Domains are example.test (RFC 2606 reserved). No mobile numbers are seeded.
 -- Run on an empty schema. Kept for team review; never deleted.
+-- DEV ADMINS (DEV ONLY — NEVER PRODUCTION): seed_superadmin / seed_admin,
+-- password: SeedDev-Only-ChangeMe!2026. The hash below is a real Argon2id
+-- hash of that password (argon2-cffi defaults), so the seeded admins can
+-- actually log in to a dev database. Rotate/replace it before any shared use.
 -- =============================================================================
 USE autods_dev;
 SET time_zone = '+00:00';
@@ -47,11 +51,11 @@ INSERT INTO customers (uuid,whmcs_client_id,customer_type,customer_group_id,disp
 INSERT INTO customer_individual_profiles (customer_id,first_name,last_name)
  VALUES (5,'Seed','Partial');
 
--- Admins (placeholder hashes, dev only).
+-- Admins (real Argon2id hash of the dev-only password above).
 INSERT INTO admins (uuid,username,email,full_name,password_hash)
- VALUES (UNHEX(REPLACE(UUID(),'-','')),'seed_superadmin','sa@example.test','Seed SA','$argon2id$placeholder-dev-only');
+ VALUES (UNHEX(REPLACE(UUID(),'-','')),'seed_superadmin','sa@example.test','Seed SA','$argon2id$v=19$m=65536,t=3,p=4$5sZvMqy6vco9hXvUWOmPjA$0WZVmbX7hC3x3D7wYSP4bb/+amswPUHnpoOR7G//Xao');
 INSERT INTO admins (uuid,username,email,full_name,password_hash)
- VALUES (UNHEX(REPLACE(UUID(),'-','')),'seed_admin','admin@example.test','Seed Admin','$argon2id$placeholder-dev-only');
+ VALUES (UNHEX(REPLACE(UUID(),'-','')),'seed_admin','admin@example.test','Seed Admin','$argon2id$v=19$m=65536,t=3,p=4$5sZvMqy6vco9hXvUWOmPjA$0WZVmbX7hC3x3D7wYSP4bb/+amswPUHnpoOR7G//Xao');
 
 -- Services (one per customer type where applicable).
 INSERT INTO services (uuid,public_id,whmcs_service_id,customer_id,customer_group_id,service_profile_id,nfsen_source_id,package,status,monthly_quota_bytes,billing_cycle,period_start,period_end,next_due_date)

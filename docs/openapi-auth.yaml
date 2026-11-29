@@ -1,3 +1,4 @@
+# Version 1.0.0 — aligned with docs/openapi.yaml (release v1.0.0).
 # Auth + 2FA + RBAC endpoints — appended to the main OpenAPI contract.
 # This fragment documents the admin-authentication surface implemented in Phase 1.
 # Merge note: paths are relative to the server base (see openapi.yaml servers).
@@ -5,7 +6,7 @@
 openapi: 3.0.3
 info:
   title: AutoDS Auth API (Phase 1)
-  version: 1.1.0
+  version: 1.0.0
   description: |
     Admin authentication, session management, TOTP 2FA and RBAC-protected admin
     management. Login uses username OR email + Argon2id password. Login with 2FA
@@ -110,6 +111,7 @@ components:
 paths:
   /auth/login:
     post:
+      operationId: authLogin
       tags: [Auth]
       summary: Login with username or email
       security: []
@@ -129,6 +131,7 @@ paths:
         '423': {description: locked (rate limit), content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   /auth/logout:
     post:
+      operationId: authLogout
       tags: [Auth]
       summary: Revoke the current session
       security: [{bearerAuth: []}]
@@ -137,6 +140,7 @@ paths:
         '401': {description: authentication required}
   /auth/refresh:
     post:
+      operationId: authRefresh
       tags: [Auth]
       summary: Slide the idle deadline (absolute cap unchanged)
       security: [{bearerAuth: []}]
@@ -145,6 +149,7 @@ paths:
         '401': {description: expired or revoked}
   /auth/change-password:
     post:
+      operationId: authChangePassword
       tags: [Auth]
       summary: Change own password (revokes all other sessions)
       security: [{bearerAuth: []}]
@@ -159,6 +164,7 @@ paths:
         '401': {description: authentication required}
   /auth/me:
     get:
+      operationId: authGetMe
       tags: [Auth]
       summary: Current admin profile + roles + permissions
       security: [{bearerAuth: []}]
@@ -171,6 +177,7 @@ paths:
         '401': {description: authentication required}
   /auth/2fa/setup:
     post:
+      operationId: authTwoFaSetup
       tags: [TwoFactor]
       summary: Begin TOTP enrolment; returns otpauth URI (for QR) and base32 secret
       security: [{bearerAuth: []}]
@@ -186,6 +193,7 @@ paths:
                   secret: {type: string, description: "base32 without padding"}
   /auth/2fa/verify:
     post:
+      operationId: authTwoFaVerify
       tags: [TwoFactor]
       summary: Confirm enrolment with a live TOTP code; activates 2FA; returns 8 recovery codes once
       security: [{bearerAuth: []}]
@@ -207,6 +215,7 @@ paths:
         '400': {description: invalid code or setup not started}
   /auth/2fa/disable:
     post:
+      operationId: authTwoFaDisable
       tags: [TwoFactor]
       summary: Disable 2FA (requires current password AND a valid TOTP code)
       security: [{bearerAuth: []}]
@@ -220,6 +229,7 @@ paths:
         '400': {description: wrong password / invalid code / 2FA not enabled}
   /auth/2fa/login-verify:
     post:
+      operationId: authTwoFaLoginVerify
       tags: [TwoFactor]
       summary: Complete a 2FA login using pending_token + TOTP code or recovery code
       security: []
@@ -243,6 +253,7 @@ paths:
         '423': {description: too many 2FA failures (rate limit)}
   /admins:
     get:
+      operationId: listAdmins
       tags: [Admins]
       summary: List admins (permission admins.manage)
       security: [{bearerAuth: []}]
@@ -258,6 +269,7 @@ paths:
         '403': {description: missing admins.manage}
   /admins/create:
     post:
+      operationId: createAdmin
       tags: [Admins]
       summary: Create an admin (permission admins.manage)
       security: [{bearerAuth: []}]
@@ -276,6 +288,7 @@ paths:
         '403': {description: missing admins.manage}
   /admins/{id}:
     get:
+      operationId: getAdmin
       tags: [Admins]
       summary: Admin detail (permission admins.manage)
       security: [{bearerAuth: []}]
@@ -285,6 +298,7 @@ paths:
         '404': {description: not found}
   /admins/{id}/update:
     put:
+      operationId: updateAdmin
       tags: [Admins]
       summary: Update admin email/full_name/roles (permission admins.manage).
       description: Cannot demote the last active Super Admin (409).
@@ -300,6 +314,7 @@ paths:
         '409': {description: last Super Admin protection / self-deactivation guard}
   /admins/{id}/activate:
     post:
+      operationId: activateAdmin
       tags: [Admins]
       summary: Activate a deactivated admin (permission admins.manage)
       security: [{bearerAuth: []}]
@@ -309,6 +324,7 @@ paths:
         '404': {description: not found}
   /admins/{id}/deactivate:
     post:
+      operationId: deactivateAdmin
       tags: [Admins]
       summary: Deactivate an admin; revokes all their sessions (permission admins.manage).
       description: Cannot deactivate yourself or the last active Super Admin (409).

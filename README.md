@@ -20,10 +20,21 @@ AutoDS — پلتفرم مدیریت، پایش و محاسبه ترافیک س�
 
 ## شروع سریع (آزمایشگاه Docker)
 
+این Compose فقط برای تست محلی است، نه Production. همه پورتها فقط روی
+`127.0.0.1` منتشر میشوند و سرویسها با کاربر غیرروت `autods` اجرا میشوند
+(api با Daphne روی `127.0.0.1:8000`، worker/beat با Celery).
+
 ```bash
-cd /root/autods
+cd autods
+# مقادیر واقعی را در محیط ست کنید (یا در فایل محلی .env که git-ignored است)؛
+# بدون آنها مقادیر placeholder در docker-compose.yml استفاده میشوند:
+export AUTODS_DB_PASSWORD='<db-password>'
+export MYSQL_ROOT_PASSWORD='<root-password>'
+export AUTODS_SECRET_KEY='<django-secret-key>'
+export AUTODS_ENCRYPTION_KEY='<encryption-key>'
 docker compose build api worker beat
 docker compose up -d
+docker compose exec api python manage.py migrate
 docker compose exec api python manage.py check
 docker compose exec api python manage.py makemigrations --check
 docker compose exec api python manage.py test
@@ -31,38 +42,76 @@ cd frontend && npm test && npm run build
 ```
 
 داشبورد آزمایشگاهی: `http://127.0.0.1:8080` (فقط loopback).
+سلامت API: `http://127.0.0.1:8080/api/v1/health`.
 
 ## تستها (آخرین اجرای تأییدشده)
 
 - Backend: **229/229** موفق
 - Frontend: **41/41** موفق
 - Schema Diff: 8/8 موفق
-- OpenAPI: 90 مسیر + 15 مسیر، هر دو معتبر
+- OpenAPI: 95 مسیر + 15 مسیر، هر دو نسخه 1.0.0 و معتبر (با operationId برای همه عملیات)
 
 ## ساختار پروژه
 
 ```
 backend/        Django app (core), settings, migrations, services, tests
-database/       DDL, seed و .secrets (محلی، هرگز در ایمج)
+database/       DDL, seed و تستهای اسکیما (محلی)
 frontend/       React/Vite UI دوزبانه RTL/LTR
 whmcs-module/   ماژول Provisioning/Addon WHMCS (کپی نشده روی واقعی)
 deploy/         Compose، nginx و اسکریپتهای Production (تهیهشده، اجرانشده)
 docs/           مشخصات، تصمیمات، امنیت، استقرار، پشتیبانگیری و مستندات کاربر
-lab/            کلید Mock و runner تست
+lab/            runner تست
 ```
 
 ## مستندات
 
-- مرور نهایی: `docs/20-final-review.md`
+- مرور نهایی: `docs/17-final-review.md`
 - معماری: `docs/02-architecture.md`
 - API: `docs/04-api-contract.md`
-- امنیت: `docs/08-security-design.md`, `docs/17-security-review.md`
-- استقرار: `docs/12-deployment-plan.md`, `docs/18-production-checklist.md`
-- پشتیبانگیری: `docs/19-backup-recovery-design.md`
+- امنیت: `docs/08-security-design.md`, `docs/14-security-review.md`
+- استقرار: `docs/12-deployment-plan.md`, `docs/15-production-checklist.md`
+- پشتیبانگیری: `docs/16-backup-recovery-design.md`
 - تصمیمات: `docs/DECISIONS.md`
 - کاربر نهایی: `docs/user-guide.fa.md`, `docs/user-guide.en.md`
 - ادمین: `docs/admin-guide.fa.md`, `docs/admin-guide.en.md`
 - تغییرات: `CHANGELOG.md`, `RELEASE_NOTES.md`
+
+## محیط بکاپ (Backup environment)
+
+اسکریپتها در `deploy/backup/` و کرون در `deploy/cron/autods-backup.cron.example`
+به این متغیرها نیاز دارند؛ آنها را در فایل root-only
+`/etc/autods/backup.env` (mode 0600) بگذارید:
+
+```bash
+MYSQL_PWD='<db-password>'            # mysql آن را از محیط میخواند، هرگز در خط فرمان نمیآید
+AUTODS_DB_USER='<db-user>'
+AUTODS_DB_HOST='127.0.0.1'
+AUTODS_DB_PORT='3306'
+AUTODS_BACKUP_KEY_FILE='/etc/autods/keys/backup.key'   # فایل کلید root-only
+```
+
+لایههای نگهداری (Retention) — هر لایه در دایرکتوری خودش نوشته میشود تا اجرای
+روزانه، آرشیو ماهانه را پاک نکند: روزانه DB با ۳۰ روز، هفتگی فایلها با ۹۰ روز،
+ماهانه DB با ۳۶۵ روز. کلیدهای خصوصی TLS هرگز بکاپ گرفته نمیشوند.
+
+## اصلاحات ops/docs پس از بازبینی (2026-11-29)
+
+- `docker-compose.yml`: بهجای `sleep infinity` با کاربر روت، سرویسها واقعاً اجرا
+  میشوند (api با Daphne، worker/beat با Celery) و بدون override روت؛ مانت خطرناک
+  `/var/lib/mysql` و مانتهای فایلهای غایب `lab/enc.key` و `database/.secrets`
+  حذف شدند؛ کلید رمزنگاری با متغیر `AUTODS_ENCRYPTION_KEY` داده میشود؛
+  هلثچک db/redis/api و `depends_on: service_healthy` اضافه شد.
+- اسکریپتهای بکاپ: `backup_files.sh` دیگر کلید خصوصی TLS را بکاپ نمیگیرد،
+  شکست tar پنهان نمیشود و پاکسازی Retention دارد؛ `verify_backup.sh` علاوه بر
+  checksum، قابلیت رمزگشایی را هم بررسی میکند؛ اسکریپتهای restore بودن
+  `MYSQL_PWD` (و خوانا بودن فایل کلید) را با خطای واضح assert میکنند.
+- OpenAPI: هر دو فایل نسخه 1.0.0 دارند، همه عملیات `operationId` دارند و ۵ مسیر
+  Django که در قرارداد نبود (`/command-templates/create`، `/nfsen-sources/create`،
+  `/policies/create`، `/policies/{id}/update`، `/policies/{id}/delete`) اضافه شدند.
+- مستندات ۱۴/۱۵/۱۶ گم شده بودند؛ شمارهگذاری تمیز شد: ۱۷→۱۴، ۱۸→۱۵، ۱۹→۱۶، ۲۰→۱۷
+  و همه ارجاعها اصلاح شدند. تصمیمات AP-1…AP-7 و `TASK-RENEW-LIVE` همچنان باز
+  هستند و در `docs/15-production-checklist.md` §9 بهعنوان «تصمیم لازم از مالک»
+  ثبت شدهاند — هیچکدام در این اصلاحیه تصمیمگیری نشده است.
 
 ## نکته مهم
 

@@ -6,16 +6,67 @@ import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import patch
 
-sys.path.insert(0, "/app/backend")
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "autods_project.settings")
 
-_creds = {}
-with open("/app/database/.secrets/autods_dev.env") as fh:
-    for _line in fh:
-        _line = _line.strip()
-        if _line and not _line.startswith("#") and "=" in _line:
-            _k, _v = _line.split("=", 1)
-            _creds[_k] = _v
+from pathlib import Path as _Path
+
+_REPO_ROOT = _Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(_REPO_ROOT / "backend"))
+sys.path.insert(0, str(_REPO_ROOT))
+
+
+def _db_password():
+    """DB password: env first, then the lab secrets file (repo or /app)."""
+    password = os.environ.get("AUTODS_DB_PASSWORD", "")
+    if password:
+        return password
+    for _candidate in (
+        _REPO_ROOT / "database" / ".secrets" / "autods_dev.env",
+        _Path("/app/database/.secrets/autods_dev.env"),
+    ):
+        try:
+            for _line in _candidate.read_text(encoding="utf-8").splitlines():
+                _line = _line.strip()
+                if _line and not _line.startswith("#") and "=" in _line:
+                    _k, _v = _line.split("=", 1)
+                    if _k == "AUTODS_DEV_DB_PASSWORD":
+                        return _v
+        except OSError:
+            continue
+    return ""
+
+
+def _ensure_encryption_key():
+    """Tests need a master key: prefer env/file when set, else a random
+    in-process test key (never written to disk)."""
+    if os.environ.get("AUTODS_ENCRYPTION_KEY") or os.environ.get(
+        "AUTODS_ENCRYPTION_KEY_FILE"
+    ):
+        return
+    import base64
+
+    os.environ["AUTODS_ENCRYPTION_KEY"] = base64.b64encode(
+        os.urandom(32)
+    ).decode()
+
+
+def _db_overrides(db):
+    """Point a DATABASES entry at the test MariaDB (TCP by default)."""
+    db = dict(db)
+    db["OPTIONS"] = {"charset": "utf8mb4"}
+    db["HOST"] = os.environ.get("AUTODS_DB_HOST", "127.0.0.1")
+    db["PORT"] = os.environ.get("AUTODS_DB_PORT", "3306")
+    db["PASSWORD"] = _db_password()
+    if os.environ.get("AUTODS_DB_SOCKET"):
+        db["OPTIONS"] = dict(
+            db["OPTIONS"], unix_socket=os.environ["AUTODS_DB_SOCKET"]
+        )
+        db["HOST"] = ""
+    return db
+
+_ensure_encryption_key()
+
+
 
 import pymysql
 pymysql.install_as_MySQLdb()
@@ -23,10 +74,9 @@ pymysql.install_as_MySQLdb()
 from django.conf import settings as dj_settings
 
 DB = dict(dj_settings.DATABASES["default"])
-DB["OPTIONS"] = {"unix_socket": "/var/lib/mysql/mysql.sock", "charset": "utf8mb4"}
-DB["HOST"] = ""
-DB["PASSWORD"] = _creds["AUTODS_DEV_DB_PASSWORD"]
+DB = _db_overrides(DB)
 dj_settings.DATABASES["default"] = DB
+
 
 import django
 
@@ -186,5 +236,5 @@ class RateLimitTests(TestCase):
         import yaml
         from openapi_spec_validator import validate
         for name in ("openapi.yaml", "openapi-auth.yaml"):
-            spec = yaml.safe_load(Path("/app/docs", name).read_text(encoding="utf-8"))
+            spec = yaml.safe_load((_REPO_ROOT / "docs" / name).read_text(encoding="utf-8"))
             validate(spec)

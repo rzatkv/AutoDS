@@ -9,16 +9,67 @@ import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
 from pathlib import Path
 
-sys.path.insert(0, "/app/backend")
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "autods_project.settings")
 
-_creds = {}
-with open("/app/database/.secrets/autods_dev.env") as fh:
-    for _line in fh:
-        _line = _line.strip()
-        if _line and not _line.startswith("#") and "=" in _line:
-            _k, _v = _line.split("=", 1)
-            _creds[_k] = _v
+from pathlib import Path as _Path
+
+_REPO_ROOT = _Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(_REPO_ROOT / "backend"))
+sys.path.insert(0, str(_REPO_ROOT))
+
+
+def _db_password():
+    """DB password: env first, then the lab secrets file (repo or /app)."""
+    password = os.environ.get("AUTODS_DB_PASSWORD", "")
+    if password:
+        return password
+    for _candidate in (
+        _REPO_ROOT / "database" / ".secrets" / "autods_dev.env",
+        _Path("/app/database/.secrets/autods_dev.env"),
+    ):
+        try:
+            for _line in _candidate.read_text(encoding="utf-8").splitlines():
+                _line = _line.strip()
+                if _line and not _line.startswith("#") and "=" in _line:
+                    _k, _v = _line.split("=", 1)
+                    if _k == "AUTODS_DEV_DB_PASSWORD":
+                        return _v
+        except OSError:
+            continue
+    return ""
+
+
+def _ensure_encryption_key():
+    """Tests need a master key: prefer env/file when set, else a random
+    in-process test key (never written to disk)."""
+    if os.environ.get("AUTODS_ENCRYPTION_KEY") or os.environ.get(
+        "AUTODS_ENCRYPTION_KEY_FILE"
+    ):
+        return
+    import base64
+
+    os.environ["AUTODS_ENCRYPTION_KEY"] = base64.b64encode(
+        os.urandom(32)
+    ).decode()
+
+
+def _db_overrides(db):
+    """Point a DATABASES entry at the test MariaDB (TCP by default)."""
+    db = dict(db)
+    db["OPTIONS"] = {"charset": "utf8mb4"}
+    db["HOST"] = os.environ.get("AUTODS_DB_HOST", "127.0.0.1")
+    db["PORT"] = os.environ.get("AUTODS_DB_PORT", "3306")
+    db["PASSWORD"] = _db_password()
+    if os.environ.get("AUTODS_DB_SOCKET"):
+        db["OPTIONS"] = dict(
+            db["OPTIONS"], unix_socket=os.environ["AUTODS_DB_SOCKET"]
+        )
+        db["HOST"] = ""
+    return db
+
+_ensure_encryption_key()
+
+
 
 import pymysql
 pymysql.install_as_MySQLdb()
@@ -26,10 +77,9 @@ pymysql.install_as_MySQLdb()
 from django.conf import settings as dj_settings
 
 DB = dict(dj_settings.DATABASES["default"])
-DB["OPTIONS"] = {"unix_socket": "/var/lib/mysql/mysql.sock", "charset": "utf8mb4"}
-DB["HOST"] = ""
-DB["PASSWORD"] = _creds["AUTODS_DEV_DB_PASSWORD"]
+DB = _db_overrides(DB)
 dj_settings.DATABASES["default"] = DB
+
 
 import django
 
@@ -192,7 +242,7 @@ class HardeningTests(TestCase):
             "innerHTML", "dangerouslySetInnerHTML", "os.system(", "shell=True",
             "pickle.load", "eval(", "exec(",
         )
-        for path in Path("/app/core").glob("*.py"):
+        for path in (_REPO_ROOT / "backend" / "core").glob("*.py"):
             if "tests" in path.name:
                 continue
             text = path.read_text(encoding="utf-8")
@@ -253,14 +303,14 @@ class AuthorizationTests(BaseSecurity):
 
 class DockerSecurityTests(TestCase):
     def test_dockerfile_non_root_and_pinned(self):
-        text = Path("/app/Dockerfile").read_text(encoding="utf-8")
+        text = (_REPO_ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("USER autods", text)
         self.assertNotIn("USER root", text)
         self.assertIn("FROM python:3.12-slim", text)
 
     def test_compose_ports_are_loopback_only(self):
         import yaml
-        spec = yaml.safe_load(Path("/lab/docker-compose.yml").read_text(encoding="utf-8"))
+        spec = yaml.safe_load((_REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
         for name, service in spec["services"].items():
             for port in service.get("ports", []):
                 self.assertTrue(
@@ -270,14 +320,14 @@ class DockerSecurityTests(TestCase):
 
     def test_compose_no_privileged_and_internal_network(self):
         import yaml
-        spec = yaml.safe_load(Path("/lab/docker-compose.yml").read_text(encoding="utf-8"))
+        spec = yaml.safe_load((_REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
         for name, service in spec["services"].items():
             self.assertNotEqual(service.get("privileged"), True)
             self.assertIn("autods_lab_net", service.get("networks", []))
 
     def test_db_and_redis_have_no_host_ports(self):
         import yaml
-        spec = yaml.safe_load(Path("/lab/docker-compose.yml").read_text(encoding="utf-8"))
+        spec = yaml.safe_load((_REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
         self.assertNotIn("ports", spec["services"]["db"])
         self.assertNotIn("ports", spec["services"]["redis"])
 
@@ -287,5 +337,137 @@ class OpenApiSecurityTests(TestCase):
         import yaml
         from openapi_spec_validator import validate
         for name in ("openapi.yaml", "openapi-auth.yaml"):
-            spec = yaml.safe_load(Path("/app/docs", name).read_text(encoding="utf-8"))
+            spec = yaml.safe_load((_REPO_ROOT / "docs" / name).read_text(encoding="utf-8"))
             validate(spec)
+
+
+class DefaultAuthTests(TestCase):
+    """Fail-closed default authentication (settings hardening)."""
+
+    def test_default_auth_is_session_authentication(self):
+        auth = dj_settings.REST_FRAMEWORK["DEFAULT_AUTHENTICATION_CLASSES"]
+        self.assertIn("core.auth_permissions.SessionAuthentication", auth)
+
+    def test_tls_check_warns_when_debug_off_and_flags_off(self):
+        from django.test import override_settings
+
+        from core.apps import check_autods_tls_settings
+
+        with override_settings(DEBUG=False, SECURE_SSL_REDIRECT=False,
+                               SECURE_HSTS_SECONDS=0):
+            ids = {w.id for w in check_autods_tls_settings(None)}
+        self.assertEqual(ids, {"core.W001", "core.W002"})
+
+    def test_tls_check_silent_when_flags_on(self):
+        from django.test import override_settings
+
+        from core.apps import check_autods_tls_settings
+
+        with override_settings(DEBUG=False, SECURE_SSL_REDIRECT=True,
+                               SECURE_HSTS_SECONDS=31536000):
+            self.assertEqual(check_autods_tls_settings(None), [])
+
+    def test_tls_check_silent_in_debug_lab(self):
+        from django.test import override_settings
+
+        from core.apps import check_autods_tls_settings
+
+        with override_settings(DEBUG=True, SECURE_SSL_REDIRECT=False,
+                               SECURE_HSTS_SECONDS=0):
+            self.assertEqual(check_autods_tls_settings(None), [])
+
+
+class EnvEncryptionKeyTests(TestCase):
+    """AUTODS_ENCRYPTION_KEY (env) as an alternative to the key file."""
+
+    KEY_A = bytes(range(32))
+    KEY_B = bytes(range(32, 64))
+
+    def setUp(self):
+        import core.crypto as crypto
+        import core.hmac_hash as hmac_hash
+
+        self._saved = (crypto._KEY_CACHE, hmac_hash._KEY_CACHE)
+        crypto._KEY_CACHE = None
+        hmac_hash._KEY_CACHE = None
+
+    def tearDown(self):
+        import core.crypto as crypto
+        import core.hmac_hash as hmac_hash
+
+        crypto._KEY_CACHE, hmac_hash._KEY_CACHE = self._saved
+
+    def test_env_key_base64_round_trip(self):
+        import base64
+
+        from django.test import override_settings
+
+        from core.crypto import decrypt, encrypt
+
+        with override_settings(
+            AUTODS_ENCRYPTION_KEY=base64.b64encode(self.KEY_A).decode(),
+            AUTODS_ENCRYPTION_KEY_FILE="",
+        ):
+            self.assertEqual(decrypt(encrypt(b"hello")), b"hello")
+
+    def test_env_key_hex_round_trip(self):
+        from django.test import override_settings
+
+        from core.crypto import decrypt, encrypt
+
+        with override_settings(
+            AUTODS_ENCRYPTION_KEY=self.KEY_A.hex(),
+            AUTODS_ENCRYPTION_KEY_FILE="",
+        ):
+            self.assertEqual(decrypt(encrypt(b"hello")), b"hello")
+
+    def test_env_key_wins_over_key_file(self):
+        import base64
+        import tempfile
+
+        from django.test import override_settings
+
+        import core.crypto as crypto
+
+        with tempfile.NamedTemporaryFile(delete=False) as fh:
+            fh.write(self.KEY_B)
+            path = fh.name
+        try:
+            with override_settings(
+                AUTODS_ENCRYPTION_KEY=base64.b64encode(self.KEY_A).decode(),
+                AUTODS_ENCRYPTION_KEY_FILE=path,
+            ):
+                crypto._KEY_CACHE = None
+                self.assertEqual(crypto._load_key(), self.KEY_A)
+        finally:
+            os.unlink(path)
+
+    def test_invalid_env_key_rejected(self):
+        from django.core.exceptions import ImproperlyConfigured
+        from django.test import override_settings
+
+        import core.crypto as crypto
+
+        with override_settings(
+            AUTODS_ENCRYPTION_KEY="too-short", AUTODS_ENCRYPTION_KEY_FILE=""
+        ):
+            crypto._KEY_CACHE = None
+            with self.assertRaises(ImproperlyConfigured):
+                crypto._load_key()
+
+    def test_blind_index_uses_env_key(self):
+        import base64
+
+        from django.test import override_settings
+
+        from core.hmac_hash import blind_index
+
+        with override_settings(
+            AUTODS_ENCRYPTION_KEY=base64.b64encode(self.KEY_A).decode(),
+            AUTODS_ENCRYPTION_KEY_FILE="",
+        ):
+            first = blind_index("+989121234567")
+            import core.hmac_hash as hmac_hash
+
+            hmac_hash._KEY_CACHE = None
+            self.assertEqual(blind_index("+989121234567"), first)

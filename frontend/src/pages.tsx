@@ -4,11 +4,12 @@ import { apiGet, apiPost } from './api'
 import { useApp } from './context'
 import { formatBytes, t } from './i18n'
 import { useApiGet } from './hooks'
-import { AlertsWidget, ReportsWidget, ServiceStatusWidget, UsageWidget } from './components/widgets'
+import { AlertsWidget, ReportsWidget, ServiceStatusWidget, UsageChart, UsageWidget } from './components/widgets'
+import { LanguageToggle, ThemeToggle } from './components/Layout'
 
 type Row = Record<string, string | number | boolean>
 
-function PageIntro({ title, note }: { title: string; note?: string }) {
+export function PageIntro({ title, note }: { title: string; note?: string }) {
   return (
     <div className="col-span-full">
       <h2 className="text-xl font-bold">{title}</h2>
@@ -17,15 +18,44 @@ function PageIntro({ title, note }: { title: string; note?: string }) {
   )
 }
 
-function DataTable({ rows, testId }: { rows: Row[]; testId: string }) {
+/** Shared loading / error / empty states for API-backed pages. */
+export function LoadState({ loading, error, onRetry }: {
+  loading: boolean
+  error: string | null
+  onRetry?: () => void
+}) {
   const { lang } = useApp()
-  if (rows.length === 0) return <p className="text-sm text-slate-500">{t(lang, 'loading')}</p>
+  if (loading) {
+    return <p data-testid="loading-state" className="text-sm text-slate-500">{t(lang, 'loading')}</p>
+  }
+  if (error) {
+    return (
+      <div data-testid="error-state" role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
+        <p>{t(lang, 'loadError')}: {error}</p>
+        {onRetry && (
+          <button type="button" data-testid="retry-load" onClick={onRetry}
+            className="mt-2 rounded-lg border px-3 py-1 text-sm">
+            {t(lang, 'retry')}
+          </button>
+        )}
+      </div>
+    )
+  }
+  return null
+}
+
+export function DataTable({ rows, testId, caption }: { rows: Row[]; testId: string; caption?: string }) {
+  const { lang } = useApp()
+  if (rows.length === 0) {
+    return <p data-testid={`${testId}-empty`} className="text-sm text-slate-500">{t(lang, 'noResults')}</p>
+  }
   const columns = Object.keys(rows[0])
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
       <table data-testid={testId} className="w-full text-sm">
+        {caption && <caption className="p-2 text-start text-sm font-semibold">{caption}</caption>}
         <thead className="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-          <tr>{columns.map((column) => <th key={column} className="p-2 text-start">{column}</th>)}</tr>
+          <tr>{columns.map((column) => <th key={column} scope="col" className="p-2 text-start">{column}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
@@ -39,6 +69,8 @@ function DataTable({ rows, testId }: { rows: Row[]; testId: string }) {
   )
 }
 
+type LoginResponse = { token?: string; username?: string; role?: string; status?: string }
+
 export function LoginPage() {
   const { lang, signIn, navigate } = useApp()
   const [username, setUsername] = useState('')
@@ -48,9 +80,11 @@ export function LoginPage() {
   async function submit(event: FormEvent) {
     event.preventDefault()
     try {
-      await apiPost('/auth/login', { identifier: username, password })
+      const result = await apiPost<LoginResponse>('/auth/login', { identifier: username, password })
+      const token = result.data.token
+      if (!token) throw new Error('no token in login response')
       setError(false)
-      signIn()
+      signIn(token, { username: result.data.username || username, role: result.data.role })
       navigate('dashboard')
     } catch {
       setError(true)
@@ -59,17 +93,21 @@ export function LoginPage() {
 
   return (
     <div data-testid="login-page" className="col-span-full mx-auto w-full max-w-md rounded-2xl border p-6 shadow-sm dark:border-slate-700">
+      <div className="mb-4 flex items-center justify-end gap-2">
+        <LanguageToggle />
+        <ThemeToggle />
+      </div>
       <h2 className="mb-4 text-xl font-bold">{t(lang, 'loginTitle')}</h2>
       <form onSubmit={submit} data-testid="login-form" className="space-y-3">
-        <label className="block text-sm">
+        <label htmlFor="login-username" className="block text-sm">
           {t(lang, 'username')}
-          <input data-testid="login-username" value={username}
+          <input id="login-username" data-testid="login-username" value={username} required minLength={3}
             onChange={(event) => setUsername(event.target.value)}
             className="mt-1 w-full rounded-lg border p-2 dark:bg-slate-800" />
         </label>
-        <label className="block text-sm">
+        <label htmlFor="login-password" className="block text-sm">
           {t(lang, 'password')}
-          <input data-testid="login-password" type="password" value={password}
+          <input id="login-password" data-testid="login-password" type="password" value={password} required minLength={6}
             onChange={(event) => setPassword(event.target.value)}
             className="mt-1 w-full rounded-lg border p-2 dark:bg-slate-800" />
         </label>
@@ -92,6 +130,7 @@ export function RegisterPage() {
   const [values, setValues] = useState({ username: '', email: '', fullName: '', password: '', confirm: '' })
   const [sent, setSent] = useState(false)
   const [mismatch, setMismatch] = useState(false)
+  const [error, setError] = useState(false)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -100,34 +139,46 @@ export function RegisterPage() {
       return
     }
     setMismatch(false)
-    await apiPost('/auth/register', values)
-    setSent(true)
+    try {
+      await apiPost('/auth/register', values)
+      setError(false)
+      setSent(true)
+    } catch {
+      setError(true)
+    }
   }
 
   return (
     <div data-testid="register-page" className="col-span-full mx-auto w-full max-w-md rounded-2xl border p-6 shadow-sm dark:border-slate-700">
+      <div className="mb-4 flex items-center justify-end gap-2">
+        <LanguageToggle />
+        <ThemeToggle />
+      </div>
       <h2 className="mb-2 text-xl font-bold">{t(lang, 'registerTitle')}</h2>
       <p className="mb-4 text-sm text-slate-500">{t(lang, 'registerNote')}</p>
       <form data-testid="register-form" onSubmit={submit} className="space-y-3">
         {(['username', 'email', 'fullName', 'password'] as const).map((field) => (
-          <label key={field} className="block text-sm">
+          <label key={field} htmlFor={`register-${field}`} className="block text-sm">
             {t(lang, field === 'fullName' ? 'fullName' : field)}
-            <input data-testid={`register-${field}`} type={field === 'password' ? 'password' : 'text'}
+            <input id={`register-${field}`} data-testid={`register-${field}`}
+              type={field === 'email' ? 'email' : field === 'password' ? 'password' : 'text'}
+              required minLength={field === 'password' ? 8 : field === 'username' ? 3 : 2}
               value={values[field]}
               onChange={(event) => setValues({ ...values, [field]: event.target.value })}
               className="mt-1 w-full rounded-lg border p-2 dark:bg-slate-800" />
           </label>
         ))}
-        <label className="block text-sm">
+        <label htmlFor="register-confirm" className="block text-sm">
           {t(lang, 'confirmPassword')}
-          <input data-testid="register-confirm" type="password" value={values.confirm}
+          <input id="register-confirm" data-testid="register-confirm" type="password" required minLength={8} value={values.confirm}
             onChange={(event) => setValues({ ...values, confirm: event.target.value })}
             className="mt-1 w-full rounded-lg border p-2 dark:bg-slate-800" />
         </label>
         <button data-testid="register-submit" type="submit"
-          className="w-full rounded-lg bg-brand-600 px-4 py-2 text-white">{t(lang, 'submit')}</button>
+          className="w-full rounded-lg bg-brand-600 px-3 py-2 text-sm text-white">{t(lang, 'submit')}</button>
       </form>
       {mismatch && <p role="alert" data-testid="register-mismatch" className="mt-3 text-sm text-rose-600">{t(lang, 'error')}</p>}
+      {error && <p role="alert" data-testid="register-error" className="mt-3 text-sm text-rose-600">{t(lang, 'loadError')}</p>}
       {sent && <p data-testid="register-success" className="mt-3 text-sm text-emerald-600">{t(lang, 'requestSent')}</p>}
       <button type="button" onClick={() => navigate('login')} className="mt-4 text-sm underline">{t(lang, 'login')}</button>
     </div>
@@ -148,20 +199,28 @@ export function DashboardPage() {
 }
 
 export function ServicesPage() {
-  const { lang } = useApp()
+  const { lang, navigate } = useApp()
   const [search, setSearch] = useState('')
-  const { data } = useApiGet<{ services: Row[] }>('/services', { services: [] })
+  const { data, loading, error, retry } = useApiGet<{ services: Row[] }>('/services', { services: [] })
   const rows = data.services.filter((row) =>
     String(row.public_id).toLowerCase().includes(search.toLowerCase()))
   return (
     <>
       <PageIntro title={t(lang, 'services')} />
       <div className="col-span-full">
-        <input data-testid="service-search" value={search}
+        <label htmlFor="service-search" className="sr-only">{t(lang, 'search')}</label>
+        <input id="service-search" data-testid="service-search" value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={t(lang, 'search')}
           className="mb-3 w-full rounded-lg border p-2 dark:bg-slate-800" />
-        <DataTable rows={rows} testId="services-table" />
+        <LoadState loading={loading} error={error} onRetry={retry} />
+        {!loading && !error && (
+          <>
+            <DataTable rows={rows} testId="services-table" caption={t(lang, 'services')} />
+            <button data-testid="service-detail-link" type="button" onClick={() => navigate('service-detail')}
+              className="mt-3 rounded-lg border px-3 py-2 text-sm">{t(lang, 'details')}</button>
+          </>
+        )}
       </div>
     </>
   )
@@ -170,7 +229,7 @@ export function ServicesPage() {
 export function UsagePage() {
   const { lang } = useApp()
   const [granularity, setGranularity] = useState<'daily' | 'weekly' | 'monthly'>('daily')
-  const { data } = useApiGet<{ rows: Array<{ period: string; bytes_total: number }> }>(
+  const { data, loading, error, retry } = useApiGet<{ rows: Array<{ period: string; bytes_total: number }> }>(
     `/usage/series?granularity=${granularity}`, { rows: [] },
   )
   return (
@@ -188,13 +247,20 @@ export function UsagePage() {
             </button>
           ))}
         </div>
-        <ul data-testid="series-list">
-          {data.rows.map((row) => (
-            <li key={row.period} className="flex justify-between border-b py-1 text-sm">
-              <span>{row.period}</span><span>{formatBytes(row.bytes_total, lang)}</span>
-            </li>
-          ))}
-        </ul>
+        <LoadState loading={loading} error={error} onRetry={retry} />
+        {!loading && !error && (
+          <>
+            <UsageChart rows={data.rows} testId="usage-chart" />
+            <ul data-testid="series-list">
+              {data.rows.map((row) => (
+                <li key={row.period} className="flex justify-between border-b py-1 text-sm">
+                  <span>{row.period}</span><span>{formatBytes(row.bytes_total, lang)}</span>
+                </li>
+              ))}
+            </ul>
+            {data.rows.length === 0 && <p className="text-sm text-slate-500">{t(lang, 'noResults')}</p>}
+          </>
+        )}
       </div>
     </>
   )
@@ -203,9 +269,15 @@ export function UsagePage() {
 export function ReportsPage() {
   const { lang } = useApp()
   const [exported, setExported] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   async function exportReport(output: 'json' | 'csv') {
-    const result = await apiGet(`/reports/usage?output=${output}`)
-    setExported(`${result.source}:${output}`)
+    setError(null)
+    try {
+      const result = await apiGet(`/reports/usage?output=${output}`)
+      setExported(`${result.source}:${output}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
   }
   return (
     <>
@@ -217,18 +289,22 @@ export function ReportsPage() {
         <button data-testid="export-csv" type="button" onClick={() => exportReport('csv')}
           className="rounded-lg border px-3 py-2 text-sm">{t(lang, 'exportCsv')}</button>
         {exported && <span data-testid="export-result" className="self-center text-sm text-emerald-600">{exported}</span>}
+        {error && <span data-testid="export-error" role="alert" className="self-center text-sm text-rose-600">{t(lang, 'loadError')}: {error}</span>}
       </div>
     </>
   )
 }
 
 export function ProfilePage() {
-  const { lang } = useApp()
+  const { lang, user } = useApp()
   return (
     <>
       <PageIntro title={t(lang, 'profile')} />
       <div data-testid="profile-card" className="rounded-xl border p-4 text-sm dark:border-slate-700">
-        <p><span className="text-slate-500">{t(lang, 'role')}: </span>super_admin</p>
+        <p><span className="text-slate-500">{t(lang, 'username')}: </span>{user?.username || '—'}</p>
+        {user?.role && (
+          <p><span className="text-slate-500">{t(lang, 'role')}: </span>{user.role}</p>
+        )}
         <p><span className="text-slate-500">{t(lang, 'language')}: </span>{lang.toUpperCase()}</p>
       </div>
     </>
@@ -237,18 +313,29 @@ export function ProfilePage() {
 
 export function NfsenPage() {
   const { lang } = useApp()
-  const { data } = useApiGet<{ sources: Row[] }>('/nfsen-sources', { sources: [] })
+  const { data, loading, error, retry } = useApiGet<{ sources: Row[] }>('/nfsen-sources', { sources: [] })
+  const [notice, setNotice] = useState<string | null>(null)
+  async function run(action: () => Promise<unknown>) {
+    setNotice(null)
+    try {
+      await action()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
   return (
     <>
       <PageIntro title={t(lang, 'nfsenSources')} note={t(lang, 'mockOnly')} />
       <div className="col-span-full">
-        <DataTable rows={data.sources} testId="nfsen-table" />
+        <LoadState loading={loading} error={error} onRetry={retry} />
+        {!loading && !error && <DataTable rows={data.sources} testId="nfsen-table" caption={t(lang, 'nfsenSources')} />}
         <div className="mt-3 flex gap-2">
-          <button data-testid="nfsen-add" type="button" onClick={() => apiPost('/nfsen-sources/create', {})}
+          <button data-testid="nfsen-add" type="button" onClick={() => run(() => apiPost('/nfsen-sources/create', {}))}
             className="rounded-lg bg-brand-600 px-3 py-2 text-sm text-white">{t(lang, 'add')}</button>
-          <button data-testid="nfsen-disable" type="button" onClick={() => apiPost('/nfsen-sources/1/toggle', { is_active: false })}
+          <button data-testid="nfsen-disable" type="button" onClick={() => run(() => apiPost('/nfsen-sources/1/toggle', { is_active: false }))}
             className="rounded-lg border px-3 py-2 text-sm">{t(lang, 'disable')}</button>
         </div>
+        {notice && <p data-testid="nfsen-error" role="alert" className="mt-2 text-sm text-rose-600">{t(lang, 'loadError')}: {notice}</p>}
       </div>
     </>
   )
@@ -257,21 +344,29 @@ export function NfsenPage() {
 export function TemplatesPage() {
   const { lang } = useApp()
   const [result, setResult] = useState<string | null>(null)
-  const { data } = useApiGet<{ templates: Row[] }>('/command-templates', { templates: [] })
+  const [error, setError] = useState<string | null>(null)
+  const { data, loading, error: loadError, retry } = useApiGet<{ templates: Row[] }>('/command-templates', { templates: [] })
   return (
     <>
       <PageIntro title={t(lang, 'commandTemplates')} note={t(lang, 'mockOnly')} />
       <div className="col-span-full">
-        <DataTable rows={data.templates} testId="templates-table" />
+        <LoadState loading={loading} error={loadError} onRetry={retry} />
+        {!loading && !loadError && <DataTable rows={data.templates} testId="templates-table" caption={t(lang, 'commandTemplates')} />}
         <button data-testid="template-dry-run" type="button"
           onClick={async () => {
-            const response = await apiPost<{ rendered_text: string }>('/command-templates/1/versions/1/dry-run', {})
-            setResult(response.data.rendered_text || 'mock')
+            setError(null)
+            try {
+              const response = await apiPost<{ rendered_text: string }>('/command-templates/1/versions/1/dry-run', {})
+              setResult(response.data.rendered_text || 'mock')
+            } catch (err) {
+              setError(err instanceof Error ? err.message : String(err))
+            }
           }}
           className="mt-3 rounded-lg border px-3 py-2 text-sm">
           {t(lang, 'dryRun')}
         </button>
         {result && <pre data-testid="dry-run-result" className="mt-2 rounded-lg bg-slate-100 p-3 text-xs dark:bg-slate-800">{result}</pre>}
+        {error && <p data-testid="template-error" role="alert" className="mt-2 text-sm text-rose-600">{t(lang, 'loadError')}: {error}</p>}
       </div>
     </>
   )
@@ -279,15 +374,25 @@ export function TemplatesPage() {
 
 export function PoliciesPage() {
   const { lang } = useApp()
-  const { data } = useApiGet<{ policies: Row[] }>('/policies', { policies: [] })
+  const { data, loading, error, retry } = useApiGet<{ policies: Row[] }>('/policies', { policies: [] })
+  const [notice, setNotice] = useState<string | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'policies')} />
       <div className="col-span-full">
-        <DataTable rows={data.policies} testId="policies-table" />
+        <LoadState loading={loading} error={error} onRetry={retry} />
+        {!loading && !error && <DataTable rows={data.policies} testId="policies-table" caption={t(lang, 'policies')} />}
         <button data-testid="policy-toggle" type="button"
-          onClick={() => apiPost('/policies/1/toggle', { is_active: false })}
+          onClick={async () => {
+            setNotice(null)
+            try {
+              await apiPost('/policies/1/toggle', { is_active: false })
+            } catch (err) {
+              setNotice(err instanceof Error ? err.message : String(err))
+            }
+          }}
           className="mt-3 rounded-lg border px-3 py-2 text-sm">{t(lang, 'disable')}</button>
+        {notice && <p data-testid="policy-error" role="alert" className="mt-2 text-sm text-rose-600">{t(lang, 'loadError')}: {notice}</p>}
       </div>
     </>
   )

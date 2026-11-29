@@ -116,4 +116,4 @@ Added `CSRF_COOKIE_HTTPONLY`, `X_FRAME_OPTIONS=DENY`,
 `SECURE_CONTENT_TYPE_NOSNIFF`, password validators and env-gated SSL/HSTS flags.
 `X-Forwarded-For` is untrusted by default (D-94). A global per-IP/per-user DRF
 limiter (60/min, HTTP 429 with `Retry-After`, hashed-identity logging) is active
-and WHMCS HMAC paths are exempt (D-98). See `docs/17-security-review.md`.
+and WHMCS HMAC paths are exempt (D-98). See `docs/14-security-review.md`.

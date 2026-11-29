@@ -1,9 +1,22 @@
 -- =============================================================================
--- AutoDS initial schema
+-- AutoDS initial schema (FINAL STATE)
 -- Target : MariaDB 10.5.29 (verified on host), InnoDB, utf8mb4, UTC storage
 -- Scope  : design from docs/03-data-model.md (phase 0), revised for MariaDB
+-- This file represents the FINAL Django model state, i.e. migrations
+-- 0001_initial + 0002 (composite PKs for admin_roles / role_permissions and
+-- single-column PKs for customer profiles / settings) + 0003 (TEXT error /
+-- body columns) + 0004 (JSONField columns). It is NOT just the 0001 state:
+-- the column types, PKs and JSON columns were verified 2026-11-29 by diffing
+-- every Django model field (db_type) and every FK against this file — no
+-- remaining drift. If a later migration changes a model, update this file
+-- (or add a 0002_*.sql delta) and re-run
+-- backend/core/tests/test_schema_integration.py.
 -- Rule   : run only against the isolated database autods_dev (or a later
 --          AutoDS-only database). Never run against whmcs_db or other DBs.
+-- Rebuild: python3 database/rebuild_reference_db.py  (loads this file, then
+--          runs `manage.py migrate django_celery_beat` so the reference DB
+--          also holds the 4 django_celery_beat FKs the schema test counts:
+--          56 core FKs + 4 beat FKs = 60).
 -- Notes  :
 --   * All timestamps are DATETIME(6) in UTC. The application must connect with
 --     time_zone = '+00:00' (see database/README.md).

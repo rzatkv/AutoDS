@@ -1610,6 +1610,33 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+  /command-templates/create:
+    post:
+      tags:
+      - CommandTemplates
+      operationId: createTemplateAlias
+      summary: Create template (Django URL alias of POST /command-templates)
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /command-templates/{id}:
     parameters:
     - $ref: '#/components/parameters/TemplateId'
@@ -1881,6 +1908,31 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /nfsen-sources/create:
+    post:
+      tags:
+      - NfsenSources
+      operationId: createNfsenSourceAlias
+      summary: Create NfSen source (Django URL alias of POST /nfsen-sources)
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NfsenSourceCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NfsenSource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /nfsen-sources/{id}/health:
     parameters:
     - $ref: '#/components/parameters/ServiceId'
@@ -1970,6 +2022,7 @@ paths:
           $ref: '#/components/responses/Unavailable'
   /whmcs/create:
     post:
+      operationId: whmcsCreateAccount
       tags:
       - WHMCS
       summary: CreateAccount
@@ -1992,6 +2045,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/suspend:
     post:
+      operationId: whmcsSuspendAccount
       tags:
       - WHMCS
       summary: SuspendAccount
@@ -2014,6 +2068,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/unsuspend:
     post:
+      operationId: whmcsUnsuspendAccount
       tags:
       - WHMCS
       summary: UnsuspendAccount
@@ -2036,6 +2091,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/terminate:
     post:
+      operationId: whmcsTerminateAccount
       tags:
       - WHMCS
       summary: TerminateAccount (archive + outbox; NO router command)
@@ -2058,6 +2114,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/change-package:
     post:
+      operationId: whmcsChangePackage
       tags:
       - WHMCS
       summary: ChangePackage
@@ -2080,6 +2137,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/renew:
     post:
+      operationId: whmcsRenew
       tags:
       - WHMCS
       summary: Renew (period_start = previous next_due_date)
@@ -2102,6 +2160,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/sync:
     post:
+      operationId: whmcsSyncService
       tags:
       - WHMCS
       summary: SyncService (admin button)
@@ -2124,6 +2183,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/reset-quota:
     post:
+      operationId: whmcsResetQuota
       tags:
       - WHMCS
       summary: ResetMonthlyQuota (admin button)
@@ -2146,6 +2206,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/dry-run:
     post:
+      operationId: whmcsDryRun
       tags:
       - WHMCS
       summary: Dry-run preview (admin button, outbox only)
@@ -2168,6 +2229,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/services/{service_id}/usage:
     get:
+      operationId: whmcsGetServiceUsage
       tags:
       - WHMCS
       summary: usage summary
@@ -2195,6 +2257,7 @@ paths:
           description: Rate limit 60/min
   /whmcs/services/{service_id}/usage/daily:
     get:
+      operationId: whmcsGetServiceUsageDaily
       tags:
       - WHMCS
       summary: daily usage chart
@@ -2459,6 +2522,53 @@ paths:
           description: Invalid policy
         '403':
           description: Forbidden
+  /policies/create:
+    post:
+      tags:
+      - Policies
+      operationId: createPolicyAlias
+      summary: Create a policy (Django URL alias of POST /policies)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - action
+              properties:
+                name:
+                  type: string
+                action:
+                  type: string
+                  enum:
+                  - throttle
+                  - block_internet
+                  - shutdown_interface
+                  - custom
+                template_version_id:
+                  type: integer
+                quota_percent_trigger:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                alert_thresholds:
+                  type: array
+                  items:
+                    type: integer
+                    enum: [50, 80, 90, 95, 100]
+                assignments:
+                  type: array
+                  items:
+                    type: object
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Invalid policy
+        '403':
+          description: Forbidden
   /policies/resolve:
     get:
       tags:
@@ -2517,6 +2627,44 @@ paths:
       responses:
         '200':
           description: Deleted
+  /policies/{id}/delete:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    delete:
+      tags:
+      - Policies
+      operationId: deletePolicyAlias
+      summary: Soft-delete a policy (Django URL alias of DELETE /policies/{id})
+      responses:
+        '200':
+          description: Deleted
+  /policies/{id}/update:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    patch:
+      tags:
+      - Policies
+      operationId: updatePolicyAlias
+      summary: Edit a policy (Django URL alias of PATCH /policies/{id})
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Invalid policy
   /policies/{id}/toggle:
     parameters:
     - name: id

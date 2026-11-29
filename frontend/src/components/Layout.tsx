@@ -5,11 +5,19 @@ import { t, type TranslationKey } from '../i18n'
 const navItems: Array<{ route: Route; labelKey: TranslationKey }> = [
   { route: 'dashboard', labelKey: 'dashboard' },
   { route: 'services', labelKey: 'services' },
+  { route: 'service-detail', labelKey: 'serviceDetail' },
   { route: 'usage', labelKey: 'usageAlerts' },
+  { route: 'analyzer', labelKey: 'analyzer' },
   { route: 'reports', labelKey: 'reports' },
+  { route: 'devices', labelKey: 'devices' },
   { route: 'nfsen', labelKey: 'nfsenSources' },
   { route: 'templates', labelKey: 'commandTemplates' },
   { route: 'policies', labelKey: 'policies' },
+  { route: 'notifications', labelKey: 'notifications' },
+  { route: 'admins', labelKey: 'adminsRoles' },
+  { route: 'audit', labelKey: 'auditLog' },
+  { route: 'system-log', labelKey: 'systemLog' },
+  { route: 'settings', labelKey: 'settings' },
   { route: 'profile', labelKey: 'profile' },
 ]
 

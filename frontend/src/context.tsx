@@ -2,10 +2,18 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { dirFor, type Lang } from './i18n'
 import { applyTheme, initialTheme, type Theme } from './theme'
+import { clearToken, getToken, setToken } from './api'
 
 export type Route =
   | 'login' | 'register' | 'dashboard' | 'services' | 'usage'
   | 'reports' | 'profile' | 'nfsen' | 'templates' | 'policies'
+  | 'service-detail' | 'analyzer' | 'devices' | 'admins' | 'settings'
+  | 'notifications' | 'audit' | 'system-log'
+
+export type LoggedInUser = {
+  username: string
+  role?: string
+}
 
 type AppState = {
   lang: Lang
@@ -16,26 +24,45 @@ type AppState = {
   route: Route
   navigate: (route: Route) => void
   authenticated: boolean
-  signIn: () => void
+  user: LoggedInUser | null
+  signIn: (token: string, user: LoggedInUser) => void
   signOut: () => void
 }
 
 const AppContext = createContext<AppState | null>(null)
 
+const USER_KEY = 'autods.user'
+
+const ALL_ROUTES: Route[] = [
+  'login', 'register', 'dashboard', 'services', 'usage',
+  'reports', 'profile', 'nfsen', 'templates', 'policies',
+  'service-detail', 'analyzer', 'devices', 'admins', 'settings',
+  'notifications', 'audit', 'system-log',
+]
+
 function routeFromHash(): Route {
   const value = window.location.hash.replace('#/', '') as Route
-  const allowed: Route[] = [
-    'login', 'register', 'dashboard', 'services', 'usage',
-    'reports', 'profile', 'nfsen', 'templates', 'policies',
-  ]
-  return allowed.includes(value) ? value : 'login'
+  return ALL_ROUTES.includes(value) ? value : 'login'
+}
+
+function restoreUser(): LoggedInUser | null {
+  try {
+    const raw = window.localStorage.getItem(USER_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as LoggedInUser
+    return parsed && typeof parsed.username === 'string' ? parsed : null
+  } catch {
+    return null
+  }
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Lang>('fa')
   const [theme, setTheme] = useState<Theme>(initialTheme)
   const [route, setRoute] = useState<Route>(routeFromHash)
-  const [authenticated, setAuthenticated] = useState(false)
+  // A stored token restores the session on load; without it the user is anonymous.
+  const [authenticated, setAuthenticated] = useState<boolean>(() => getToken() !== null)
+  const [user, setUser] = useState<LoggedInUser | null>(() => (getToken() ? restoreUser() : null))
 
   useEffect(() => {
     const root = document.documentElement
@@ -63,13 +90,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setRoute(next)
     },
     authenticated,
-    signIn: () => setAuthenticated(true),
+    user,
+    signIn: (token: string, nextUser: LoggedInUser) => {
+      setToken(token)
+      window.localStorage.setItem(USER_KEY, JSON.stringify(nextUser))
+      setUser(nextUser)
+      setAuthenticated(true)
+    },
     signOut: () => {
+      clearToken()
+      window.localStorage.removeItem(USER_KEY)
+      setUser(null)
       setAuthenticated(false)
       window.location.hash = '/login'
       setRoute('login')
     },
-  }), [lang, theme, route, authenticated])
+  }), [lang, theme, route, authenticated, user])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

@@ -38,6 +38,11 @@ export function UsageWidget() {
       </dl>
       <div className="mt-3 h-2 w-full overflow-hidden rounded bg-slate-100 dark:bg-slate-700">
         <div
+          role="progressbar"
+          aria-label={t(lang, 'usedPercent')}
+          aria-valuenow={Math.min(100, data.used_percent)}
+          aria-valuemin={0}
+          aria-valuemax={100}
           className="h-full bg-brand-500"
           style={{ width: `${Math.min(100, data.used_percent)}%` }}
         />
@@ -91,6 +96,55 @@ export function ServiceStatusWidget() {
         ))}
       </ul>
     </Card>
+  )
+}
+
+export type ChartRow = { period: string; bytes_total: number }
+
+/** Dependency-free SVG bar chart for usage series. */
+export function UsageChart({ rows, testId }: { rows: ChartRow[]; testId?: string }) {
+  const { lang } = useApp()
+  const width = 560
+  const height = 180
+  const padding = 8
+  const max = Math.max(1, ...rows.map((row) => row.bytes_total))
+  const slot = rows.length > 0 ? (width - padding * 2) / rows.length : 0
+  const barWidth = Math.max(4, slot * 0.6)
+  return (
+    <div data-testid={testId || 'usage-chart'} className="overflow-x-auto">
+      {rows.length === 0 ? (
+        <p className="text-sm text-slate-500">{t(lang, 'noResults')}</p>
+      ) : (
+        <svg
+          role="img"
+          aria-label={t(lang, 'usage')}
+          viewBox={`0 0 ${width} ${height}`}
+          className="min-w-full"
+        >
+          {rows.map((row, index) => {
+            const barHeight = (row.bytes_total / max) * (height - 40)
+            const x = padding + index * slot + (slot - barWidth) / 2
+            const y = height - 24 - barHeight
+            return (
+              <g key={row.period}>
+                <title>{`${row.period}: ${formatBytes(row.bytes_total, lang)}`}</title>
+                <rect
+                  x={x}
+                  y={y}
+                  width={barWidth}
+                  height={barHeight}
+                  rx={3}
+                  className="fill-brand-500"
+                />
+                <text x={x + barWidth / 2} y={height - 8} textAnchor="middle" fontSize={10} className="fill-slate-500">
+                  {row.period}
+                </text>
+              </g>
+            )
+          })}
+        </svg>
+      )}
+    </div>
   )
 }
 

@@ -44,12 +44,12 @@ their own limiter. `X-Forwarded-For` is not trusted by default.
 
 ## Backup and recovery
 
-The strategy and scripts are in `docs/19-backup-recovery-design.md` and
+The strategy and scripts are in `docs/16-backup-recovery-design.md` and
 `deploy/backup/`. AES-256, gzip and a `.sha256` sibling are mandatory.
 Production restore requires explicit `--confirm` and owner approval.
 
 ## Deployment
 
-Follow `docs/18-production-checklist.md` to the end. Every `[APPROVAL]` item
+Follow `docs/15-production-checklist.md` to the end. Every `[APPROVAL]` item
 requires explicit owner confirmation. None of these operations were performed
 by this project.

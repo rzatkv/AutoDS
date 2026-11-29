@@ -21,6 +21,12 @@
 - اعمال محدودساز ۶۰ درخواست/دقیقه بر اساس IP و کاربر در تمام endpointهای DRF.
 - محیط آزمایشگاهی محدودساز را پیشفرض خاموش دارد تا تستها تحت تأثیر شمارش متقابل قرار نگیرند.
 
+### Fixed — ops/docs review fixes (2026-11-29, بدون تغییر کد backend/frontend)
+- `docker-compose.yml`: سرویسهای lab بهجای `sleep infinity` با کاربر روت، واقعاً اجرا میشوند (Daphne/Celery) و بدون override روت؛ مانت خطرناک `/var/lib/mysql` و مانتهای فایلهای غایب `lab/enc.key` و `database/.secrets` حذف شدند؛ کلید رمزنگاری با متغیر `AUTODS_ENCRYPTION_KEY` داده میشود؛ هلثچک db/redis/api اضافه شد.
+- `deploy/backup/backup_files.sh`: دیگر کلید خصوصی TLS را بکاپ نمیگیرد، شکست tar پنهان نمیشود و پاکسازی Retention (پیشفرض ۳۰ روز) دارد؛ `verify_backup.sh` علاوه بر checksum قابلیت رمزگشایی را هم بررسی میکند؛ اسکریپتهای restore بودن `MYSQL_PWD` را assert میکنند؛ لایههای Retention ۳۰/۹۰/۳۶۵ روز در `deploy/cron/autods-backup.cron.example` سیمکشی شدند.
+- OpenAPI: هر دو فایل نسخه 1.0.0 دارند، همه عملیات `operationId` دارند و ۵ مسیر Django جاافتاده اضافه شدند (۹۰→۹۵ مسیر در قرارداد اصلی).
+- مستندات ۱۴/۱۵/۱۶ گم شده بودند؛ شمارهگذاری تمیز شد (۱۷→۱۴، ۱۸→۱۵، ۱۹→۱۶، ۲۰→۱۷) و همه ارجاعها اصلاح شدند؛ تصمیمات AP-1…AP-7 و `TASK-RENEW-LIVE` در `docs/15-production-checklist.md` §9 بهعنوان تصمیم باز از مالک ثبت شدند.
+
 ### Security
 - هدر `X-Forwarded-For` پیشفرض غیرقابلاعتماد شد.
 - فیلدهای شبهSecret در Serializerها رد میشوند؛ Secretها در لاگها پوشانده میشوند.
@@ -29,7 +35,7 @@
 ### Verified
 - Backend: 229/229 تست موفق.
 - Frontend: 41/41 تست موفق و بیلد Vite موفق.
-- Schema Diff: 8/8 موفق؛ OpenAPI 90 + 15 مسیر معتبر.
+- Schema Diff: 8/8 موفق؛ OpenAPI 95 + 15 مسیر معتبر (هر دو نسخه 1.0.0).
 
 ### Not applied
 - هیچ استقرار Production، کپی ماژول WHMCS، تغییر DNS/Nginx/SSL/Firewall یا دستور روی تجهیز شبکه.
