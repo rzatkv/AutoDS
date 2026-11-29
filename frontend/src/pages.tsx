@@ -82,26 +82,11 @@ export function DashboardPage() {
   return (
     <>
       <PageIntro title={t(lang, 'dashboard')} note={t(lang, 'mockOnly')} />
-      <Card title={t(lang, 'usageTrend')} icon={<TrendingUp size={16} />} testId="dashboard-chart-card" wide>
-        <LoadState loading={series.loading} error={series.error} onRetry={series.retry} />
-        {!series.loading && !series.error && (
-          <Chart
-            data={series.data.rows.map((row) => ({ label: row.period.slice(5), value: row.bytes_total }))}
-            type="area"
-            height={200}
-            testId="dashboard-chart"
-            formatValue={(value) => formatBytes(value, lang)}
-          />
-        )}
-      </Card>
-      <UsageWidget />
-      <AlertsWidget />
-      <ServiceStatusWidget />
-      <ReportsWidget />
       {/* LMP gradient summary cards (Dashboard.css v3.0.5): a 44px
           gradient icon chip, a muted label, a big number and a large
           decorative icon — NOT the plain stat-list rows this used to
-          be. Pinned full-width above the widget grid, like LMP. */}
+          be. Pinned full-width at the top of the dashboard, above the
+          chart, like LMP. */}
       <div className="dashboard-summary col-span-full" data-testid="dashboard-summary">
         {([
           { tone: 'violet', icon: <Server size={20} />, label: t(lang, 'services'), value: services.data.services.length },
@@ -119,6 +104,22 @@ export function DashboardPage() {
           </div>
         ))}
       </div>
+      <Card title={t(lang, 'usageTrend')} icon={<TrendingUp size={16} />} testId="dashboard-chart-card" wide>
+        <LoadState loading={series.loading} error={series.error} onRetry={series.retry} />
+        {!series.loading && !series.error && (
+          <Chart
+            data={series.data.rows.map((row) => ({ label: row.period.slice(5), value: row.bytes_total }))}
+            type="area"
+            height={150}
+            testId="dashboard-chart"
+            formatValue={(value) => formatBytes(value, lang)}
+          />
+        )}
+      </Card>
+      <UsageWidget />
+      <AlertsWidget />
+      <ServiceStatusWidget />
+      <ReportsWidget />
     </>
   )
 }
