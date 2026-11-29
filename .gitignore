@@ -1,0 +1,31 @@
+# Local secrets (make sure git does not track them)
+.secrets/
+lab/enc.key
+database/.secrets/
+
+# Local test databases
+autods_dev.sql
+autods_test.sql
+backups/
+
+# Local backup artifacts
+*.sql.gz.enc
+*.tar.gz.enc
+*.sha256
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Docker
+*.log
+*.swp
+.DS_Store
+
+# Build outputs (must not be committed)
+frontend/dist/
+frontend/node_modules/
+frontend/tsconfig.tsbuildinfo
+.env
+deploy/generated/

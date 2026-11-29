@@ -1,0 +1,54 @@
+import { mockGet } from './mockData'
+
+export type ApiResponse<T> = { data: T; source: 'mock' | 'api' }
+
+const TOKEN_KEY = 'autods.token'
+
+export function setToken(token: string) {
+  window.localStorage.setItem(TOKEN_KEY, token)
+}
+export function getToken(): string | null {
+  return window.localStorage.getItem(TOKEN_KEY)
+}
+export function clearToken() {
+  window.localStorage.removeItem(TOKEN_KEY)
+}
+
+const baseUrl = (): string =>
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1'
+
+const useMock = (): boolean =>
+  (import.meta.env.VITE_USE_MOCK as string | undefined) !== 'false'
+
+export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
+  if (useMock()) {
+    return { data: mockGet(path) as T, source: 'mock' }
+  }
+  const token = getToken()
+  const response = await fetch(`${baseUrl()}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (!response.ok) {
+    throw new Error(`API ${response.status}`)
+  }
+  return { data: (await response.json()) as T, source: 'api' }
+}
+
+export async function apiPost<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
+  if (useMock()) {
+    return { data: mockGet(path) as T, source: 'mock' }
+  }
+  const token = getToken()
+  const response = await fetch(`${baseUrl()}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw new Error(`API ${response.status}`)
+  }
+  return { data: (await response.json()) as T, source: 'api' }
+}

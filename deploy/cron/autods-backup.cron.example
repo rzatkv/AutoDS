@@ -1,0 +1,14 @@
+# AutoDS backup cron EXAMPLE — not installed in Phase 8.
+# Install only after owner approval; use a root-only env file for credentials.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+
+# Daily full database backup at 02:00 UTC
+0 2 * * * root /usr/bin/env bash /opt/autods/deploy/backup/backup_database.sh production /var/backups/autods >> /var/log/autods/backup.log 2>&1
+
+# Weekly configuration/static/site files at 03:00 UTC on Sunday
+0 3 * * 0 root /usr/bin/env bash /opt/autods/deploy/backup/backup_files.sh production /var/backups/autods >> /var/log/autods/backup.log 2>&1
+
+# Monthly archive verification at 04:00 UTC on the 1st
+0 4 1 * * root /usr/bin/env bash /opt/autods/deploy/backup/verify_backup.sh latest /var/backups/autods production >> /var/log/autods/backup.log 2>&1
