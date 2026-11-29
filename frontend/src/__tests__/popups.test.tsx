@@ -1,0 +1,222 @@
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import App from '../App'
+
+// Same live stub as the other suites (see ./live-stub.ts).
+vi.mock('../live/useLiveData', () => import('./live-stub'))
+
+function renderRoute(route: string) {
+  window.location.hash = '#/' + route
+  return render(<App />)
+}
+
+/** Render a protected route as an authenticated user (token in storage). */
+function renderAuthed(route: string) {
+  window.localStorage.setItem('autods.token', 'test-token')
+  return renderRoute(route)
+}
+
+async function renderWithTable(route: string, testId: string) {
+  renderAuthed(route)
+  await waitFor(() => expect(screen.getByTestId(testId)).toBeInTheDocument())
+}
+
+/** Click the table row containing the given text (DataTable rows open
+ * a detail popup when clicked). */
+function clickRowWith(text: string) {
+  const cell = screen.getByText(text)
+  const row = cell.closest('tr')
+  expect(row).not.toBeNull()
+  fireEvent.click(row as HTMLElement)
+}
+
+describe('service details popup', () => {
+  it('opens from the services details button and shows quota, used and status', async () => {
+    await renderWithTable('services', 'services-table')
+    fireEvent.click(screen.getByTestId('service-detail-1'))
+    const modal = screen.getByTestId('service-detail-modal')
+    expect(modal).toHaveTextContent('ADS-SRV-2026-000001')
+    expect(modal).toHaveTextContent('demo-customer-01')
+    expect(modal).toHaveTextContent('DS-PRO-256')
+    expect(modal).toHaveTextContent('فعال')
+  })
+
+  it('opens from a row click and closes with the × button', async () => {
+    await renderWithTable('services', 'services-table')
+    clickRowWith('ADS-SRV-2026-000002')
+    expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000002')
+    fireEvent.click(screen.getByTestId('modal-close'))
+    expect(screen.queryByTestId('service-detail-modal')).not.toBeInTheDocument()
+  })
+
+  it('closes with Escape', async () => {
+    await renderWithTable('services', 'services-table')
+    fireEvent.click(screen.getByTestId('service-detail-1'))
+    expect(screen.getByTestId('service-detail-modal')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('service-detail-modal')).not.toBeInTheDocument()
+  })
+
+  it('closes with a backdrop click', async () => {
+    await renderWithTable('services', 'services-table')
+    fireEvent.click(screen.getByTestId('service-detail-1'))
+    expect(screen.getByTestId('service-detail-modal')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('modal-backdrop'))
+    expect(screen.queryByTestId('service-detail-modal')).not.toBeInTheDocument()
+  })
+
+  it('opens from the dashboard service-status widget', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('service-status-widget')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('service-status-1'))
+    expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000001')
+  })
+
+  it('opens from the analyzer top-consumers row', async () => {
+    await renderWithTable('analyzer', 'analyzer-table')
+    clickRowWith('ADS-SRV-2026-000001')
+    expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000001')
+  })
+
+  it('offers the full service page from the popup', async () => {
+    await renderWithTable('services', 'services-table')
+    fireEvent.click(screen.getByTestId('service-detail-1'))
+    fireEvent.click(screen.getByTestId('service-modal-full-page'))
+    await waitFor(() => expect(screen.getByTestId('service-usage-chart')).toBeInTheDocument())
+  })
+})
+
+describe('alert popups', () => {
+  it('opens an alert detail popup from the dashboard alerts widget', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('alerts-widget')).toBeInTheDocument())
+    fireEvent.click(screen.getAllByTestId('alert-50')[0])
+    const modal = screen.getByTestId('alert-detail-modal')
+    expect(modal).toHaveTextContent('ADS-SRV-2026-000003')
+    expect(modal).toHaveTextContent('50%')
+    fireEvent.click(screen.getByTestId('modal-close'))
+    expect(screen.queryByTestId('alert-detail-modal')).not.toBeInTheDocument()
+  })
+
+  it('opens the alerts list from the dashboard summary card, then a detail', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('summary-alerts'))
+    expect(screen.getByTestId('alerts-list-modal')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('alert-list-1'))
+    expect(screen.getByTestId('alert-detail-modal')).toHaveTextContent('ADS-SRV-2026-000003')
+  })
+
+  it('opens an alert detail popup from the topbar bell', async () => {
+    renderAuthed('dashboard')
+    fireEvent.click(screen.getByTestId('notifications-bell'))
+    fireEvent.click(screen.getAllByTestId('notif-item')[0])
+    expect(screen.getByTestId('alert-detail-modal')).toBeInTheDocument()
+    expect(screen.queryByTestId('notif-panel')).not.toBeInTheDocument()
+  })
+})
+
+describe('confirm dialogs for destructive actions', () => {
+  it('policy disable asks for confirmation; cancel aborts, confirm disables', async () => {
+    await renderWithTable('policies', 'policies-table')
+    fireEvent.click(screen.getByTestId('policy-toggle'))
+    expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('confirm-dialog-cancel'))
+    expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('policy-disabled')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('policy-toggle'))
+    fireEvent.click(screen.getByTestId('confirm-dialog-confirm'))
+    await waitFor(() => expect(screen.getByTestId('policy-disabled')).toBeInTheDocument())
+  })
+
+  it('nfsen disable asks for confirmation first', async () => {
+    await renderWithTable('nfsen', 'nfsen-table')
+    fireEvent.click(screen.getByTestId('nfsen-disable'))
+    expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('confirm-dialog-confirm'))
+    await waitFor(() => expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument())
+  })
+})
+
+describe('create form popup (nfsen source)', () => {
+  it('opens the add-source form popup and creates on submit', async () => {
+    await renderWithTable('nfsen', 'nfsen-table')
+    fireEvent.click(screen.getByTestId('nfsen-add'))
+    expect(screen.getByTestId('nfsen-add-modal')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('nfsen-add-name'), { target: { value: 'lab-src-99' } })
+    fireEvent.change(screen.getByTestId('nfsen-add-collector'), { target: { value: '10.200.0.99:9995' } })
+    fireEvent.click(screen.getByTestId('nfsen-add-submit'))
+    await waitFor(() => expect(screen.getByTestId('nfsen-created')).toBeInTheDocument())
+    expect(screen.queryByTestId('nfsen-add-modal')).not.toBeInTheDocument()
+  })
+})
+
+describe('dry-run result popup', () => {
+  it('shows the dry-run output in a popup', async () => {
+    renderAuthed('templates')
+    fireEvent.click(screen.getByTestId('template-dry-run'))
+    await waitFor(() => expect(screen.getByTestId('dry-run-result')).toBeInTheDocument())
+    expect(screen.getByTestId('dry-run-result')).toHaveTextContent('mock')
+    expect(screen.getByTestId('dry-run-modal')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('dry-run-modal')).not.toBeInTheDocument()
+  })
+})
+
+describe('row detail popups', () => {
+  it('opens a device detail popup from the devices table', async () => {
+    await renderWithTable('devices', 'devices-table')
+    clickRowWith('srv-01')
+    const modal = screen.getByTestId('row-detail-modal')
+    expect(modal).toHaveTextContent('srv-01')
+    expect(modal).toHaveTextContent('10.200.0.11')
+  })
+
+  it('opens an admin detail popup from the admins table', async () => {
+    await renderWithTable('admins', 'admins-table')
+    clickRowWith('ops')
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('operator')
+  })
+
+  it('opens a notification detail popup from the history table', async () => {
+    await renderWithTable('notifications', 'notifications-table')
+    clickRowWith('weekly usage report')
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('weekly usage report')
+  })
+
+  it('opens an audit log detail popup', async () => {
+    await renderWithTable('audit', 'audit-table')
+    clickRowWith('policy_toggle')
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('Quota-80')
+  })
+
+  it('opens a system log detail popup', async () => {
+    await renderWithTable('system-log', 'system-table')
+    clickRowWith('usage collection finished')
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('usage collection finished')
+  })
+
+  it('opens a template detail popup', async () => {
+    await renderWithTable('templates', 'templates-table')
+    clickRowWith('AUTODS-THROTTLE')
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('quota throttle')
+  })
+
+  it('opens a policy detail popup', async () => {
+    await renderWithTable('policies', 'policies-table')
+    clickRowWith('Quota-80')
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('throttle')
+  })
+})
+
+describe('settings save confirmation', () => {
+  it('asks for confirmation before saving settings', async () => {
+    renderAuthed('settings')
+    await waitFor(() => expect(screen.getByTestId('settings-form')).toBeInTheDocument())
+    fireEvent.submit(screen.getByTestId('settings-form'))
+    expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
+    expect(screen.queryByTestId('settings-saved')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('confirm-dialog-confirm'))
+    await waitFor(() => expect(screen.getByTestId('settings-saved')).toBeInTheDocument())
+  })
+})

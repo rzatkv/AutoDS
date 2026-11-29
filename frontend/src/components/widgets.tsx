@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
+import { useState } from 'react'
 import { Bell, FileText, Gauge, Server } from 'lucide-react'
 import { formatBytes, t } from '../i18n'
 import { useApp } from '../context'
 import { usedPercentOf, type Alert, type ServiceItem, type UsageSummary } from '../mockData'
 import { Chart } from './Chart'
+import { AlertDetailModal, ServiceDetailModal } from './Modal'
 // Live layer (src/live): useLiveData(path) returns
 // { data, source, lastUpdated, live, refresh, error } — data is T | null
 // until the first fetch. A failed fetch keeps the old data and reports
@@ -121,6 +123,7 @@ export function UsageWidget() {
 export function AlertsWidget() {
   const { lang } = useApp()
   const { data } = useLiveQuery<{ alerts: Alert[] }>('/usage/alerts', { alerts: [] })
+  const [selected, setSelected] = useState<Alert | null>(null)
   return (
     <Card title={t(lang, 'alerts')} icon={<Bell size={16} />} testId="alerts-widget">
       {data.alerts.length === 0 ? (
@@ -128,14 +131,21 @@ export function AlertsWidget() {
       ) : (
         <ul className="alert-list">
           {data.alerts.map((alert) => (
-            <li key={alert.id} data-testid={`alert-${alert.threshold_percent}`}
-              className="alert-row">
-              <span>{alert.threshold_percent}% · {alert.service_public_id}</span>
-              <span className={`status-pill ${severityTone(alert.severity)}`}>{alert.severity}</span>
+            <li key={alert.id}>
+              <button
+                type="button"
+                data-testid={`alert-${alert.threshold_percent}`}
+                className="alert-row alert-row-btn"
+                onClick={() => setSelected(alert)}
+              >
+                <span>{alert.threshold_percent}% · {alert.service_public_id}</span>
+                <span className={`status-pill ${severityTone(alert.severity)}`}>{alert.severity}</span>
+              </button>
             </li>
           ))}
         </ul>
       )}
+      {selected && <AlertDetailModal alert={selected} onClose={() => setSelected(null)} />}
     </Card>
   )
 }
@@ -145,23 +155,32 @@ export function ServiceStatusWidget() {
   const { data } = useLiveQuery<{ services: ServiceItem[] }>(
     '/services', { services: [] },
   )
+  const [selected, setSelected] = useState<ServiceItem | null>(null)
   return (
     <Card title={t(lang, 'serviceStatus')} icon={<Server size={16} />} testId="service-status-widget">
       <ul className="service-status-list">
         {data.services.map((service) => (
-          <li key={service.public_id} className="service-status-row">
-            <span className="key-cell">{service.public_id}</span>
-            <span className="service-status-used">
-              {formatBytes(service.used_bytes ?? 0, lang)} / {formatBytes(service.monthly_quota_bytes, lang)}
-              {' · '}{usedPercentOf(service)}%
-            </span>
-            <StatusPill
-              status={service.status}
-              label={t(lang, service.status === 'active' ? 'active' : 'suspended')}
-            />
+          <li key={service.public_id}>
+            <button
+              type="button"
+              data-testid={`service-status-${service.id}`}
+              className="service-status-row service-status-row-btn"
+              onClick={() => setSelected(service)}
+            >
+              <span className="key-cell">{service.public_id}</span>
+              <span className="service-status-used">
+                {formatBytes(service.used_bytes ?? 0, lang)} / {formatBytes(service.monthly_quota_bytes, lang)}
+                {' · '}{usedPercentOf(service)}%
+              </span>
+              <StatusPill
+                status={service.status}
+                label={t(lang, service.status === 'active' ? 'active' : 'suspended')}
+              />
+            </button>
           </li>
         ))}
       </ul>
+      {selected && <ServiceDetailModal service={selected} onClose={() => setSelected(null)} />}
     </Card>
   )
 }

@@ -17,6 +17,7 @@ import {
   initialPreset, initialTheme, resolveMode, type Theme, type ThemeMode,
 } from '../theme'
 import { useLiveQuery } from './widgets'
+import { AlertDetailModal } from './Modal'
 import type { Alert, ServiceItem } from '../mockData'
 
 /**
@@ -396,6 +397,7 @@ export function NotificationsBell() {
   const [open, setOpen] = useState(false)
   const [readIds, setReadIds] = useState<ReadonlySet<number>>(new Set())
   const [ringing, setRinging] = useState(false)
+  const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null)
   const btnRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const wrapperRef = useRef<HTMLDivElement>(null)
@@ -445,7 +447,7 @@ export function NotificationsBell() {
   const openAlert = (alert: Alert) => {
     setReadIds((prev) => new Set(prev).add(alert.id))
     setOpen(false)
-    navigate('notifications')
+    setSelectedAlert(alert)
   }
 
   return (
@@ -522,6 +524,7 @@ export function NotificationsBell() {
         </div>,
         document.body,
       )}
+      {selectedAlert && <AlertDetailModal alert={selectedAlert} onClose={() => setSelectedAlert(null)} />}
     </div>
   )
 }

@@ -105,6 +105,23 @@ export const strings = {
   createdAt: { fa: 'زمان ثبت', en: 'Created' },
   channel: { fa: 'کانال', en: 'Channel' },
   subject: { fa: 'موضوع', en: 'Subject' },
+  confirm: { fa: 'تایید', en: 'Confirm' },
+  cancel: { fa: 'انصراف', en: 'Cancel' },
+  viewFullPage: { fa: 'مشاهده صفحه کامل', en: 'View full page' },
+  alertDetails: { fa: 'جزئیات هشدار', en: 'Alert details' },
+  allAlerts: { fa: 'همه هشدارها', en: 'All alerts' },
+  alertMessage: { fa: 'مصرف سرویس از آستانه عبور کرده است', en: 'Service usage has crossed the threshold' },
+  notificationDetails: { fa: 'جزئیات اعلان', en: 'Notification details' },
+  rowDetails: { fa: 'جزئیات رکورد', en: 'Record details' },
+  confirmDisableSource: { fa: 'این منبع غیرفعال شود؟', en: 'Disable this source?' },
+  confirmDisablePolicy: { fa: 'این سیاست غیرفعال شود؟', en: 'Disable this policy?' },
+  confirmSaveSettings: { fa: 'تنظیمات ذخیره شود؟', en: 'Save these settings?' },
+  addSource: { fa: 'افزودن منبع', en: 'Add source' },
+  sourceName: { fa: 'نام منبع', en: 'Source name' },
+  createSource: { fa: 'ایجاد منبع', en: 'Create source' },
+  sourceCreated: { fa: 'منبع ایجاد شد', en: 'Source created' },
+  disabledDone: { fa: 'غیرفعال شد', en: 'Disabled' },
+  dryRunResult: { fa: 'نتیجه اجرای خشک', en: 'Dry-run result' },
 } as const
 
 export type TranslationKey = keyof typeof strings

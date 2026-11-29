@@ -3,11 +3,12 @@ import { Bell, Server, ShieldCheck, ShieldOff, TrendingUp } from 'lucide-react'
 import { apiGet, apiPost } from './api'
 import { useApp } from './context'
 import { formatBytes, t } from './i18n'
-import { usedPercentOf, type ServiceItem } from './mockData'
+import { usedPercentOf, type Alert, type ServiceItem } from './mockData'
 import {
   AlertsWidget, Card, ReportsWidget, ServiceStatusWidget, StatusPill,
   UsageChart, UsageWidget, useLiveQuery,
 } from './components/widgets'
+import { AlertDetailModal, AlertsListModal, ConfirmDialog, Modal, RowDetailModal, ServiceDetailModal } from './components/Modal'
 import { Chart } from './components/Chart'
 
 type Row = Record<string, string | number | boolean>
@@ -47,7 +48,13 @@ export function LoadState({ loading, error, onRetry }: {
   return null
 }
 
-export function DataTable({ rows, testId, caption }: { rows: Row[]; testId: string; caption?: string }) {
+export function DataTable({ rows, testId, caption, onRowClick }: {
+  rows: Row[]
+  testId: string
+  caption?: string
+  /** When given, a row click opens a detail popup instead of doing nothing. */
+  onRowClick?: (row: Row) => void
+}) {
   const { lang } = useApp()
   if (rows.length === 0) {
     return <p data-testid={`${testId}-empty`} className="dashboard-empty">{t(lang, 'noResults')}</p>
@@ -62,7 +69,11 @@ export function DataTable({ rows, testId, caption }: { rows: Row[]; testId: stri
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={index}>
+            <tr
+              key={index}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              className={onRowClick ? 'table-row-clickable' : undefined}
+            >
               {columns.map((column) => <td key={column}>{String(row[column])}</td>)}
             </tr>
           ))}
@@ -73,12 +84,14 @@ export function DataTable({ rows, testId, caption }: { rows: Row[]; testId: stri
 }
 
 export function DashboardPage() {
-  const { lang } = useApp()
+  const { lang, navigate } = useApp()
   const series = useLiveQuery<{ rows: Array<{ period: string; bytes_total: number }> }>(
     '/usage/series?granularity=daily', { rows: [] },
   )
   const services = useLiveQuery<{ services: ServiceItem[] }>('/services', { services: [] })
-  const alerts = useLiveQuery<{ alerts: Array<{ id: number }> }>('/usage/alerts', { alerts: [] })
+  const alerts = useLiveQuery<{ alerts: Alert[] }>('/usage/alerts', { alerts: [] })
+  const [alertsOpen, setAlertsOpen] = useState(false)
+  const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'dashboard')} note={t(lang, 'mockOnly')} />
@@ -86,24 +99,34 @@ export function DashboardPage() {
           gradient icon chip, a muted label, a big number and a large
           decorative icon — NOT the plain stat-list rows this used to
           be. Pinned full-width at the top of the dashboard, above the
-          chart, like LMP. */}
+          chart, like LMP. The cards are buttons: alerts opens the
+          alerts popup, the others jump to the services page. */}
       <div className="dashboard-summary col-span-full" data-testid="dashboard-summary">
         {([
-          { tone: 'violet', icon: <Server size={20} />, label: t(lang, 'services'), value: services.data.services.length },
-          { tone: 'rose', icon: <Bell size={20} />, label: t(lang, 'alerts'), value: alerts.data.alerts.length },
-          { tone: 'green', icon: <ShieldCheck size={20} />, label: t(lang, 'active'), value: services.data.services.filter((s) => s.status === 'active').length },
-          { tone: 'blue', icon: <ShieldOff size={20} />, label: t(lang, 'suspended'), value: services.data.services.filter((s) => s.status !== 'active').length },
+          { tone: 'violet', icon: <Server size={20} />, label: t(lang, 'services'), value: services.data.services.length, testId: 'summary-services', action: () => navigate('services') },
+          { tone: 'rose', icon: <Bell size={20} />, label: t(lang, 'alerts'), value: alerts.data.alerts.length, testId: 'summary-alerts', action: () => setAlertsOpen(true) },
+          { tone: 'green', icon: <ShieldCheck size={20} />, label: t(lang, 'active'), value: services.data.services.filter((s) => s.status === 'active').length, testId: 'summary-active', action: () => navigate('services') },
+          { tone: 'blue', icon: <ShieldOff size={20} />, label: t(lang, 'suspended'), value: services.data.services.filter((s) => s.status !== 'active').length, testId: 'summary-suspended', action: () => navigate('services') },
         ] as const).map((box) => (
-          <div key={box.label} className={`summary-box summary-box--${box.tone}`}>
+          <button key={box.label} type="button" data-testid={box.testId}
+            className={`summary-box summary-box--${box.tone}`} onClick={box.action}>
             <span className="summary-icon">{box.icon}</span>
             <span className="summary-text">
               <h2>{box.label}</h2>
               <p>{box.value}</p>
             </span>
             <span className="summary-deco" aria-hidden="true">{box.icon}</span>
-          </div>
+          </button>
         ))}
       </div>
+      {alertsOpen && (
+        <AlertsListModal
+          alerts={alerts.data.alerts}
+          onClose={() => setAlertsOpen(false)}
+          onSelect={(alert) => { setAlertsOpen(false); setSelectedAlert(alert) }}
+        />
+      )}
+      {selectedAlert && <AlertDetailModal alert={selectedAlert} onClose={() => setSelectedAlert(null)} />}
       <Card title={t(lang, 'usageTrend')} icon={<TrendingUp size={16} />} testId="dashboard-chart-card" wide>
         <LoadState loading={series.loading} error={series.error} onRetry={series.retry} />
         {!series.loading && !series.error && (
@@ -125,8 +148,9 @@ export function DashboardPage() {
 }
 
 export function ServicesPage() {
-  const { lang, navigate } = useApp()
+  const { lang } = useApp()
   const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState<ServiceItem | null>(null)
   const { data, loading, error, retry } = useLiveQuery<{ services: ServiceItem[] }>('/services', { services: [] })
   const rows = data.services.filter((row) =>
     String(row.public_id).toLowerCase().includes(search.toLowerCase()))
@@ -162,7 +186,7 @@ export function ServicesPage() {
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr key={row.public_id}>
+                    <tr key={row.public_id} onClick={() => setSelected(row)} className="table-row-clickable">
                       <td className="key-cell">{row.public_id}</td>
                       <td>{row.customer || '—'}</td>
                       <td>{row.package}</td>
@@ -179,7 +203,7 @@ export function ServicesPage() {
                         <button
                           type="button"
                           data-testid={`service-detail-${row.id}`}
-                          onClick={() => navigate('service-detail')}
+                          onClick={(event) => { event.stopPropagation(); setSelected(row) }}
                           className="btn-ghost btn-compact"
                         >
                           {t(lang, 'details')}
@@ -193,6 +217,7 @@ export function ServicesPage() {
           )
         )}
       </div>
+      {selected && <ServiceDetailModal service={selected} onClose={() => setSelected(null)} />}
     </>
   )
 }
@@ -334,6 +359,12 @@ export function NfsenPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ sources: Array<{ id: number; name: string; flow_version: string; is_active: boolean; collector: string; bytes_total?: number }> }>('/nfsen-sources', { sources: [] })
   const [notice, setNotice] = useState<string | null>(null)
+  const [created, setCreated] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
+  const [disableOpen, setDisableOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [flowVersion, setFlowVersion] = useState('v9')
+  const [collector, setCollector] = useState('')
   async function run(action: () => Promise<unknown>) {
     setNotice(null)
     try {
@@ -383,13 +414,69 @@ export function NfsenPage() {
           )
         )}
         <div className="toolbar">
-          <button data-testid="nfsen-add" type="button" onClick={() => run(() => apiPost('/nfsen-sources/create', {}))}
+          <button data-testid="nfsen-add" type="button" onClick={() => setAddOpen(true)}
             className="btn-primary">{t(lang, 'add')}</button>
-          <button data-testid="nfsen-disable" type="button" onClick={() => run(() => apiPost('/nfsen-sources/1/toggle', { is_active: false }))}
+          <button data-testid="nfsen-disable" type="button" onClick={() => setDisableOpen(true)}
             className="btn-ghost">{t(lang, 'disable')}</button>
         </div>
+        {created && <p data-testid="nfsen-created" className="success-message">{t(lang, 'sourceCreated')}</p>}
         {notice && <p data-testid="nfsen-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
       </div>
+      {addOpen && (
+        <Modal title={t(lang, 'addSource')} onClose={() => setAddOpen(false)} testId="nfsen-add-modal">
+          <form
+            data-testid="nfsen-add-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              setCreated(false)
+              run(async () => {
+                await apiPost('/nfsen-sources/create', { name, flow_version: flowVersion, collector })
+                setCreated(true)
+              })
+              setAddOpen(false)
+            }}
+          >
+            <div className="form-group">
+              <label htmlFor="nfsen-add-name">{t(lang, 'sourceName')}</label>
+              <input id="nfsen-add-name" data-testid="nfsen-add-name" value={name}
+                onChange={(event) => setName(event.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="nfsen-add-flow">{t(lang, 'flowVersion')}</label>
+              <input id="nfsen-add-flow" data-testid="nfsen-add-flow" value={flowVersion}
+                onChange={(event) => setFlowVersion(event.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="nfsen-add-collector">{t(lang, 'collector')}</label>
+              <input id="nfsen-add-collector" data-testid="nfsen-add-collector" value={collector}
+                onChange={(event) => setCollector(event.target.value)} required />
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost" onClick={() => setAddOpen(false)}>
+                {t(lang, 'cancel')}
+              </button>
+              <button data-testid="nfsen-add-submit" type="submit" className="btn-primary">
+                {t(lang, 'createSource')}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {disableOpen && (
+        <ConfirmDialog
+          title={t(lang, 'disable')}
+          message={t(lang, 'confirmDisableSource')}
+          confirmLabel={t(lang, 'disable')}
+          onCancel={() => setDisableOpen(false)}
+          onConfirm={() => {
+            setDisableOpen(false)
+            run(async () => {
+              await apiPost('/nfsen-sources/1/toggle', { is_active: false })
+              setNotice(null)
+            })
+          }}
+        />
+      )}
     </>
   )
 }
@@ -399,12 +486,20 @@ export function TemplatesPage() {
   const [result, setResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { data, loading, error: loadError, retry } = useLiveQuery<{ templates: Row[] }>('/command-templates', { templates: [] })
+  const [selected, setSelected] = useState<Row | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'commandTemplates')} note={t(lang, 'mockOnly')} />
       <div className="col-span-full">
         <LoadState loading={loading} error={loadError} onRetry={retry} />
-        {!loading && !loadError && <DataTable rows={data.templates} testId="templates-table" caption={t(lang, 'commandTemplates')} />}
+        {!loading && !loadError && (
+          <DataTable
+            rows={data.templates}
+            testId="templates-table"
+            caption={t(lang, 'commandTemplates')}
+            onRowClick={(row) => setSelected(row)}
+          />
+        )}
         <button data-testid="template-dry-run" type="button"
           onClick={async () => {
             setError(null)
@@ -418,9 +513,16 @@ export function TemplatesPage() {
           className="btn-ghost mt-3">
           {t(lang, 'dryRun')}
         </button>
-        {result && <pre data-testid="dry-run-result" className="code-block">{result}</pre>}
         {error && <p data-testid="template-error" role="alert" className="error-message">{t(lang, 'loadError')}: {error}</p>}
       </div>
+      {result !== null && (
+        <Modal title={t(lang, 'dryRunResult')} onClose={() => setResult(null)} testId="dry-run-modal">
+          <pre data-testid="dry-run-result" className="code-block">{result}</pre>
+        </Modal>
+      )}
+      {selected && (
+        <RowDetailModal title={t(lang, 'rowDetails')} row={selected} onClose={() => setSelected(null)} />
+      )}
     </>
   )
 }
@@ -429,24 +531,46 @@ export function PoliciesPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ policies: Row[] }>('/policies', { policies: [] })
   const [notice, setNotice] = useState<string | null>(null)
+  const [disabled, setDisabled] = useState(false)
+  const [disableOpen, setDisableOpen] = useState(false)
+  const [selected, setSelected] = useState<Row | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'policies')} />
       <div className="col-span-full">
         <LoadState loading={loading} error={error} onRetry={retry} />
-        {!loading && !error && <DataTable rows={data.policies} testId="policies-table" caption={t(lang, 'policies')} />}
+        {!loading && !error && (
+          <DataTable
+            rows={data.policies}
+            testId="policies-table"
+            caption={t(lang, 'policies')}
+            onRowClick={(row) => setSelected(row)}
+          />
+        )}
         <button data-testid="policy-toggle" type="button"
-          onClick={async () => {
-            setNotice(null)
-            try {
-              await apiPost('/policies/1/toggle', { is_active: false })
-            } catch (err) {
-              setNotice(err instanceof Error ? err.message : String(err))
-            }
-          }}
+          onClick={() => setDisableOpen(true)}
           className="btn-ghost mt-3">{t(lang, 'disable')}</button>
+        {disabled && <p data-testid="policy-disabled" className="success-message">{t(lang, 'disabledDone')}</p>}
         {notice && <p data-testid="policy-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
       </div>
+      {disableOpen && (
+        <ConfirmDialog
+          title={t(lang, 'disable')}
+          message={t(lang, 'confirmDisablePolicy')}
+          confirmLabel={t(lang, 'disable')}
+          onCancel={() => setDisableOpen(false)}
+          onConfirm={() => {
+            setDisableOpen(false)
+            setNotice(null)
+            apiPost('/policies/1/toggle', { is_active: false })
+              .then(() => setDisabled(true))
+              .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)))
+          }}
+        />
+      )}
+      {selected && (
+        <RowDetailModal title={t(lang, 'rowDetails')} row={selected} onClose={() => setSelected(null)} />
+      )}
     </>
   )
 }

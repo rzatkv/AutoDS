@@ -4,9 +4,11 @@ import { apiPost } from './api'
 import { useApp } from './context'
 import { formatBytes, t } from './i18n'
 import { useLiveQuery } from './components/widgets'
+import { ConfirmDialog, RowDetailModal, ServiceDetailModal } from './components/Modal'
 import { Chart } from './components/Chart'
 import { ThemePicker } from './components/ThemePicker'
 import { DataTable, LoadState, PageIntro } from './pages'
+import type { ServiceItem } from './mockData'
 
 type Row = Record<string, string | number | boolean>
 
@@ -70,6 +72,8 @@ export function AnalyzerPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ rows: Array<{ public_id: string; bytes_total: number }> }>('/reports/top-consumers', { rows: [] })
   const peak = useLiveQuery<{ peak_period: string; peak_bytes: number }>('/reports/peak-analysis', { peak_period: '', peak_bytes: 0 })
+  const services = useLiveQuery<{ services: ServiceItem[] }>('/services', { services: [] })
+  const [selected, setSelected] = useState<ServiceItem | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'analyzer')} />
@@ -92,9 +96,16 @@ export function AnalyzerPage() {
             }))}
             testId="analyzer-table"
             caption={t(lang, 'analyzer')}
+            onRowClick={(row) => {
+              const service = services.data.services.find(
+                (item) => item.public_id === row[t(lang, 'service')],
+              )
+              if (service) setSelected(service)
+            }}
           />
         )}
       </div>
+      {selected && <ServiceDetailModal service={selected} onClose={() => setSelected(null)} />}
     </>
   )
 }
@@ -102,13 +113,24 @@ export function AnalyzerPage() {
 export function DevicesPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ devices: Row[] }>('/devices', { devices: [] })
+  const [selected, setSelected] = useState<Row | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'devices')} />
       <div className="col-span-full">
         <LoadState loading={loading} error={error} onRetry={retry} />
-        {!loading && !error && <DataTable rows={data.devices} testId="devices-table" caption={t(lang, 'devices')} />}
+        {!loading && !error && (
+          <DataTable
+            rows={data.devices}
+            testId="devices-table"
+            caption={t(lang, 'devices')}
+            onRowClick={(row) => setSelected(row)}
+          />
+        )}
       </div>
+      {selected && (
+        <RowDetailModal title={t(lang, 'rowDetails')} row={selected} onClose={() => setSelected(null)} />
+      )}
     </>
   )
 }
@@ -116,13 +138,24 @@ export function DevicesPage() {
 export function AdminsPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ admins: Row[] }>('/admins', { admins: [] })
+  const [selected, setSelected] = useState<Row | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'adminsRoles')} />
       <div className="col-span-full">
         <LoadState loading={loading} error={error} onRetry={retry} />
-        {!loading && !error && <DataTable rows={data.admins} testId="admins-table" caption={t(lang, 'adminsRoles')} />}
+        {!loading && !error && (
+          <DataTable
+            rows={data.admins}
+            testId="admins-table"
+            caption={t(lang, 'adminsRoles')}
+            onRowClick={(row) => setSelected(row)}
+          />
+        )}
       </div>
+      {selected && (
+        <RowDetailModal title={t(lang, 'rowDetails')} row={selected} onClose={() => setSelected(null)} />
+      )}
     </>
   )
 }
@@ -135,9 +168,9 @@ export function SettingsPage() {
   const [siteName, setSiteName] = useState('')
   const [savedSource, setSavedSource] = useState<'mock' | 'api' | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
-  async function submit(event: FormEvent) {
-    event.preventDefault()
+  async function submit() {
     setSavedSource(null)
     setSaveError(null)
     try {
@@ -155,7 +188,11 @@ export function SettingsPage() {
       <div className="col-span-full glass-card chart-card">
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (
-          <form data-testid="settings-form" onSubmit={submit} className="settings-form">
+          <form
+            data-testid="settings-form"
+            onSubmit={(event: FormEvent) => { event.preventDefault(); setConfirmOpen(true) }}
+            className="settings-form"
+          >
             <div className="form-group">
               <label htmlFor="settings-site-name">{t(lang, 'appName')}</label>
               <input id="settings-site-name" data-testid="settings-site-name"
@@ -187,6 +224,15 @@ export function SettingsPage() {
         )}
         {saveError && <p data-testid="settings-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
       </div>
+      {confirmOpen && (
+        <ConfirmDialog
+          title={t(lang, 'save')}
+          message={t(lang, 'confirmSaveSettings')}
+          confirmLabel={t(lang, 'save')}
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={() => { setConfirmOpen(false); submit() }}
+        />
+      )}
     </>
   )
 }
@@ -195,19 +241,35 @@ export function NotificationsPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ history: Row[] }>('/notifications/history', { history: [] })
   const channels = useLiveQuery<{ channels: Row[] }>('/notifications/channels', { channels: [] })
+  const [selected, setSelected] = useState<Row | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'notifications')} />
       <div className="col-span-full">
         <LoadState loading={channels.loading} error={channels.error} onRetry={channels.retry} />
         {!channels.loading && !channels.error && (
-          <DataTable rows={channels.data.channels} testId="notification-channels-table" caption={t(lang, 'notifications')} />
+          <DataTable
+            rows={channels.data.channels}
+            testId="notification-channels-table"
+            caption={t(lang, 'notifications')}
+            onRowClick={(row) => setSelected(row)}
+          />
         )}
       </div>
       <div className="col-span-full">
         <LoadState loading={loading} error={error} onRetry={retry} />
-        {!loading && !error && <DataTable rows={data.history} testId="notifications-table" caption={t(lang, 'notifications')} />}
+        {!loading && !error && (
+          <DataTable
+            rows={data.history}
+            testId="notifications-table"
+            caption={t(lang, 'notifications')}
+            onRowClick={(row) => setSelected(row)}
+          />
+        )}
       </div>
+      {selected && (
+        <RowDetailModal title={t(lang, 'notificationDetails')} row={selected} onClose={() => setSelected(null)} />
+      )}
     </>
   )
 }
@@ -215,13 +277,24 @@ export function NotificationsPage() {
 export function AuditLogPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ logs: Row[] }>('/audit-logs', { logs: [] })
+  const [selected, setSelected] = useState<Row | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'auditLog')} />
       <div className="col-span-full">
         <LoadState loading={loading} error={error} onRetry={retry} />
-        {!loading && !error && <DataTable rows={data.logs} testId="audit-table" caption={t(lang, 'auditLog')} />}
+        {!loading && !error && (
+          <DataTable
+            rows={data.logs}
+            testId="audit-table"
+            caption={t(lang, 'auditLog')}
+            onRowClick={(row) => setSelected(row)}
+          />
+        )}
       </div>
+      {selected && (
+        <RowDetailModal title={t(lang, 'rowDetails')} row={selected} onClose={() => setSelected(null)} />
+      )}
     </>
   )
 }
@@ -229,13 +302,24 @@ export function AuditLogPage() {
 export function SystemLogPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ logs: Row[] }>('/system-logs', { logs: [] })
+  const [selected, setSelected] = useState<Row | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'systemLog')} />
       <div className="col-span-full">
         <LoadState loading={loading} error={error} onRetry={retry} />
-        {!loading && !error && <DataTable rows={data.logs} testId="system-table" caption={t(lang, 'systemLog')} />}
+        {!loading && !error && (
+          <DataTable
+            rows={data.logs}
+            testId="system-table"
+            caption={t(lang, 'systemLog')}
+            onRowClick={(row) => setSelected(row)}
+          />
+        )}
       </div>
+      {selected && (
+        <RowDetailModal title={t(lang, 'rowDetails')} row={selected} onClose={() => setSelected(null)} />
+      )}
     </>
   )
 }
