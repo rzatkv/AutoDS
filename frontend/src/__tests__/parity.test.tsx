@@ -43,6 +43,10 @@ describe('LMP parity: topbar chrome', () => {
     expect(screen.queryByTestId('page-title')).not.toBeInTheDocument()
     expect(screen.queryByTestId('header-user')).not.toBeInTheDocument()
     expect(screen.queryByTestId('logout')).not.toBeInTheDocument()
+    // The PWA install button was removed from the header (2026-11-29):
+    // the app stays installable via the browser's own prompt.
+    expect(screen.queryByTestId('install-button')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('install-dismiss')).not.toBeInTheDocument()
   })
 
   it('theme toggle is an icon button cycling dark -> auto -> light -> dark', () => {
@@ -76,6 +80,28 @@ describe('LMP parity: topbar chrome', () => {
     expect(screen.getByTestId('logout')).toBeInTheDocument()
     expect(screen.getByTestId('profile-menu-profile')).toBeInTheDocument()
     expect(screen.getByTestId('profile-menu-settings')).toBeInTheDocument()
+  })
+})
+
+describe('LMP parity: profile page (LMP Profile.js)', () => {
+  it('has the LMP avatar header and the account fields as a labelled read-only form', () => {
+    renderAuthed('profile')
+    const card = screen.getByTestId('profile-card')
+    expect(card).toBeInTheDocument()
+    // Gradient avatar circle with initials, like LMP's avatar-preview.
+    expect(card.querySelector('.avatar-initials')).toHaveTextContent('D')
+    expect(card.querySelector('.avatar-preview')).not.toBeNull()
+    expect(card).toHaveTextContent('demo@autods.local')
+    // Same data as the old stat-list, now as LMP profile-form fields.
+    const username = screen.getByDisplayValue('demo')
+    const email = screen.getByDisplayValue('demo@autods.local')
+    const role = screen.getByDisplayValue('super_admin')
+    const language = screen.getByDisplayValue('FA')
+    for (const input of [username, email, role, language]) {
+      expect(input).toHaveAttribute('readOnly')
+    }
+    // No install button anywhere on the page either.
+    expect(screen.queryByTestId('install-button')).not.toBeInTheDocument()
   })
 })
 
@@ -180,6 +206,23 @@ describe('LMP parity: stylesheet guards (structural)', () => {
     expect(css).toContain('.summary-box.summary-box--violet')
     expect(css).toContain('.summary-box.summary-box--green')
     expect(ruleBlock('.summary-icon {')).toMatch(/width:\s*44px/)
+  })
+
+  it('page titles are gradient h1s like LMP Dashboard.js / Profile.js', () => {
+    expect(ruleBlock('.page-intro h1 {')).toMatch(/font-size:\s*24px/)
+  })
+
+  it('profile card, avatar and empty-state rules exist; no install-button rules', () => {
+    expect(ruleBlock('.profile-card {')).toMatch(/padding:\s*24px/)
+    expect(ruleBlock('.avatar-preview {')).toMatch(/border-radius:\s*50%/)
+    expect(ruleBlock('.empty-state {')).toMatch(/border:\s*1px dashed/)
+    expect(css).not.toContain('install-button')
+    expect(css).not.toContain('install-dismiss')
+  })
+
+  it('sidebar brand uses the logo image, not the letter mark', () => {
+    expect(ruleBlock('.layout-brand-logo {')).toMatch(/width:\s*34px/)
+    expect(css).not.toContain('.layout-brand-mark')
   })
 })
 

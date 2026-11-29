@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AutoDS">
+  <defs>
+    <linearGradient id="logo-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e2a5a"/>
+      <stop offset="0.55" stop-color="#111827"/>
+      <stop offset="1" stop-color="#0f2449"/>
+    </linearGradient>
+    <linearGradient id="logo-accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#c1165e"/>
+      <stop offset="0.35" stop-color="#e56b8f"/>
+      <stop offset="0.7" stop-color="#6d5df6"/>
+      <stop offset="1" stop-color="#7b6cff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#logo-bg)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+  <!-- Gauge arc: traffic quota, read at a glance even at 32px. -->
+  <path d="M 16.5 37 A 15.5 15.5 0 0 1 47.5 37" fill="none" stroke="url(#logo-accent)" stroke-width="5" stroke-linecap="round"/>
+  <!-- Gauge ticks -->
+  <g stroke="rgba(255,255,255,0.4)" stroke-width="1.5" stroke-linecap="round">
+    <line x1="15.6" y1="27.5" x2="17.8" y2="28.8"/>
+    <line x1="32" y1="18" x2="32" y2="20.5"/>
+    <line x1="48.4" y1="27.5" x2="46.2" y2="28.8"/>
+  </g>
+  <!-- Needle, pointing up-right (usage climbing, still headroom). -->
+  <line x1="32" y1="37" x2="42.5" y2="26.5" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="32" cy="37" r="3.5" fill="#ffffff"/>
+  <circle cx="32" cy="37" r="1.5" fill="#6d5df6"/>
+  <!-- Monitored services, one dot each. -->
+  <circle cx="24" cy="49" r="2.2" fill="#22c55e"/>
+  <circle cx="32" cy="49" r="2.2" fill="#f59e0b"/>
+  <circle cx="40" cy="49" r="2.2" fill="#7b6cff"/>
+</svg>

@@ -11,11 +11,7 @@ import iconMaskableRaw from '../../public/icons/icon-maskable.svg?raw'
 import icon192Png from '../../public/icons/icon-192.png'
 import icon512Png from '../../public/icons/icon-512.png'
 import iconMaskablePng from '../../public/icons/icon-maskable.png'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
-import { AppProvider } from '../context'
-import { InstallButton } from '../pwa/InstallButton'
-import { useInstallPrompt, type BeforeInstallPromptEvent } from '../pwa/useInstallPrompt'
+import { describe, expect, it } from 'vitest'
 
 // Manifest, service worker and icons are imported as raw text: the
 // import itself fails if a file is missing, so these tests also prove
@@ -33,20 +29,6 @@ const pngSources: Record<string, string> = {
   './icons/icon-512.png': icon512Png,
   './icons/icon-maskable.png': iconMaskablePng,
 }
-
-/** A synthetic beforeinstallprompt event with the real prompt API. */
-function makeInstallEvent() {
-  const event = new Event('beforeinstallprompt') as BeforeInstallPromptEvent & {
-    prompt: ReturnType<typeof vi.fn>
-  }
-  event.prompt = vi.fn().mockResolvedValue(undefined)
-  event.userChoice = Promise.resolve({ outcome: 'accepted', platform: 'web' })
-  return event
-}
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
 
 describe('PWA manifest', () => {
   it('parses as JSON and has all required fields', () => {
@@ -116,6 +98,9 @@ describe('service worker', () => {
     expect(source).toContain('"./"')
     expect(source).toContain('"./index.html"')
     expect(source).toContain('"./manifest.webmanifest"')
+    // The brand logo is part of the shell now: the installed app keeps
+    // its header/login logo offline too.
+    expect(source).toContain('"./logo.svg"')
     // Old caches are deleted on activate.
     expect(source).toContain('caches.delete')
   })
@@ -137,64 +122,5 @@ describe('service worker', () => {
     expect(source).toContain('/api/')
     expect(source).toContain('self.location.origin')
     expect(source).toContain('request.method !== "GET"')
-  })
-})
-
-describe('useInstallPrompt', () => {
-  it('is not installable until beforeinstallprompt fires', () => {
-    const { result } = renderHook(() => useInstallPrompt())
-    expect(result.current.installable).toBe(false)
-  })
-
-  it('becomes installable on beforeinstallprompt and prompts on demand', async () => {
-    const { result } = renderHook(() => useInstallPrompt())
-    const event = makeInstallEvent()
-    act(() => {
-      window.dispatchEvent(event)
-    })
-    expect(result.current.installable).toBe(true)
-    await act(async () => {
-      await result.current.promptInstall()
-    })
-    expect(event.prompt).toHaveBeenCalledTimes(1)
-    expect(result.current.installable).toBe(false)
-  })
-
-  it('dismiss hides the prompt without calling prompt()', () => {
-    const { result } = renderHook(() => useInstallPrompt())
-    const event = makeInstallEvent()
-    act(() => {
-      window.dispatchEvent(event)
-    })
-    expect(result.current.installable).toBe(true)
-    act(() => {
-      result.current.dismiss()
-    })
-    expect(result.current.installable).toBe(false)
-    expect(event.prompt).not.toHaveBeenCalled()
-  })
-})
-
-describe('InstallButton', () => {
-  it('renders nothing when not installable, then the button once prompted', async () => {
-    render(
-      <AppProvider>
-        <InstallButton />
-      </AppProvider>,
-    )
-    expect(screen.queryByTestId('install-button')).not.toBeInTheDocument()
-    const event = makeInstallEvent()
-    act(() => {
-      window.dispatchEvent(event)
-    })
-    const button = await screen.findByTestId('install-button')
-    expect(button).toHaveTextContent('نصب برنامه')
-    act(() => {
-      button.click()
-    })
-    await waitFor(() =>
-      expect(screen.queryByTestId('install-button')).not.toBeInTheDocument(),
-    )
-    expect(event.prompt).toHaveBeenCalledTimes(1)
   })
 })

@@ -599,6 +599,48 @@ table th {
 .settings-form .btn-primary { align-self: flex-start; }
 .settings-meta { color: var(--muted); font-size: 14px; }
 
+/* ------------------------------------------------------------------ profile (LMP Profile.css) */
+.profile-container { display: flex; flex-direction: column; min-width: 0; }
+.profile-cards {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+  max-width: 720px;
+  margin: 0 auto;
+  align-items: start;
+  width: 100%;
+}
+.profile-card { padding: 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.profile-card h3 { text-align: center; margin-bottom: 4px; }
+.profile-card .field-label { font-weight: 700; color: var(--text); font-size: 14px; }
+.profile-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.profile-form input {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-family: inherit;
+}
+.profile-form input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.profile-form input:read-only { color: var(--muted); }
+/* Avatar: gradient circle with initials, like LMP's avatar-preview. */
+.avatar-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.avatar-preview {
+  width: 96px; height: 96px; padding: 0; border-radius: 50%; overflow: hidden;
+  flex: 0 0 auto; background: var(--accent-gradient); background-color: var(--accent);
+  border: none; display: flex; align-items: center; justify-content: center;
+}
+.avatar-initials {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%;
+  color: var(--on-accent); font-size: 34px; font-weight: 700;
+}
+.avatar-name { display: flex; flex-direction: column; gap: 6px; min-width: 0; align-items: flex-start; }
+.avatar-name-text { font-size: 19px; font-weight: 700; color: var(--text); overflow-wrap: break-word; }
+.avatar-email { color: var(--muted); font-size: 14px; overflow-wrap: break-word; }
+
 /* ------------------------------------------------------------------ chart */
 .chart-wrap { width: 100%; overflow-x: auto; }
 .chart-svg { width: 100%; height: auto; display: block; direction: ltr; }
@@ -619,12 +661,9 @@ table th {
   -webkit-backdrop-filter: blur(20px);
 }
 .layout-brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; padding: 8px 10px 16px; min-width: 0; overflow: hidden; }
-.layout-brand-mark {
+.layout-brand-logo {
   width: 34px; height: 34px; flex-shrink: 0; border-radius: 10px;
-  background: var(--accent-gradient);
-  color: var(--on-accent);
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 19px; font-weight: 700;
+  display: block;
 }
 .layout-brand span:last-child { flex: 1 1 auto; min-width: 0; line-height: 1.25; font-size: 18px; }
 .layout-nav-group { margin: 2px 0; }
@@ -664,11 +703,10 @@ table th {
   position: sticky; top: 0; z-index: 50; flex-shrink: 0;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  /* PWA: the right cluster (LiveBadge, InstallButton, toggles, user
+  /* PWA: the right cluster (LiveBadge, toggles, user
      chip, logout) is flex-shrink: 0 and too wide for a 360px phone, so
-     without wrapping it overflows the viewport and pushes the install
-     button off-screen. Wrapping only kicks in when the row does not
-     fit, so wide screens keep the single-row header. */
+     without wrapping it overflows the viewport. Wrapping only kicks in
+     when the row does not fit, so wide screens keep the single-row header. */
   flex-wrap: wrap;
 }
 .layout-page-title { font-size: 17px; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -716,7 +754,7 @@ table th {
 .page-grid > * { min-width: 0; }
 .col-span-full { grid-column: 1 / -1; }
 .page-intro { margin-bottom: 4px; }
-.page-intro h2 { font-size: 19px; font-weight: 700; }
+.page-intro h1 { font-size: 24px; font-weight: 700; }
 .page-intro-note { color: var(--muted); font-size: 14px; margin: 4px 0 0; }
 .mt-3 { margin-top: 12px; }
 .sr-only {
@@ -1242,8 +1280,6 @@ table th {
    may not be edited by this track, so the overrides live in styles.css):
    - LiveBadge (src/live/): Tailwind slate text; LMP LiveIndicator is
      12px var(--muted) with the time hidden ≤640px.
-   - InstallButton (src/pwa/): Tailwind slate borders; same 38px
-     topbar-control language as the other header buttons.
    - ThemePicker toggle (src/components/ThemePicker.tsx): a slate text
      pill; restyled as a 38px topbar control. Its text label stays
      (tests assert it), only the chrome changes.
@@ -1261,28 +1297,6 @@ table th {
      there is no timestamp yet there is no 3rd child, so the label is
      never hidden. (A :last-child selector would hide the label.) */
   .layout-topbar [data-testid="live-badge"] > span:nth-child(3) { display: none; }
-}
-.layout-topbar [data-testid="install-button"] {
-  height: 38px;
-  padding: 0 14px;
-  border-radius: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-}
-.layout-topbar [data-testid="install-dismiss"] {
-  height: 38px;
-  width: 38px;
-  padding: 0;
-  border-radius: 999px;
-  border-color: var(--border);
-  background: var(--surface);
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
 }
 /* ---- code block: LMP pre (14px + thin accent scrollbar) */
 .code-block { font-size: 14px; scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
@@ -1458,3 +1472,18 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
   background: color-mix(in srgb, var(--surface-2) 55%, transparent);
   padding: 28px 16px;
 }
+
+/* Page-level empty state with an icon (LMP .empty-state in index.css):
+   dashed glass panel, centred, icon above the text. */
+.empty-state {
+  text-align: center;
+  padding: 36px 20px;
+  color: var(--muted);
+  background: var(--glass);
+  border: 1px dashed var(--border);
+  border-radius: 24px;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.empty-state svg { margin-bottom: 12px; opacity: 0.9; }
+.empty-state p { margin: 0; line-height: 1.6; }

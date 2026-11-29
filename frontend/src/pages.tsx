@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, Server, ShieldCheck, ShieldOff, TrendingUp } from 'lucide-react'
+import { Bell, SearchX, Server, ShieldCheck, ShieldOff, TrendingUp } from 'lucide-react'
 import { apiGet, apiPost } from './api'
 import { useApp } from './context'
 import { formatBytes, t } from './i18n'
@@ -16,8 +16,22 @@ type Row = Record<string, string | number | boolean>
 export function PageIntro({ title, note }: { title: string; note?: string }) {
   return (
     <div className="col-span-full page-intro">
-      <h2>{title}</h2>
+      {/* LMP page titles are a gradient h1 (Dashboard.js, Profile.js) —
+          the plain h2 never looked like LMP's. */}
+      <h1 className="gradient-text">{title}</h1>
       {note && <p className="page-intro-note">{note}</p>}
+    </div>
+  )
+}
+
+/** Page-level empty state (LMP .empty-state): dashed glass panel with
+ * an icon, not a bare line of muted text. */
+export function EmptyState({ testId, label }: { testId?: string; label?: string }) {
+  const { lang } = useApp()
+  return (
+    <div data-testid={testId} className="empty-state" role="status">
+      <SearchX size={32} aria-hidden="true" />
+      <p>{label ?? t(lang, 'noResults')}</p>
     </div>
   )
 }
@@ -55,9 +69,8 @@ export function DataTable({ rows, testId, caption, onRowClick }: {
   /** When given, a row click opens a detail popup instead of doing nothing. */
   onRowClick?: (row: Row) => void
 }) {
-  const { lang } = useApp()
   if (rows.length === 0) {
-    return <p data-testid={`${testId}-empty`} className="dashboard-empty">{t(lang, 'noResults')}</p>
+    return <EmptyState testId={`${testId}-empty`} />
   }
   const columns = Object.keys(rows[0])
   return (
@@ -168,7 +181,7 @@ export function ServicesPage() {
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (
           rows.length === 0 ? (
-            <p data-testid="services-table-empty" className="dashboard-empty">{t(lang, 'noResults')}</p>
+            <EmptyState testId="services-table-empty" />
           ) : (
             <div className="table-wrap">
               <table data-testid="services-table">
@@ -257,7 +270,7 @@ export function UsagePage() {
                 </li>
               ))}
             </ul>
-            {data.rows.length === 0 && <p className="dashboard-empty">{t(lang, 'noResults')}</p>}
+            {data.rows.length === 0 && <EmptyState />}
           </>
         )}
       </div>
@@ -324,32 +337,47 @@ export function ReportsPage() {
 
 export function ProfilePage() {
   const { lang, user } = useApp()
+  // LMP Profile.js: gradient avatar circle with initials, name + role
+  // badge + email in the header, then the account fields as a labelled
+  // read-only form inside a glass card. AutoDS has no profile-update
+  // endpoint and no 2FA/OAuth, so the fields stay read-only — the same
+  // data as before, presented the LMP way. No new features.
+  const name = user?.username || '—'
+  const initials = name
+    .split(/[@\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('') || '?'
   return (
     <>
       <PageIntro title={t(lang, 'profile')} />
-      <div data-testid="profile-card" className="glass-card chart-card">
-        <dl className="stat-list">
-          <div className="stat-row">
-            <dt>{t(lang, 'username')}</dt>
-            <dd>{user?.username || '—'}</dd>
-          </div>
-          {user?.role && (
-            <div className="stat-row">
-              <dt>{t(lang, 'role')}</dt>
-              <dd><span className="badge badge-accent">{user.role}</span></dd>
+      <div className="profile-container col-span-full">
+        <div className="profile-cards">
+          <section data-testid="profile-card" className="glass-card profile-card" aria-label={t(lang, 'profile')}>
+            <h3>{t(lang, 'profile')}</h3>
+            <div className="avatar-row">
+              <span className="avatar-preview" aria-hidden="true">
+                <span className="avatar-initials">{initials}</span>
+              </span>
+              <div className="avatar-name">
+                <span className="avatar-name-text">{name}</span>
+                {user?.role && <span className="badge badge-accent">{user.role}</span>}
+                {user?.email && <span className="avatar-email">{user.email}</span>}
+              </div>
             </div>
-          )}
-          {user?.email && (
-            <div className="stat-row">
-              <dt>{t(lang, 'email')}</dt>
-              <dd>{user.email}</dd>
-            </div>
-          )}
-          <div className="stat-row">
-            <dt>{t(lang, 'language')}</dt>
-            <dd>{lang.toUpperCase()}</dd>
-          </div>
-        </dl>
+            <form className="profile-form" onSubmit={(event) => event.preventDefault()}>
+              <label className="field-label" htmlFor="profile-username">{t(lang, 'username')}</label>
+              <input id="profile-username" type="text" value={user?.username || ''} readOnly />
+              <label className="field-label" htmlFor="profile-email">{t(lang, 'email')}</label>
+              <input id="profile-email" type="email" value={user?.email || ''} readOnly />
+              <label className="field-label" htmlFor="profile-role">{t(lang, 'role')}</label>
+              <input id="profile-role" type="text" value={user?.role || ''} readOnly />
+              <label className="field-label" htmlFor="profile-language">{t(lang, 'language')}</label>
+              <input id="profile-language" type="text" value={lang.toUpperCase()} readOnly />
+            </form>
+          </section>
+        </div>
       </div>
     </>
   )
@@ -380,7 +408,7 @@ export function NfsenPage() {
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (
           data.sources.length === 0 ? (
-            <p data-testid="nfsen-table-empty" className="dashboard-empty">{t(lang, 'noResults')}</p>
+            <EmptyState testId="nfsen-table-empty" />
           ) : (
             <div className="table-wrap">
               <table data-testid="nfsen-table">

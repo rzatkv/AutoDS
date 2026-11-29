@@ -66,13 +66,7 @@
   width: 84px;
   height: 84px;
   border-radius: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 36px;
-  font-weight: 700;
-  background: var(--accent-gradient);
-  color: var(--on-accent);
+  display: block;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
 }
 /* The slides stack in one grid cell, so the container sizes to the
@@ -134,13 +128,7 @@
   height: 72px;
   border-radius: 18px;
   margin: 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 32px;
-  font-weight: 700;
-  background: var(--accent-gradient);
-  color: var(--on-accent);
+  display: block;
 }
 .login-subtitle { color: var(--muted); font-size: 14px; margin: 4px 0 0; }
 .login-title { font-size: 16px; font-weight: 600; margin: 20px 0 4px; }
@@ -224,7 +212,7 @@
 @media (max-width: 768px) {
   .login-layout { flex-direction: column; max-width: 420px; }
   .login-hero { flex: 0 0 auto; max-width: none; padding: 28px 20px; }
-  .login-hero-logo { width: 64px; height: 64px; font-size: 28px; }
+  .login-hero-logo { width: 64px; height: 64px; }
   .login-hero-slides { min-height: 72px; }
   .login-hero-slide { font-size: 19px; }
   .login-form { padding: 24px 20px; }

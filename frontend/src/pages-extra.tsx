@@ -7,7 +7,7 @@ import { useLiveQuery } from './components/widgets'
 import { ConfirmDialog, RowDetailModal, ServiceDetailModal } from './components/Modal'
 import { Chart } from './components/Chart'
 import { ThemePicker } from './components/ThemePicker'
-import { DataTable, LoadState, PageIntro } from './pages'
+import { DataTable, EmptyState, LoadState, PageIntro } from './pages'
 import type { ServiceItem } from './mockData'
 
 type Row = Record<string, string | number | boolean>
@@ -49,7 +49,7 @@ export function ServiceDetailPage() {
           </dl>
         )}
         {!loading && !error && Object.keys(data).length === 0 && (
-          <p className="dashboard-empty">{t(lang, 'noResults')}</p>
+          <EmptyState />
         )}
       </div>
       <div className="col-span-full glass-card chart-card">

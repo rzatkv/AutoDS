@@ -9,7 +9,7 @@
  */
 
 const CACHE_NAME = "autods-v2";
-const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest"];
+const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest", "./logo.svg"];
 
 self.addEventListener("install", (event) => {
     // Cache each shell asset on its own: the old bulk precache call

@@ -9,7 +9,6 @@ import {
 import { useApp, type Route } from '../context'
 import { isDemoMode } from '../config'
 import { t, type Lang, type TranslationKey } from '../i18n'
-import { InstallButton } from '../pwa/InstallButton'
 import { LiveBadge } from '../live/LiveBadge'
 import { useLive } from '../live/LiveProvider'
 import {
@@ -23,7 +22,7 @@ import type { Alert, ServiceItem } from '../mockData'
 /**
  * App shell mirrored on LicenseManagerPro's Layout.js: glass sidebar
  * with accordion nav groups, sticky glass topbar (hamburger + global
- * search + demo badge + live badge + install button + bell + theme
+ * search + demo badge + live badge + bell + theme
  * toggle + language menu + preset picker + profile menu), the page
  * content as the only scroll region, a mobile drawer (≤1024px) with
  * backdrop, and a mobile bottom nav with a sliding pill.
@@ -683,7 +682,7 @@ export function Layout({ children }: { children: ReactNode }) {
           ×
         </button>
         <div className="layout-brand">
-          <span className="layout-brand-mark" aria-hidden="true">A</span>
+          <img className="layout-brand-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
           <span className="gradient-text">{t(lang, 'appName')}</span>
         </div>
         <nav data-testid="main-nav">
@@ -743,7 +742,6 @@ export function Layout({ children }: { children: ReactNode }) {
               lastUpdated={lastUpdated}
               live={live}
             />
-            <InstallButton />
             <NotificationsBell />
             <ThemeToggle />
             <LanguageToggle />

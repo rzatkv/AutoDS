@@ -12,8 +12,8 @@ import { LanguageToggle, ThemeToggle } from './Layout'
  * page, like LMP's demo login (demo@demo.com / demo1234).
  *
  * Bilingual labels are literals in this file by design — src/i18n.ts
- * belongs to another track (same pattern as '../pwa/InstallButton').
- * There is no "Enter the demo" button anywhere on this page.
+ * belongs to another track. There is no "Enter the demo" button
+ * anywhere on this page.
  */
 
 /** Demo credentials (mock data only, no secret — mirrors LMP's demo login). */
@@ -132,7 +132,7 @@ export function LoginPage() {
           onFocus={() => setHeroPaused(true)}
           onBlur={() => setHeroPaused(false)}
         >
-          <span className="login-hero-logo" aria-hidden="true">A</span>
+          <img className="login-hero-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
           <div className="login-hero-slides" aria-live="polite">
             {labels.hero.map((line, i) => (
               <p key={line} className={i === slide ? 'login-hero-slide active' : 'login-hero-slide'}>
@@ -153,7 +153,7 @@ export function LoginPage() {
           </div>
         </div>
         <form className="login-form login-anim" onSubmit={submit} data-testid="login-form">
-          <span className="login-logo" aria-hidden="true">A</span>
+          <img className="login-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
           <h1>{labels.appName}</h1>
           <p className="login-subtitle">{labels.subtitle}</p>
           <h2 className="login-title">{labels.title}</h2>
