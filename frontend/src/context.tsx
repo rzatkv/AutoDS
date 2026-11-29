@@ -5,7 +5,7 @@ import { applyTheme, initialTheme, type Theme } from './theme'
 import { clearToken, getToken, setToken } from './api'
 
 export type Route =
-  | 'login' | 'register' | 'dashboard' | 'services' | 'usage'
+  | 'login' | 'dashboard' | 'services' | 'usage'
   | 'reports' | 'profile' | 'nfsen' | 'templates' | 'policies'
   | 'service-detail' | 'analyzer' | 'devices' | 'admins' | 'settings'
   | 'notifications' | 'audit' | 'system-log'
@@ -35,7 +35,7 @@ const AppContext = createContext<AppState | null>(null)
 const USER_KEY = 'autods.user'
 
 const ALL_ROUTES: Route[] = [
-  'login', 'register', 'dashboard', 'services', 'usage',
+  'login', 'dashboard', 'services', 'usage',
   'reports', 'profile', 'nfsen', 'templates', 'policies',
   'service-detail', 'analyzer', 'devices', 'admins', 'settings',
   'notifications', 'audit', 'system-log',

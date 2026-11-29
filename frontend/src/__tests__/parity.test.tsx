@@ -32,8 +32,11 @@ describe('LMP parity: topbar chrome', () => {
     expect(screen.getByTestId('theme-toggle')).toBeInTheDocument()
     expect(screen.getByTestId('language-toggle')).toBeInTheDocument()
     expect(screen.getByTestId('profile-menu-button')).toBeInTheDocument()
-    expect(screen.getByTestId('theme-picker-toggle')).toBeInTheDocument()
     expect(screen.getByTestId('live-badge')).toBeInTheDocument()
+    // The preset picker lives in Settings now (LMP pattern): no topbar
+    // button and no dialog on any page.
+    expect(screen.queryByTestId('theme-picker-toggle')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('theme-picker')).not.toBeInTheDocument()
     // LMP v2.3.0: no page title in the header (the page heading below
     // suffices); no username chip / logout text button either — the
     // profile menu owns those.
@@ -42,14 +45,12 @@ describe('LMP parity: topbar chrome', () => {
     expect(screen.queryByTestId('logout')).not.toBeInTheDocument()
   })
 
-  it('theme toggle is an icon button cycling light -> dark -> auto', () => {
+  it('theme toggle is an icon button cycling dark -> auto -> light -> dark', () => {
     renderAuthed('dashboard')
     const toggle = screen.getByTestId('theme-toggle')
     expect(toggle.querySelector('svg')).not.toBeNull()
-    // Mounted mode is light (context's mount effect applies the resolved
-    // theme); the LMP cycle from here is light -> dark -> auto -> light.
-    fireEvent.click(toggle)
-    expect(document.documentElement.dataset.theme).toBe('dark')
+    // Mounted mode is dark (the default); the LMP cycle from here is
+    // dark -> auto -> light -> dark (auto resolves to light here).
     fireEvent.click(toggle)
     expect(document.documentElement.dataset.theme).toBe('light')
     // Auto mode carries the "A" badge, like LMP's ThemeToggle.
@@ -57,6 +58,8 @@ describe('LMP parity: topbar chrome', () => {
     fireEvent.click(toggle)
     expect(document.documentElement.dataset.theme).toBe('light')
     expect(toggle).not.toHaveTextContent('A')
+    fireEvent.click(toggle)
+    expect(document.documentElement.dataset.theme).toBe('dark')
   })
 
   it('language menu opens and switches the language', () => {
@@ -210,8 +213,10 @@ describe('login CSS consolidation', () => {
       expect(css, `${gone} must live in login.css only`).not.toContain(gone)
     }
     // Remainder with no login.css equivalent yet (see the comment in
-    // styles.css): the register 520px cap and the standalone link.
-    expect(css).toContain('.login-layout-single')
+    // styles.css): the standalone link (the demo-fill button on the
+    // live login page uses .login-link outside .demo-notice). The
+    // register 520px cap is gone with the register page itself.
+    expect(css).not.toContain('.login-layout-single {')
     expect(css).toContain('.login-link {')
     // login.css still owns the login page styling.
     const loginCss = readFileSync(join(process.cwd(), 'src/login.css'), 'utf8')

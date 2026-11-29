@@ -28,7 +28,6 @@ const LABELS = {
     email: 'رایانامه',
     password: 'رمز عبور',
     signIn: 'ورود',
-    register: 'ثبت‌نام',
     invalidCredentials: 'نام کاربری یا رمز عبور نادرست است',
     demoTitle: 'حساب نمایشی',
     demoHint: 'برای ورود نمایشی از این مشخصات استفاده کنید:',
@@ -47,7 +46,6 @@ const LABELS = {
     email: 'Email',
     password: 'Password',
     signIn: 'Sign in',
-    register: 'Register',
     invalidCredentials: 'Invalid username or password',
     demoTitle: 'Demo account',
     demoHint: 'Use these credentials to enter the demo:',
@@ -212,14 +210,6 @@ export function LoginPage() {
           </div>
           <button data-testid="login-submit" type="submit" className="btn-primary">
             {labels.signIn}
-          </button>
-          <button
-            data-testid="go-register"
-            type="button"
-            onClick={() => navigate('register')}
-            className="login-link"
-          >
-            {labels.register}
           </button>
         </form>
       </div>

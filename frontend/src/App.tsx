@@ -3,7 +3,7 @@ import { LiveProvider } from './live/LiveProvider'
 import { Layout } from './components/Layout'
 import { LoginPage } from './components/LoginPage'
 import {
-  DashboardPage, RegisterPage, ServicesPage, UsagePage,
+  DashboardPage, ServicesPage, UsagePage,
   ReportsPage, ProfilePage, NfsenPage, TemplatesPage, PoliciesPage,
 } from './pages'
 import {
@@ -14,7 +14,6 @@ import {
 function CurrentPage() {
   const { route, authenticated } = useApp()
   if (route === 'login') return <LoginPage />
-  if (route === 'register') return <RegisterPage />
   // Auth guard: unauthenticated users always land on the login page —
   // including in demo mode (the 2026-11-29 redirect: no direct boot).
   if (!authenticated) return <LoginPage />

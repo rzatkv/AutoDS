@@ -288,18 +288,19 @@ function readJSON<T>(key: string, fallback: T): T {
 
 /** Stored mode, falling back to the legacy resolved value (a user who
  * only ever used the old light/dark toggle has no mode key) and then
- * to "auto" — LMP's default. */
+ * to "dark" — LMP opens dark, so AutoDS does too. A stored choice is
+ * never overridden: this fallback only applies when nothing is stored. */
 export function initialMode(): ThemeMode {
-  if (typeof window === 'undefined') return 'auto'
+  if (typeof window === 'undefined') return 'dark'
   try {
     const saved = window.localStorage.getItem(MODE_KEY)
     if (saved === 'light' || saved === 'dark' || saved === 'auto') return saved
     const legacy = window.localStorage.getItem(STORAGE_KEY)
     if (legacy === 'light' || legacy === 'dark') return legacy
   } catch {
-    /* storage unavailable — fall through to auto */
+    /* storage unavailable — fall through to dark */
   }
-  return 'auto'
+  return 'dark'
 }
 
 export function initialPreset(): string {

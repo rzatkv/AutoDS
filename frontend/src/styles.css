@@ -219,58 +219,15 @@ input, button, select, textarea {
   color: #fff;
 }
 
-.theme-picker-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: transparent;
-  border: none;
-  padding: 0;
-  cursor: default;
-}
-
-.theme-picker-panel {
-  /* Fixed to the VIEWPORT, not the header's relative wrapper: the old
-     absolute panel (inset-inline-end:0, top:100%+8px) could sit partly
-     off-screen on narrow viewports, and the fixed backdrop (z-40) covered
-     the header toggle, leaving Escape as the only way out. Now the panel
-     is always fully on-screen: 12px safe insets, centred, below the
-     ~62px sticky topbar, with internal scroll when tall. */
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  top: 72px;
-  margin-inline: auto;
-  z-index: 50;
-  max-width: 560px;
-  width: auto;
-  max-height: calc(100dvh - 96px);
-  overflow-y: auto;
-  padding: 16px;
+.theme-picker-inline {
+  /* Static section in the Settings page (LMP pattern): the old fixed
+     dialog is gone entirely, so the picker flows with the page — no
+     viewport positioning, no internal scroll, no close button. */
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: var(--glass-menu);
+  padding: 16px;
 }
-
-.theme-picker-close {
-  margin-inline-start: auto;
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: none;
-}
-.theme-picker-close:hover { border-color: var(--accent); }
 
 .theme-picker-heading {
   font-size: 14px;
@@ -517,6 +474,32 @@ table th {
 }
 .nowrap { white-space: nowrap; }
 
+/* Narrow tables: on a phone the services table is ~670px in a ~366px
+   wrapper, so the initial RTL view half-cuts the مصرف‌شده column at
+   the left edge. Fix by sizing, not scroll: compact padding/font and
+   wrapping cells everywhere, plus a fixed 100%-width layout with
+   per-column shares on the services table, so the table fits the
+   wrapper and no column is ever half-cut at first view. IDs may wrap
+   to 3–4 lines; nothing may clip or overlap (verified by measurement
+   at 360px and 390px viewports). */
+@media (max-width: 640px) {
+  table th, table td { padding: 6px 3px; font-size: 12px; overflow-wrap: anywhere; }
+  table th { white-space: normal; }
+  .table-wrap td.nowrap { white-space: normal; }
+  .key-cell { word-break: break-all; }
+  .status-pill { padding: 2px 4px; gap: 3px; font-size: 11px; }
+  .btn-compact { padding: 3px 4px; font-size: 11px; }
+  .table-wrap > table[data-testid="services-table"] { table-layout: fixed; }
+  .table-wrap > table[data-testid="services-table"] th:nth-child(1) { width: 13%; }
+  .table-wrap > table[data-testid="services-table"] th:nth-child(2) { width: 13%; }
+  .table-wrap > table[data-testid="services-table"] th:nth-child(3) { width: 11%; }
+  .table-wrap > table[data-testid="services-table"] th:nth-child(4) { width: 12%; }
+  .table-wrap > table[data-testid="services-table"] th:nth-child(5) { width: 12%; }
+  .table-wrap > table[data-testid="services-table"] th:nth-child(6) { width: 11%; }
+  .table-wrap > table[data-testid="services-table"] th:nth-child(7) { width: 14%; }
+  .table-wrap > table[data-testid="services-table"] th:nth-child(8) { width: 14%; }
+}
+
 /* ------------------------------------------------------------------ toolbar / search / chips */
 .toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 16px 0; flex-shrink: 0; }
 .search-input {
@@ -618,7 +601,7 @@ table th {
 
 /* ------------------------------------------------------------------ chart */
 .chart-wrap { width: 100%; overflow-x: auto; }
-.chart-svg { width: 100%; height: auto; display: block; }
+.chart-svg { width: 100%; height: auto; display: block; direction: ltr; }
 .chart-grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 3; }
 .chart-axis { font-size: 10px; fill: var(--muted); }
 .chart-line { fill: none; stroke: var(--accent); stroke-width: 2; }
@@ -810,21 +793,19 @@ table th {
 /* ------------------------------------------------------------------ login
    (consolidated 2026-11-29: the full login block that used to live here
    is now ONLY in src/login.css, which loads after this file — every rule
-   login.css duplicates was removed. The three rules below are the
-   NON-duplicated remainder: login.css has no equivalent for them and
-   live code still depends on them, so they stay here until the login
-   track adopts them into login.css:
-   - .login-link: the go-register / go-login link buttons (LoginPage.tsx
-     uses .login-link outside .demo-notice; login.css only styles
-     .demo-notice .login-link).
-   - .login-layout-single: the register page's 520px cap (pages.tsx
-     RegisterPage); without it the single-column form stretches to
-     login.css's 920px .login-layout width.
+   login.css duplicates was removed. The one rule below is the
+   NON-duplicated remainder: login.css has no equivalent for it and
+   live code still depends on it, so it stays here until the login
+   track adopts it into login.css:
+   - .login-link: the demo-fill button on the live login page
+     (components/LoginPage.tsx) uses .login-link outside .demo-notice;
+     login.css only styles .demo-notice .login-link.
    Deleted with the block (flagged for the login track): the dark-mode
    orb overrides ([data-theme='dark'] .login-orb-*) — login.css's orbs
    are accent-coloured by design, so dark-mode orbs are now brighter
-   (accent violet/blue) instead of muted; and .login-hero-dot:hover. */
-.login-layout-single { width: min(520px, 100%); }
+   (accent violet/blue) instead of muted; and .login-hero-dot:hover.
+   The register page is gone (2026-11-29: AutoDS has no registration),
+   so its 520px cap (.login-layout-single) went with it. */
 .login-link {
   background: none; border: none; box-shadow: none;
   color: var(--accent); font-size: 14px; font-weight: 600;
@@ -1303,21 +1284,6 @@ table th {
   justify-content: center;
   font-size: 18px;
 }
-.layout-topbar [data-testid="theme-picker-toggle"] {
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border-color: var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: none;
-}
-
 /* ---- code block: LMP pre (14px + thin accent scrollbar) */
 .code-block { font-size: 14px; scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
 .code-block::-webkit-scrollbar { height: 8px; }

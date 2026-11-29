@@ -326,7 +326,6 @@ export function mockGet(path: string): unknown {
   if (clean.includes('/notifications/channels')) return { channels: notificationChannels }
   if (clean.includes('/settings')) return settings
   if (clean.includes('/auth/login')) return { status: 'ok', token: 'mock-token' }
-  if (clean.includes('/auth/register')) return { status: 'ok', detail: 'request recorded' }
   // Defensive fallback: every path the pages call is covered above, but an
   // unknown path must never hand a page `undefined` for a list it maps over.
   // Return empty shapes for every list key instead of crashing the page.

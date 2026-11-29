@@ -117,9 +117,9 @@ describe('ported LMP presets', () => {
 })
 
 describe('theme modes', () => {
-  it('defaults to auto mode resolving to light', () => {
-    expect(initialMode()).toBe('auto')
-    expect(initialTheme()).toBe('light')
+  it('defaults to dark mode (LMP parity)', () => {
+    expect(initialMode()).toBe('dark')
+    expect(initialTheme()).toBe('dark')
     expect(initialPreset()).toBe('default')
     expect(initialCustom()).toEqual(DEFAULT_CUSTOM)
   })
@@ -163,34 +163,36 @@ describe('theme modes', () => {
   })
 })
 
-describe('theme picker', () => {
-  it('applies the default preset on first load', () => {
-    renderAuthed('dashboard')
-    expect(document.documentElement.dataset.preset).toBe('default')
-    expect(accent()).toBe('#6D5DF6')
-  })
-
-  it('opens from the header and lists all 40 presets plus custom', () => {
-    renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
+describe('theme picker (Settings, inline — LMP pattern)', () => {
+  it('is inline in Settings and lists all 40 presets plus custom', () => {
+    renderAuthed('settings')
     expect(screen.getByTestId('theme-picker')).toBeInTheDocument()
     expect(screen.getByTestId('theme-preset-ocean')).toBeInTheDocument()
     expect(screen.getByTestId('theme-preset-cobalt')).toBeInTheDocument()
     expect(screen.getByTestId('theme-preset-custom')).toBeInTheDocument()
+    // No dialog anywhere: no toggle button, backdrop or close button.
+    expect(screen.queryByTestId('theme-picker-toggle')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('theme-picker-backdrop')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('theme-picker-close')).not.toBeInTheDocument()
+  })
+
+  it('is absent from the dashboard topbar', () => {
+    renderAuthed('dashboard')
+    expect(screen.queryByTestId('theme-picker')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('theme-picker-toggle')).not.toBeInTheDocument()
   })
 
   it('switching preset applies its colours and persists them', () => {
-    renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
+    renderAuthed('settings')
     fireEvent.click(screen.getByTestId('theme-preset-ocean'))
-    expect(accent()).toBe('#0284C7')
+    // Default mode is dark, so the dark variant's accent applies.
+    expect(accent()).toBe('#38BDF8')
     expect(window.localStorage.getItem('autods.theme.preset')).toBe('ocean')
     expect(document.documentElement.dataset.preset).toBe('ocean')
   })
 
   it('switching mode to dark applies the dark variant', () => {
-    renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
+    renderAuthed('settings')
     fireEvent.click(screen.getByTestId('theme-preset-ocean'))
     fireEvent.click(screen.getByTestId('theme-mode-dark'))
     expect(document.documentElement.dataset.theme).toBe('dark')
@@ -199,8 +201,7 @@ describe('theme picker', () => {
   })
 
   it('custom preset shows colour fields and persists a custom colour', () => {
-    renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
+    renderAuthed('settings')
     fireEvent.click(screen.getByTestId('theme-preset-custom'))
     const input = screen.getByTestId('theme-custom-accent') as HTMLInputElement
     fireEvent.change(input, { target: { value: '#ff0000' } })
@@ -210,8 +211,7 @@ describe('theme picker', () => {
   })
 
   it('stays in sync when the header light/dark toggle is used', () => {
-    renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
+    renderAuthed('settings')
     fireEvent.click(screen.getByTestId('theme-mode-auto'))
     // LMP cycle: auto -> light -> dark (two clicks from auto).
     fireEvent.click(screen.getByTestId('theme-toggle'))
@@ -222,33 +222,11 @@ describe('theme picker', () => {
   })
 
   it('renders fa labels by default and en after switching language', () => {
-    renderAuthed('dashboard')
-    expect(screen.getByTestId('theme-picker-toggle')).toHaveTextContent('انتخاب تم')
+    renderAuthed('settings')
+    expect(screen.getByText('انتخاب تم')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('language-toggle'))
     fireEvent.click(screen.getByTestId('language-option-en'))
-    expect(screen.getByTestId('theme-picker-toggle')).toHaveTextContent('Choose theme')
-  })
-
-  it('has an explicit close button inside the panel that closes the dialog', () => {
-    renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
-    const closeBtn = screen.getByTestId('theme-picker-close')
-    expect(closeBtn).toBeInTheDocument()
-    // The button lives inside the dialog panel (not in the header).
-    expect(screen.getByTestId('theme-picker')).toContainElement(closeBtn)
-    expect(closeBtn).toHaveAttribute('aria-label', 'بستن')
-    fireEvent.click(closeBtn)
-    expect(screen.queryByTestId('theme-picker')).not.toBeInTheDocument()
-  })
-
-  it('still closes via backdrop click and via Escape', () => {
-    renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
-    fireEvent.click(screen.getByTestId('theme-picker-backdrop'))
-    expect(screen.queryByTestId('theme-picker')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByTestId('theme-picker-toggle'))
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByTestId('theme-picker')).not.toBeInTheDocument()
+    expect(screen.getByText('Choose theme')).toBeInTheDocument()
   })
 })
 
@@ -288,13 +266,25 @@ describe('layout CSS guards (structural)', () => {
     expect(block).toMatch(/min-width:\s*0/)
   })
 
-  it('theme picker panel is fixed to the viewport with safe insets', () => {
-    const block = ruleBlock('.theme-picker-panel')
-    expect(block).toMatch(/position:\s*fixed/)
-    expect(block).toMatch(/left:\s*12px/)
-    expect(block).toMatch(/right:\s*12px/)
-    expect(block).toMatch(/max-width:\s*560px/)
-    expect(block).toMatch(/max-height:\s*calc\(100dvh/)
+  it('theme picker is an inline Settings section, not a fixed dialog', () => {
+    // The dialog is gone entirely: no fixed panel, backdrop or close.
+    expect(css).not.toContain('.theme-picker-panel {')
+    expect(css).not.toContain('.theme-picker-backdrop {')
+    expect(css).not.toContain('.theme-picker-close {')
+    const block = ruleBlock('.theme-picker-inline')
+    expect(block).toMatch(/display:\s*flex/)
+    expect(block).not.toMatch(/position:\s*fixed/)
     expect(block).not.toMatch(/position:\s*absolute/)
+  })
+
+  it('chart svg lays text out left-to-right so axis anchors hold', () => {
+    expect(ruleBlock('.chart-svg')).toMatch(/direction:\s*ltr/)
+  })
+
+  it('services table fits a phone viewport without a half-cut column', () => {
+    // Fixed layout + per-column shares on the services table only,
+    // compact cells and wrapping headers/cells (see the media query).
+    expect(css).toContain('table[data-testid="services-table"] { table-layout: fixed; }')
+    expect(css).toContain('.table-wrap td.nowrap { white-space: normal; }')
   })
 })

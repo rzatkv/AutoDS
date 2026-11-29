@@ -54,9 +54,10 @@ describe('rendering all pages', () => {
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
   })
 
-  it('renders register page', () => {
+  it('has no registration page: an unknown register hash lands on login', () => {
     renderRoute('register')
-    expect(screen.getByTestId('register-page')).toBeInTheDocument()
+    expect(screen.getByTestId('login-page')).toBeInTheDocument()
+    expect(screen.queryByTestId('register-page')).not.toBeInTheDocument()
   })
 
   it('renders dashboard with all four widgets', async () => {
@@ -134,47 +135,19 @@ describe('user interaction', () => {
     await waitFor(() => expect(screen.getByTestId('login-error')).toBeInTheDocument())
   })
 
-  it('navigates from login to register', () => {
+  it('login page offers demo login only, with no signup link', () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
     renderRoute('login')
-    fireEvent.click(screen.getByTestId('go-register'))
-    expect(screen.getByTestId('register-page')).toBeInTheDocument()
+    expect(screen.queryByTestId('go-register')).not.toBeInTheDocument()
+    expect(screen.getByTestId('login-submit')).toBeInTheDocument()
+    expect(screen.getByTestId('demo-fill')).toBeInTheDocument()
   })
 
-  it('submits registration request', async () => {
-    renderRoute('register')
-    fireEvent.change(screen.getByTestId('register-username'), { target: { value: 'newadmin' } })
-    fireEvent.change(screen.getByTestId('register-email'), { target: { value: 'a@b.test' } })
-    fireEvent.change(screen.getByTestId('register-fullName'), { target: { value: 'New Admin' } })
-    fireEvent.change(screen.getByTestId('register-password'), { target: { value: 'Pass-1234' } })
-    fireEvent.change(screen.getByTestId('register-confirm'), { target: { value: 'Pass-1234' } })
-    fireEvent.click(screen.getByTestId('register-submit'))
-    await waitFor(() => expect(screen.getByTestId('register-success')).toBeInTheDocument())
-  })
-
-  it('rejects mismatched registration passwords', async () => {
-    renderRoute('register')
-    fireEvent.change(screen.getByTestId('register-username'), { target: { value: 'newadmin' } })
-    fireEvent.change(screen.getByTestId('register-email'), { target: { value: 'a@b.test' } })
-    fireEvent.change(screen.getByTestId('register-fullName'), { target: { value: 'New Admin' } })
-    fireEvent.change(screen.getByTestId('register-password'), { target: { value: 'Pass-1234' } })
-    fireEvent.change(screen.getByTestId('register-confirm'), { target: { value: 'Other-1234' } })
-    fireEvent.click(screen.getByTestId('register-submit'))
-    expect(screen.getByTestId('register-mismatch')).toBeInTheDocument()
-  })
-
-  it('shows an error when registration fails in real API mode', async () => {
-    vi.stubEnv('VITE_USE_MOCK', 'false')
-    vi.stubGlobal('fetch', vi.fn(async () => {
-      throw new Error('network down')
-    }) as unknown as typeof fetch)
-    renderRoute('register')
-    fireEvent.change(screen.getByTestId('register-username'), { target: { value: 'newadmin' } })
-    fireEvent.change(screen.getByTestId('register-email'), { target: { value: 'a@b.test' } })
-    fireEvent.change(screen.getByTestId('register-fullName'), { target: { value: 'New Admin' } })
-    fireEvent.change(screen.getByTestId('register-password'), { target: { value: 'Pass-1234' } })
-    fireEvent.change(screen.getByTestId('register-confirm'), { target: { value: 'Pass-1234' } })
-    fireEvent.click(screen.getByTestId('register-submit'))
-    await waitFor(() => expect(screen.getByTestId('register-error')).toBeInTheDocument())
+  it('services page has no stray details button below the table', async () => {
+    await renderWithTable('services', 'services-table')
+    expect(screen.queryByTestId('service-detail-link')).not.toBeInTheDocument()
+    // The per-row details buttons inside the table are still there.
+    expect(screen.getAllByTestId(/^service-detail-\d+$/).length).toBeGreaterThan(0)
   })
 
   it('filters services by public id', async () => {
@@ -284,38 +257,80 @@ describe('language and direction', () => {
 })
 
 describe('theme', () => {
-  it('defaults to light mode', () => {
+  it('defaults to dark mode', () => {
     renderAuthed('dashboard')
-    expect(document.documentElement).not.toHaveClass('dark')
-  })
-
-  it('toggles dark mode on', () => {
-    renderAuthed('dashboard')
-    // Mounted mode is light (context's mount effect applies the resolved
-    // theme; the LMP cycle from here is light -> dark -> auto -> light).
-    fireEvent.click(screen.getByTestId('theme-toggle'))
     expect(document.documentElement).toHaveClass('dark')
     expect(document.documentElement.dataset.theme).toBe('dark')
   })
 
   it('toggles dark mode off', () => {
     renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('theme-toggle'))
-    // Second click cycles to auto, which resolves to light here.
+    // Mounted mode is dark; one click cycles to auto, which resolves
+    // to light here.
     fireEvent.click(screen.getByTestId('theme-toggle'))
     expect(document.documentElement).not.toHaveClass('dark')
+    expect(document.documentElement.dataset.theme).toBe('light')
+  })
+
+  it('cycles back to dark', () => {
+    renderAuthed('dashboard')
+    // dark -> auto (light) -> light -> dark.
+    fireEvent.click(screen.getByTestId('theme-toggle'))
+    fireEvent.click(screen.getByTestId('theme-toggle'))
+    fireEvent.click(screen.getByTestId('theme-toggle'))
+    expect(document.documentElement).toHaveClass('dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
   })
 
   it('persists theme in localStorage', () => {
     renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('theme-toggle'))
-    expect(window.localStorage.getItem('autods.theme')).toBe('dark')
+    expect(window.localStorage.getItem('autods.theme')).toBe('light')
   })
 
   it('restores persisted dark theme', () => {
     window.localStorage.setItem('autods.theme', 'dark')
     renderAuthed('dashboard')
     expect(document.documentElement).toHaveClass('dark')
+  })
+})
+
+describe('chart axis labels', () => {
+  // 14 daily points 11-18..12-01, like the dashboard usage trend.
+  const data = Array.from({ length: 14 }, (_, i) => ({
+    label: i === 13 ? '12-01' : `11-${String(18 + i).padStart(2, '0')}`,
+    value: (i + 1) * 10 * 1024 * 1024 * 1024,
+  }))
+
+  it('renders full Y labels on the left and unclipped edge X labels', () => {
+    const { container } = render(
+      <Chart
+        data={data}
+        type="area"
+        height={200}
+        testId="chart"
+        formatValue={(v) => `${(v / 1024 ** 3).toFixed(1)} GB`}
+      />,
+    )
+    const svg = container.querySelector('svg')
+    expect(svg).not.toBeNull()
+    // LTR text layout inside the chart, whatever the page direction.
+    expect(svg?.style.direction).toBe('ltr')
+    const texts = [...container.querySelectorAll('text.chart-axis')]
+    const yLabels = texts.filter((el) => el.textContent?.includes('GB'))
+    expect(yLabels).toHaveLength(4)
+    for (const el of yLabels) {
+      // Left margin, end-anchored: "136.0 GB" fits inside the viewBox.
+      expect(el.getAttribute('x')).toBe('56')
+      expect(el.getAttribute('text-anchor')).toBe('end')
+    }
+    const xLabels = texts.filter((el) => !el.textContent?.includes('GB'))
+    expect(xLabels[0].textContent).toBe('11-18')
+    expect(xLabels[0].getAttribute('text-anchor')).toBe('start')
+    expect(xLabels[xLabels.length - 1].textContent).toBe('12-01')
+    expect(xLabels[xLabels.length - 1].getAttribute('text-anchor')).toBe('end')
+    // The forced last label drops its too-close neighbour ("11-30").
+    expect(xLabels.map((el) => el.textContent)).not.toContain('11-30')
   })
 })
 

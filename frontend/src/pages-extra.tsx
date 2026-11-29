@@ -175,7 +175,7 @@ export function SettingsPage() {
             </div>
             <div className="form-group">
               <span className="form-label">{t(lang, 'themePicker')}</span>
-              <ThemePicker toggleTestId="settings-theme-picker-toggle" />
+              <ThemePicker />
             </div>
             <button data-testid="settings-save" type="submit" className="btn-primary">{t(lang, 'save')}</button>
           </form>

@@ -9,7 +9,6 @@ import {
 import { useApp, type Route } from '../context'
 import { isDemoMode } from '../config'
 import { t, type Lang, type TranslationKey } from '../i18n'
-import { ThemePicker } from './ThemePicker' // THEME PORT: LMP 40-preset picker (see theme.ts)
 import { InstallButton } from '../pwa/InstallButton'
 import { LiveBadge } from '../live/LiveBadge'
 import { useLive } from '../live/LiveProvider'
@@ -56,7 +55,6 @@ type NavGroup = { id: string; labelKey: TranslationKey; icon: ReactNode; routes:
 /** One 18px lucide icon per route — the single icon source, like LMP. */
 const ROUTE_ICONS: Record<Route, ReactNode> = {
   login: <User size={18} />,
-  register: <User size={18} />,
   dashboard: <LayoutDashboard size={18} />,
   services: <Server size={18} />,
   usage: <Gauge size={18} />,
@@ -746,8 +744,6 @@ export function Layout({ children }: { children: ReactNode }) {
             <NotificationsBell />
             <ThemeToggle />
             <LanguageToggle />
-            {/* THEME PORT: LMP-style preset picker — one place, reachable from every page. */}
-            <ThemePicker />
             <ProfileMenu />
           </div>
         </header>

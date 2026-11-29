@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useState } from 'react'
 import { Bell, Server, ShieldCheck, ShieldOff, TrendingUp } from 'lucide-react'
 import { apiGet, apiPost } from './api'
 import { useApp } from './context'
@@ -10,7 +9,6 @@ import {
   UsageChart, UsageWidget, useLiveQuery,
 } from './components/widgets'
 import { Chart } from './components/Chart'
-import { LanguageToggle, ThemeToggle } from './components/Layout'
 
 type Row = Record<string, string | number | boolean>
 
@@ -70,183 +68,6 @@ export function DataTable({ rows, testId, caption }: { rows: Row[]; testId: stri
           ))}
         </tbody>
       </table>
-    </div>
-  )
-}
-
-type LoginResponse = { token?: string; username?: string; role?: string; status?: string }
-
-const HERO_KEYS = ['loginHero1', 'loginHero2', 'loginHero3', 'loginHero4'] as const
-
-/**
- * Login page in LMP's Login.js style: gradient orbs, glass card,
- * gradient hero with rotating feature slides, branding, inputs and
- * gradient submit button. No demo button, no demo hint, no demo badge
- * anywhere on this page — in demo mode the app never shows it at all.
- */
-export function LoginPage() {
-  const { lang, signIn, navigate } = useApp()
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState(false)
-  const [slide, setSlide] = useState(0)
-  const [heroPaused, setHeroPaused] = useState(false)
-
-  useEffect(() => {
-    if (heroPaused) return undefined
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
-    const id = setInterval(() => setSlide((s) => (s + 1) % HERO_KEYS.length), 5000)
-    return () => clearInterval(id)
-  }, [heroPaused])
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    try {
-      const result = await apiPost<LoginResponse>('/auth/login', { identifier: username, password })
-      const token = result.data.token
-      if (!token) throw new Error('no token in login response')
-      setError(false)
-      signIn(token, { username: result.data.username || username, role: result.data.role })
-      navigate('dashboard')
-    } catch {
-      setError(true)
-    }
-  }
-
-  return (
-    <div data-testid="login-page" className="login-container">
-      <div className="login-orbs" aria-hidden="true">
-        <span className="login-orb login-orb-1" />
-        <span className="login-orb login-orb-2" />
-        <span className="login-orb login-orb-3" />
-      </div>
-      <div className="login-top-controls">
-        <ThemeToggle />
-        <LanguageToggle />
-      </div>
-      <div className="login-layout">
-        <div
-          className="login-hero"
-          onMouseEnter={() => setHeroPaused(true)}
-          onMouseLeave={() => setHeroPaused(false)}
-          onFocus={() => setHeroPaused(true)}
-          onBlur={() => setHeroPaused(false)}
-        >
-          <span className="login-hero-logo" aria-hidden="true">A</span>
-          <div className="login-hero-slides" aria-live="polite">
-            {HERO_KEYS.map((key, i) => (
-              <p key={key} className={i === slide ? 'login-hero-slide active' : 'login-hero-slide'}>
-                {t(lang, key)}
-              </p>
-            ))}
-          </div>
-          <div className="login-hero-dots">
-            {HERO_KEYS.map((key, i) => (
-              <button
-                key={key}
-                type="button"
-                className={i === slide ? 'login-hero-dot active' : 'login-hero-dot'}
-                aria-label={`${i + 1} / ${HERO_KEYS.length}`}
-                onClick={() => setSlide(i)}
-              />
-            ))}
-          </div>
-        </div>
-        <form className="login-form login-anim" onSubmit={submit} data-testid="login-form">
-          <span className="login-logo" aria-hidden="true">A</span>
-          <h1>{t(lang, 'appName')}</h1>
-          <p className="login-subtitle">{t(lang, 'loginSubtitle')}</p>
-          <h2 className="login-title">{t(lang, 'loginTitle')}</h2>
-          {error && <div data-testid="login-error" role="alert" className="error-message">{t(lang, 'invalidCredentials')}</div>}
-          <div className="form-group">
-            <label htmlFor="login-username">{t(lang, 'username')}</label>
-            <input id="login-username" data-testid="login-username" value={username} required minLength={3}
-              autoComplete="username" placeholder={t(lang, 'username')}
-              onChange={(event) => setUsername(event.target.value)} />
-          </div>
-          <div className="form-group">
-            <label htmlFor="login-password">{t(lang, 'password')}</label>
-            <input id="login-password" data-testid="login-password" type="password" value={password} required minLength={6}
-              autoComplete="current-password"
-              onChange={(event) => setPassword(event.target.value)} />
-          </div>
-          <button data-testid="login-submit" type="submit" className="btn-primary">
-            {t(lang, 'login')}
-          </button>
-          <button data-testid="go-register" type="button" onClick={() => navigate('register')}
-            className="login-link">
-            {t(lang, 'register')}
-          </button>
-        </form>
-      </div>
-    </div>
-  )
-}
-
-export function RegisterPage() {
-  const { lang, navigate } = useApp()
-  const [values, setValues] = useState({ username: '', email: '', fullName: '', password: '', confirm: '' })
-  const [sent, setSent] = useState(false)
-  const [mismatch, setMismatch] = useState(false)
-  const [error, setError] = useState(false)
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (values.password !== values.confirm) {
-      setMismatch(true)
-      return
-    }
-    setMismatch(false)
-    try {
-      await apiPost('/auth/register', values)
-      setError(false)
-      setSent(true)
-    } catch {
-      setError(true)
-    }
-  }
-
-  return (
-    <div data-testid="register-page" className="login-container">
-      <div className="login-orbs" aria-hidden="true">
-        <span className="login-orb login-orb-1" />
-        <span className="login-orb login-orb-2" />
-        <span className="login-orb login-orb-3" />
-      </div>
-      <div className="login-top-controls">
-        <ThemeToggle />
-        <LanguageToggle />
-      </div>
-      <div className="login-layout login-layout-single">
-        <form className="login-form login-anim" data-testid="register-form" onSubmit={submit}>
-          <span className="login-logo" aria-hidden="true">A</span>
-          <h1>{t(lang, 'appName')}</h1>
-          <p className="login-subtitle">{t(lang, 'registerNote')}</p>
-          <h2 className="login-title">{t(lang, 'registerTitle')}</h2>
-          {(['username', 'email', 'fullName', 'password'] as const).map((field) => (
-            <div key={field} className="form-group">
-              <label htmlFor={`register-${field}`}>
-                {t(lang, field === 'fullName' ? 'fullName' : field)}
-              </label>
-              <input id={`register-${field}`} data-testid={`register-${field}`}
-                type={field === 'email' ? 'email' : field === 'password' ? 'password' : 'text'}
-                required minLength={field === 'password' ? 8 : field === 'username' ? 3 : 2}
-                value={values[field]}
-                onChange={(event) => setValues({ ...values, [field]: event.target.value })} />
-            </div>
-          ))}
-          <div className="form-group">
-            <label htmlFor="register-confirm">{t(lang, 'confirmPassword')}</label>
-            <input id="register-confirm" data-testid="register-confirm" type="password" required minLength={8} value={values.confirm}
-              onChange={(event) => setValues({ ...values, confirm: event.target.value })} />
-          </div>
-          <button data-testid="register-submit" type="submit" className="btn-primary">{t(lang, 'submit')}</button>
-          {mismatch && <p role="alert" data-testid="register-mismatch" className="error-message">{t(lang, 'error')}</p>}
-          {error && <p role="alert" data-testid="register-error" className="error-message">{t(lang, 'loadError')}</p>}
-          {sent && <p data-testid="register-success" className="success-message">{t(lang, 'requestSent')}</p>}
-          <button type="button" onClick={() => navigate('login')} className="login-link">{t(lang, 'login')}</button>
-        </form>
-      </div>
     </div>
   )
 }
@@ -370,8 +191,6 @@ export function ServicesPage() {
             </div>
           )
         )}
-        <button data-testid="service-detail-link" type="button" onClick={() => navigate('service-detail')}
-          className="btn-ghost mt-3">{t(lang, 'details')}</button>
       </div>
     </>
   )
