@@ -2,9 +2,78 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ==========================================================================
+   AutoDS design tokens — ported from LicenseManagerPro
+   (frontend/src/index.css, v2.1 design system).
+   All colours live here as CSS variables, defined for BOTH themes.
+   The active preset's brand variables (--accent, --accent-2,
+   --accent-soft, --accent-gradient, --hero-gradient) are applied as
+   INLINE styles on <html> by applyPresetVars in theme.ts (LMP v3.0.5);
+   the :root values below are the "default" preset (magenta/violet
+   glass look), so the demo looks like LicenseManagerPro out of the box.
+   --bg/--surface come from these [data-theme] rules for named presets;
+   the "custom" preset sets them inline instead.
+   ========================================================================== */
+
 :root {
+  /* Light theme tokens */
+  --bg: #f6f6fb;
+  --surface: #ffffff;
+  --surface-2: #f1f1f8;
+  --glass: rgba(255, 255, 255, 0.72);
+  /* Floating menus need a NEAR-OPAQUE glass (LMP v3.0.6): --glass at
+     0.72 lets page text bleed through a menu opened over bright
+     content. Page surfaces (cards, tables) keep 0.72. */
+  --glass-menu: rgba(255, 255, 255, 0.97);
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --text: #0b1b4d;
+  --muted: #6e7391;
+  --muted-2: #9aa0b5;
+  --border: #e6e6f0;
+  --accent: #6d5df6;
+  --accent-2: #5a48e8;
+  --accent-soft: #edebff;
+  --accent-gradient: linear-gradient(135deg, #c1165e, #e56b8f, #6d5df6, #7b6cff);
+  --hero-gradient: linear-gradient(135deg, #ffb3e2, #c4a8ff, #8ed8ff, #9ff0e4);
+  --danger: #ef4444;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --on-accent: #ffffff;
+  --on-warning: #111111;
+  --code-bg: #f4f4fa;
+  --shadow: 0 8px 24px rgba(109, 93, 246, 0.1), 0 2px 6px rgba(11, 27, 77, 0.06);
+  --shadow-lg: 0 16px 40px rgba(109, 93, 246, 0.16), 0 4px 12px rgba(11, 27, 77, 0.08);
   color-scheme: light;
 }
+
+[data-theme='dark'] {
+  /* Dark theme — app bg kept at #111827 (LMP kit section 1.4) */
+  --bg: #111827;
+  --surface: #1a1e33;
+  --surface-2: #232842;
+  --glass: rgba(23, 27, 48, 0.72);
+  --glass-menu: rgba(23, 27, 48, 0.97);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --text: #f4f5ff;
+  --muted: #a7abc2;
+  --muted-2: #8b90ab;
+  --border: #2e3352;
+  --accent: #7b6cff;
+  --accent-2: #6d5df6;
+  --accent-soft: #2b3054;
+  --accent-gradient: linear-gradient(135deg, #c1165e, #e56b8f, #6d5df6, #7b6cff);
+  --hero-gradient: linear-gradient(135deg, #3a2b4d, #2c2a55, #1e3a55, #173f3a);
+  --danger: #ef4444;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --on-accent: #ffffff;
+  --on-warning: #111111;
+  --code-bg: #232842;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5), 0 4px 12px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
+}
+
 :root.dark {
   color-scheme: dark;
 }
@@ -17,19 +86,257 @@ body {
   margin: 0;
   font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  background-color: var(--bg);
+  color: var(--text);
+  transition: background-color 0.3s ease, color 0.3s ease;
+  overflow-x: hidden;
 }
 
 [dir='ltr'] body {
   font-family: 'Inter', system-ui, sans-serif;
 }
 
+h1, h2, h3, h4 {
+  margin: 0;
+  padding: 0;
+  color: var(--text);
+}
+h1 { font-size: 24px; font-weight: 700; }
+h2 { font-size: 19px; font-weight: 700; }
+h3 { font-size: 16px; font-weight: 600; }
+
+p { line-height: 1.6; }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
 input, button, select, textarea {
   font: inherit;
 }
 
 :focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ glass */
+.glass-card {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.gradient-text {
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hero-gradient {
+  background: var(--hero-gradient);
+}
+
+/* ------------------------------------------------------------------ badges & pills */
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  margin: 1px 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.badge-accent { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.badge-success { background: var(--success); color: var(--on-accent); border-color: var(--success); }
+.badge-danger { background: var(--danger); color: var(--on-accent); border-color: var(--danger); }
+.badge-warning { background: var(--warning); color: var(--on-warning); border-color: var(--warning); }
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.status-pill .pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.status-active { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.4); color: var(--success); }
+.status-active .pulse-dot { animation: pulseDot 1.6s ease-in-out infinite; }
+.status-inactive { background: var(--surface-2); color: var(--muted); }
+.status-expired { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.4); color: var(--danger); }
+.status-revoked { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.4); color: var(--warning); }
+
+/* ------------------------------------------------------- theme picker (LMP) */
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.segmented-btn {
+  padding: 9px 18px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.segmented-btn.active {
+  background: var(--accent-gradient);
+  color: #fff;
+}
+
+.theme-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: default;
+}
+
+.theme-picker-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 8px);
+  z-index: 50;
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--glass-menu);
+}
+
+.theme-picker-heading {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.theme-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.theme-mode-label { font-weight: 600; color: var(--muted); font-size: 14px; }
+
+.theme-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.theme-preset {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+  text-align: start;
+  color: var(--text);
+}
+.theme-preset:hover { transform: translateY(-2px); }
+.theme-preset.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.theme-preset-swatch { height: 56px; border-radius: 12px; }
+.theme-preset-name { font-size: 14px; font-weight: 600; color: var(--text); }
+.theme-preset-check {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-gradient);
+  color: #fff;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.theme-custom-fields { display: flex; flex-wrap: wrap; gap: 16px; }
+.theme-custom-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.theme-custom-field input[type='color'] {
+  width: 44px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.theme-custom-value { font-family: monospace; font-size: 12px; color: var(--muted); }
+
+/* ------------------------------------------------------------- animations */
+/* Animated theme switch: theme.ts adds this class to <html> for ~450ms
+   while the variables change, so surfaces cross-fade instead of
+   snapping. Off entirely with reduced motion. */
+.theme-animating, .theme-animating * {
+  transition: background-color 0.4s ease, border-color 0.4s ease, color 0.4s ease !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-animating, .theme-animating * { transition: none !important; }
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.75); }
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.skeleton {
+  border-radius: 12px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--border) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
 }
 
 @media (max-width: 767px) {

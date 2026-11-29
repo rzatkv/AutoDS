@@ -43,6 +43,16 @@ export const strings = {
   theme: { fa: 'تم', en: 'Theme' },
   light: { fa: 'روشن', en: 'Light' },
   dark: { fa: 'تاریک', en: 'Dark' },
+  auto: { fa: 'خودکار', en: 'Auto' },
+  themePicker: { fa: 'انتخاب تم', en: 'Choose theme' },
+  themeMode: { fa: 'حالت نمایش', en: 'Appearance' },
+  themePresets: { fa: 'تم‌های رنگی', en: 'Colour themes' },
+  themeCustom: { fa: 'تم دلخواه', en: 'Custom theme' },
+  customTheme: { fa: 'دلخواه', en: 'Custom' },
+  customAccent: { fa: 'رنگ اصلی', en: 'Primary colour' },
+  customAccent2: { fa: 'رنگ دوم', en: 'Secondary colour' },
+  customBg: { fa: 'پس‌زمینه', en: 'Background' },
+  customSurface: { fa: 'کارت‌ها', en: 'Cards' },
   search: { fa: 'جستجو', en: 'Search' },
   exportCsv: { fa: 'خروجی CSV', en: 'Export CSV' },
   exportJson: { fa: 'خروجی JSON', en: 'Export JSON' },
@@ -68,6 +78,12 @@ export const strings = {
   save: { fa: 'ذخیره', en: 'Save' },
   savedLocally: { fa: 'به‌صورت محلی ذخیره شد (حالت شبیه‌سازی)', en: 'Saved locally (mock mode)' },
   saved: { fa: 'ذخیره شد', en: 'Saved' },
+  demoMode: { fa: 'حالت نمایشی', en: 'Demo mode' },
+  demoHint: {
+    fa: 'نسخه نمایشی بدون سرور واقعی است: با هر نام کاربری (حداقل ۳ حرف) و رمز عبور (حداقل ۶ حرف) می‌توانید وارد شوید، یا مستقیم وارد دموی نمایشی شوید.',
+    en: 'This is a demo with no real server: sign in with any username (3+ characters) and password (6+ characters), or enter the demo directly.',
+  },
+  demoEnter: { fa: 'ورود به نسخه نمایشی', en: 'Enter the demo' },
 } as const
 
 export type TranslationKey = keyof typeof strings

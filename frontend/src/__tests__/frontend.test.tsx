@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { dirFor, formatBytes, t } from '../i18n'
-import { apiGet } from '../api'
+import { apiGet, apiPost } from '../api'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -458,5 +458,80 @@ describe('new wireframe pages', () => {
     for (const route of ['service-detail', 'analyzer', 'devices', 'admins', 'settings', 'notifications', 'audit', 'system-log']) {
       expect(screen.getByTestId(`nav-${route}`)).toBeInTheDocument()
     }
+  })
+})
+
+describe('demo entry and rich mock data', () => {
+  it('shows a demo hint and demo-mode badge on the login page', () => {
+    renderRoute('login')
+    expect(screen.getByTestId('demo-hint')).toBeInTheDocument()
+    expect(screen.getByTestId('demo-login')).toBeInTheDocument()
+  })
+
+  it('enters the demo with one click and no credentials', async () => {
+    renderRoute('login')
+    fireEvent.click(screen.getByTestId('demo-login'))
+    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+    expect(screen.getByTestId('alerts-widget')).toBeInTheDocument()
+    expect(screen.getByTestId('service-status-widget')).toBeInTheDocument()
+    expect(screen.getByTestId('reports-widget')).toBeInTheDocument()
+  })
+
+  it('demo user sees their username on the profile page', async () => {
+    renderRoute('login')
+    fireEvent.click(screen.getByTestId('demo-login'))
+    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('nav-profile'))
+    expect(screen.getByTestId('profile-card')).toHaveTextContent('demo')
+  })
+
+  it('mock seeds several services, sources, templates and policies', async () => {
+    const services = await apiGet<{ services: Array<unknown> }>('/services')
+    expect(services.data.services.length).toBeGreaterThanOrEqual(5)
+    const sources = await apiGet<{ sources: Array<unknown> }>('/nfsen-sources')
+    expect(sources.data.sources.length).toBeGreaterThanOrEqual(3)
+    const templates = await apiGet<{ templates: Array<unknown> }>('/command-templates')
+    expect(templates.data.templates.length).toBeGreaterThanOrEqual(3)
+    const policies = await apiGet<{ policies: Array<unknown> }>('/policies')
+    expect(policies.data.policies.length).toBeGreaterThanOrEqual(3)
+    const devices = await apiGet<{ devices: Array<unknown> }>('/devices')
+    expect(devices.data.devices.length).toBeGreaterThanOrEqual(5)
+    const admins = await apiGet<{ admins: Array<unknown> }>('/admins')
+    expect(admins.data.admins.length).toBeGreaterThanOrEqual(4)
+    const audit = await apiGet<{ logs: Array<unknown> }>('/audit-logs')
+    expect(audit.data.logs.length).toBeGreaterThanOrEqual(5)
+    const system = await apiGet<{ logs: Array<unknown> }>('/system-logs')
+    expect(system.data.logs.length).toBeGreaterThanOrEqual(5)
+    const history = await apiGet<{ history: Array<unknown> }>('/notifications/history')
+    expect(history.data.history.length).toBeGreaterThanOrEqual(5)
+    const channels = await apiGet<{ channels: Array<unknown> }>('/notifications/channels')
+    expect(channels.data.channels.length).toBeGreaterThanOrEqual(3)
+    const consumers = await apiGet<{ rows: Array<unknown> }>('/reports/top-consumers')
+    expect(consumers.data.rows.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('mock dry-run returns rendered text mentioning mock', async () => {
+    const response = await apiPost<{ rendered_text: string }>('/command-templates/1/versions/1/dry-run', {})
+    expect(response.data.rendered_text).toContain('mock')
+  })
+
+  it('mock write actions return an ok status instead of a list payload', async () => {
+    const created = await apiPost<{ status: string }>('/nfsen-sources/create', {})
+    expect(created.data.status).toBe('ok')
+    const toggled = await apiPost<{ status: string }>('/policies/1/toggle', { is_active: false })
+    expect(toggled.data.status).toBe('ok')
+  })
+
+  it('mock never returns undefined lists for an unknown path', async () => {
+    const response = await apiGet<Record<string, unknown>>('/no-such-endpoint')
+    for (const key of ['rows', 'services', 'alerts', 'devices', 'logs', 'history']) {
+      expect(response.data[key]).toEqual([])
+    }
+  })
+
+  it('daily series has more than a week of points', async () => {
+    const response = await apiGet<{ rows: Array<{ period: string }> }>('/usage/series?granularity=daily')
+    expect(response.data.rows.length).toBeGreaterThanOrEqual(10)
   })
 })

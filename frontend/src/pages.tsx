@@ -91,13 +91,24 @@ export function LoginPage() {
     }
   }
 
+  /** Demo entry: no backend, no credentials — signs in as the demo user. */
+  function enterDemo() {
+    setError(false)
+    signIn('mock-token', { username: 'demo', role: 'super_admin' })
+    navigate('dashboard')
+  }
+
   return (
     <div data-testid="login-page" className="col-span-full mx-auto w-full max-w-md rounded-2xl border p-6 shadow-sm dark:border-slate-700">
       <div className="mb-4 flex items-center justify-end gap-2">
         <LanguageToggle />
         <ThemeToggle />
       </div>
-      <h2 className="mb-4 text-xl font-bold">{t(lang, 'loginTitle')}</h2>
+      <p className="mb-2 inline-block rounded-full bg-brand-100 px-3 py-1 text-xs font-semibold text-brand-700 dark:bg-slate-800 dark:text-brand-100">
+        {t(lang, 'demoMode')}
+      </p>
+      <h2 className="mb-2 text-xl font-bold">{t(lang, 'loginTitle')}</h2>
+      <p data-testid="demo-hint" className="mb-4 text-sm text-slate-500">{t(lang, 'demoHint')}</p>
       <form onSubmit={submit} data-testid="login-form" className="space-y-3">
         <label htmlFor="login-username" className="block text-sm">
           {t(lang, 'username')}
@@ -116,6 +127,10 @@ export function LoginPage() {
           {t(lang, 'login')}
         </button>
       </form>
+      <button data-testid="demo-login" type="button" onClick={enterDemo}
+        className="mt-3 w-full rounded-lg border border-brand-600 px-4 py-2 text-sm font-semibold text-brand-600 dark:text-brand-100">
+        {t(lang, 'demoEnter')}
+      </button>
       {error && <p data-testid="login-error" role="alert" className="mt-3 text-sm text-rose-600">{t(lang, 'invalidCredentials')}</p>}
       <button data-testid="go-register" type="button" onClick={() => navigate('register')}
         className="mt-4 text-sm text-brand-600 underline">

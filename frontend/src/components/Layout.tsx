@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useApp, type Route } from '../context'
 import { t, type TranslationKey } from '../i18n'
+import { ThemePicker } from './ThemePicker' // THEME PORT: LMP 40-preset picker (see theme.ts)
 
 const navItems: Array<{ route: Route; labelKey: TranslationKey }> = [
   { route: 'dashboard', labelKey: 'dashboard' },
@@ -57,7 +58,7 @@ export function Layout({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex">
       <aside className="w-full border-b border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900 md:w-64 md:shrink-0 md:border-b-0 md:border-e md:p-5">
         <div className="mb-5 flex items-center justify-between">
-          <span className="text-lg font-bold text-brand-600 dark:text-brand-100">{t(lang, 'appName')}</span>
+          <span className="gradient-text text-lg font-bold">{t(lang, 'appName')}</span>
         </div>
         <nav data-testid="main-nav" className="flex flex-wrap gap-1 md:block md:space-y-1">
           {navItems.map((item) => (
@@ -83,6 +84,8 @@ export function Layout({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-2">
             <LanguageToggle />
             <ThemeToggle />
+            {/* THEME PORT: LMP-style preset picker — one place, reachable from every page. */}
+            <ThemePicker />
             <button
               type="button"
               data-testid="logout"
