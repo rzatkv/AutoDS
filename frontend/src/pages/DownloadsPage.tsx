@@ -1,0 +1,87 @@
+import { useLiveQuery } from '../components/widgets'
+import { useApp } from '../context'
+import { t } from '../i18n'
+import { EmptyState, LoadState, PageIntro } from './shared'
+import { useState } from 'react'
+
+const LOG_CATEGORIES = ['purchases', 'usage', 'shape', 'wallet', 'actions', 'errors', 'webhook'] as const
+
+/** Downloads page (widgets round): the WHMCS module ZIP, built at
+ * build time from ~/workspace/autods/modules/whmcs into
+ * dist/downloads/ (see frontend/scripts/build-whmcs-zip.py, run as the
+ * postbuild step). Version comes from modules/whmcs/version.json via
+ * GET /whmcs/module/info. */
+export function DownloadsPage() {
+  const { lang } = useApp()
+  const { data, loading, error, retry } = useLiveQuery<{ version: string; filename: string; name: string }>(
+    '/whmcs/module/info', { version: '1.1.0', filename: 'autods-whmcs-module-1.1.0.zip', name: 'AutoDS Traffic WHMCS Module' },
+  )
+  const href = `${import.meta.env.BASE_URL}downloads/${data.filename}`
+  // Module logs (brief §9.15): categorized, filterable — purchases,
+  // usage, Shape applications, wallet, actions, errors, webhook.
+  const [logCategory, setLogCategory] = useState('')
+  const logParams = logCategory ? `?category=${logCategory}` : ''
+  const logs = useLiveQuery<{ logs: Array<{ id: number; category: string; message: string; created_at: string }> }>(
+    `/whmcs/module/logs${logParams}`, { logs: [] },
+  )
+  return (
+    <>
+      <PageIntro title={t(lang, 'downloads')} />
+      <div className="col-span-full glass-card chart-card" data-testid="downloads-card">
+        <LoadState loading={loading} error={error} onRetry={retry} />
+        {!loading && !error && (
+          <>
+            <h3 className="chart-title">{t(lang, 'whmcsModule')}</h3>
+            <p className="settings-meta">
+              {t(lang, 'moduleVersion')}: <span data-testid="downloads-module-version">{data.version}</span>
+            </p>
+            <p>{t(lang, 'moduleDownloadHint')}</p>
+            <p data-testid="downloads-ready" className="success-message">{t(lang, 'downloadReady')}</p>
+            <a href={href} download={data.filename} data-testid="downloads-module-link"
+              className="btn-primary">{t(lang, 'downloadModule')}</a>
+          </>
+        )}
+      </div>
+      <div className="col-span-full glass-card chart-card" data-testid="module-logs-card">
+        <h3 className="chart-title">{t(lang, 'whmcsLogs')}</h3>
+        <div className="toolbar">
+          <select data-testid="module-logs-filter" value={logCategory}
+            onChange={(event) => setLogCategory(event.target.value)}
+            aria-label={t(lang, 'logCategory')}>
+            <option value="">{t(lang, 'all')}</option>
+            {LOG_CATEGORIES.map((category) => (
+              <option key={category} value={category}>{category}</option>
+            ))}
+          </select>
+        </div>
+        <LoadState loading={logs.loading} error={logs.error} onRetry={logs.retry} />
+        {!logs.loading && !logs.error && (
+          logs.data.logs.length === 0 ? (
+            <EmptyState testId="module-logs-empty" label={t(lang, 'noLogs')} />
+          ) : (
+            <div className="table-wrap">
+              <table data-testid="module-logs-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t(lang, 'logCategory')}</th>
+                    <th scope="col">{t(lang, 'message')}</th>
+                    <th scope="col">{t(lang, 'time')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {logs.data.logs.map((row) => (
+                    <tr key={row.id} data-testid="module-log-row">
+                      <td data-testid={`module-log-category-${row.category}`}>{row.category}</td>
+                      <td>{row.message}</td>
+                      <td>{row.created_at.slice(0, 10)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+      </div>
+    </>
+  )
+}

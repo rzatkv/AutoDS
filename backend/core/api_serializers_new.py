@@ -10,6 +10,9 @@ class SentNotificationsQuerySerializer(serializers.Serializer):
     service_id = serializers.CharField(required=False, allow_null=True)
     channel = serializers.ChoiceField(choices=("email", "sms"), required=False)
     status = serializers.CharField(max_length=20, required=False)
+    # Round 3 (§3): filter by type and by customer.
+    type = serializers.CharField(max_length=40, required=False)
+    customer = serializers.CharField(max_length=190, required=False)
     from_ = serializers.DateTimeField(required=False, allow_null=True)
     to_ = serializers.DateTimeField(required=False, allow_null=True)
 

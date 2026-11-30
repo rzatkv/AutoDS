@@ -9,10 +9,18 @@ import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
 
-type ServiceForm = { package: string; quotaGb: string; customer: string; status: string }
+type ServiceForm = {
+  package: string; quotaGb: string; customer: string; status: string
+  interface_on_device: string; router_device: string; shaped_bandwidth_mbps: string
+  ip_range: string; interface_type: 'port-channel' | 'vlan' | 'ethernet'
+}
 
 function emptyForm(): ServiceForm {
-  return { package: 'DS-MANUAL-32', quotaGb: '32', customer: '', status: 'active' }
+  return {
+    package: 'DS-MANUAL-32', quotaGb: '32', customer: '', status: 'active',
+    interface_on_device: '', router_device: '', shaped_bandwidth_mbps: '',
+    ip_range: '', interface_type: 'ethernet',
+  }
 }
 
 function formOf(service: ServiceItem): ServiceForm {
@@ -21,7 +29,17 @@ function formOf(service: ServiceItem): ServiceForm {
     quotaGb: String(Math.round(service.monthly_quota_bytes / 1024 ** 3)),
     customer: service.customer || '',
     status: service.status,
+    interface_on_device: service.interface_on_device || '',
+    router_device: service.router_device || '',
+    shaped_bandwidth_mbps: service.shaped_bandwidth_mbps == null ? '' : String(service.shaped_bandwidth_mbps),
+    ip_range: service.ip_range || '',
+    interface_type: service.interface_type || 'ethernet',
   }
+}
+
+/** The auto-generated service ID shape, shown read-only on create. */
+function nextServiceIdPreview(): string {
+  return `ADS-SRV-${new Date().getFullYear()}-NNNNNN`
 }
 
 /** 'manual' for admin-created services, 'whmcs' otherwise; the backend
@@ -39,6 +57,9 @@ type BackendServiceRow = {
   id?: number | string; public_id: string; status: string; package: string
   monthly_quota_bytes: number; customer?: string; client_id?: number | null
   used_bytes?: number; origin?: string; source?: string
+  interface_on_device?: string; router_device?: string
+  shaped_bandwidth_mbps?: number | null; ip_range?: string
+  interface_type?: 'port-channel' | 'vlan' | 'ethernet'
 }
 function normalizeService(row: ServiceItem | BackendServiceRow): ServiceItem {
   const backend = row as BackendServiceRow
@@ -51,6 +72,11 @@ function normalizeService(row: ServiceItem | BackendServiceRow): ServiceItem {
     used_bytes: backend.used_bytes,
     origin: backend.origin ?? (backend as ServiceItem).origin,
     source: (backend as ServiceItem).source,
+    interface_on_device: backend.interface_on_device ?? (row as ServiceItem).interface_on_device,
+    router_device: backend.router_device ?? (row as ServiceItem).router_device,
+    shaped_bandwidth_mbps: backend.shaped_bandwidth_mbps ?? (row as ServiceItem).shaped_bandwidth_mbps,
+    ip_range: backend.ip_range ?? (row as ServiceItem).ip_range,
+    interface_type: backend.interface_type ?? (row as ServiceItem).interface_type,
     customer: backend.customer ?? (backend.client_id !== null && backend.client_id !== undefined
       ? `WHMCS #${backend.client_id}` : ''),
   }
@@ -82,6 +108,19 @@ export function ServicesPage() {
   const [createError, setCreateError] = useState<string | null>(null)
   // Manual create (dedup-ux round §6): an admin service with no WHMCS
   // involvement, marked distinctly via origin 'manual'.
+  const [assignFor, setAssignFor] = useState<ServiceItem | null>(null)
+  const [assignAction, setAssignAction] = useState('notify')
+  const [assignDone, setAssignDone] = useState(false)
+  async function assignServiceAction() {
+    if (!assignFor) return
+    setAssignDone(false)
+    try {
+      await apiPost(`/services/${assignFor.id}/actions`, { action: assignAction })
+      setAssignDone(true)
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
   const [manualOpen, setManualOpen] = useState(false)
   const [manualForm, setManualForm] = useState<ServiceForm>(emptyForm())
   const [notice, setNotice] = useState<string | null>(null)
@@ -100,6 +139,11 @@ export function ServicesPage() {
       await apiPatch(`/services/${editing.id}`, {
         package: editForm.package,
         monthly_quota_bytes: Number(editForm.quotaGb) * 1024 ** 3,
+        interface_on_device: editForm.interface_on_device,
+        router_device: editForm.router_device,
+        shaped_bandwidth_mbps: editForm.shaped_bandwidth_mbps ? Number(editForm.shaped_bandwidth_mbps) : null,
+        ip_range: editForm.ip_range,
+        interface_type: editForm.interface_type,
       })
       if (editForm.status !== editing.status) {
         await apiPost(`/services/${editing.id}/${editForm.status === 'suspended' ? 'suspend' : 'unsuspend'}`, {})
@@ -122,6 +166,11 @@ export function ServicesPage() {
       const response = await apiPost<{ service: ServiceItem } | ServiceItem>('/services', {
         package: manualForm.package,
         monthly_quota_gb: Number(manualForm.quotaGb),
+        interface_on_device: manualForm.interface_on_device,
+        router_device: manualForm.router_device,
+        shaped_bandwidth_mbps: manualForm.shaped_bandwidth_mbps ? Number(manualForm.shaped_bandwidth_mbps) : null,
+        ip_range: manualForm.ip_range,
+        interface_type: manualForm.interface_type,
         ...(/^\d+$/.test(customer)
           ? { customer_id: Number(customer) }
           : { customer_name: customer }),
@@ -236,6 +285,14 @@ export function ServicesPage() {
                         >
                           {t(lang, 'delete')}
                         </button>
+                        <button
+                          type="button"
+                          data-testid={`service-assign-${row.id}`}
+                          onClick={(event) => { event.stopPropagation(); setAssignFor(row); setAssignDone(false) }}
+                          className="btn-ghost btn-compact"
+                        >
+                          {t(lang, 'assignAction')}
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -311,6 +368,40 @@ export function ServicesPage() {
               <input id="service-manual-customer" data-testid="service-manual-customer"
                 value={manualForm.customer} onChange={(event) => setManualForm({ ...manualForm, customer: event.target.value })} />
             </div>
+            <div className="form-group">
+              <label htmlFor="service-manual-id">{t(lang, 'serviceId')}</label>
+              <input id="service-manual-id" data-testid="service-id-auto" value={nextServiceIdPreview()} disabled readOnly />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-manual-interface">{t(lang, 'serviceInterface')}</label>
+              <input id="service-manual-interface" data-testid="service-manual-interface"
+                value={manualForm.interface_on_device} onChange={(event) => setManualForm({ ...manualForm, interface_on_device: event.target.value })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-manual-router">{t(lang, 'routerDevice')}</label>
+              <input id="service-manual-router" data-testid="service-manual-router"
+                value={manualForm.router_device} onChange={(event) => setManualForm({ ...manualForm, router_device: event.target.value })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-manual-shaped">{t(lang, 'shapedBandwidth')}</label>
+              <input id="service-manual-shaped" data-testid="service-manual-shaped"
+                value={manualForm.shaped_bandwidth_mbps} onChange={(event) => setManualForm({ ...manualForm, shaped_bandwidth_mbps: event.target.value })}
+                inputMode="numeric" />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-manual-iprange">{t(lang, 'ipRange')}</label>
+              <input id="service-manual-iprange" data-testid="service-manual-iprange"
+                value={manualForm.ip_range} onChange={(event) => setManualForm({ ...manualForm, ip_range: event.target.value })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-manual-iftype">{t(lang, 'interfaceType')}</label>
+              <select id="service-manual-iftype" data-testid="service-manual-iftype"
+                value={manualForm.interface_type} onChange={(event) => setManualForm({ ...manualForm, interface_type: event.target.value as ServiceForm['interface_type'] })}>
+                <option value="port-channel">{t(lang, 'interfacePortChannel')}</option>
+                <option value="vlan">{t(lang, 'interfaceVlan')}</option>
+                <option value="ethernet">{t(lang, 'interfaceEthernet')}</option>
+              </select>
+            </div>
             <p className="settings-meta">{t(lang, 'manualPendingNote')}</p>
             <div className="modal-actions">
               <button type="button" className="btn-ghost" onClick={() => setManualOpen(false)}>
@@ -348,6 +439,40 @@ export function ServicesPage() {
             </div>
             <p className="settings-meta">{t(lang, 'customerReadOnly')}</p>
             <div className="form-group">
+              <label htmlFor="service-edit-id">{t(lang, 'serviceId')}</label>
+              <input id="service-edit-id" data-testid="service-edit-id" value={editing.public_id} disabled readOnly />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-edit-interface">{t(lang, 'serviceInterface')}</label>
+              <input id="service-edit-interface" data-testid="service-edit-interface"
+                value={editForm.interface_on_device} onChange={(event) => setEditForm({ ...editForm, interface_on_device: event.target.value })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-edit-router">{t(lang, 'routerDevice')}</label>
+              <input id="service-edit-router" data-testid="service-edit-router"
+                value={editForm.router_device} onChange={(event) => setEditForm({ ...editForm, router_device: event.target.value })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-edit-shaped">{t(lang, 'shapedBandwidth')}</label>
+              <input id="service-edit-shaped" data-testid="service-edit-shaped"
+                value={editForm.shaped_bandwidth_mbps} onChange={(event) => setEditForm({ ...editForm, shaped_bandwidth_mbps: event.target.value })}
+                inputMode="numeric" />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-edit-iprange">{t(lang, 'ipRange')}</label>
+              <input id="service-edit-iprange" data-testid="service-edit-iprange"
+                value={editForm.ip_range} onChange={(event) => setEditForm({ ...editForm, ip_range: event.target.value })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-edit-iftype">{t(lang, 'interfaceType')}</label>
+              <select id="service-edit-iftype" data-testid="service-edit-iftype"
+                value={editForm.interface_type} onChange={(event) => setEditForm({ ...editForm, interface_type: event.target.value as ServiceForm['interface_type'] })}>
+                <option value="port-channel">{t(lang, 'interfacePortChannel')}</option>
+                <option value="vlan">{t(lang, 'interfaceVlan')}</option>
+                <option value="ethernet">{t(lang, 'interfaceEthernet')}</option>
+              </select>
+            </div>
+            <div className="form-group">
               <label htmlFor="service-edit-status">{t(lang, 'status')}</label>
               <select id="service-edit-status" data-testid="service-edit-status"
                 value={editForm.status} onChange={(event) => setEditForm({ ...editForm, status: event.target.value })}>
@@ -368,6 +493,25 @@ export function ServicesPage() {
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+      {assignFor && (
+        <Modal title={`${t(lang, 'assignActionToService')}: ${assignFor.public_id}`} onClose={() => setAssignFor(null)} testId="service-assign-modal">
+          <div className="form-group">
+            <label htmlFor="service-assign-action">{t(lang, 'customerActions')}</label>
+            <select id="service-assign-action" data-testid="service-assign-action" value={assignAction}
+              onChange={(event) => setAssignAction(event.target.value)}>
+              {(['notify', 'throttle', 'suspend', 'resume'] as const).map((action) => (
+                <option key={action} value={action}>{action}</option>
+              ))}
+            </select>
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn-ghost" onClick={() => setAssignFor(null)}>{t(lang, 'cancel')}</button>
+            <button data-testid="service-assign-submit" type="button" className="btn-primary"
+              onClick={assignServiceAction}>{t(lang, 'assignAction')}</button>
+          </div>
+          {assignDone && <p data-testid="service-assign-done" className="success-message">{t(lang, 'assignmentCreated')}</p>}
         </Modal>
       )}
       {deleteTarget && (

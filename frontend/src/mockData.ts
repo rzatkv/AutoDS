@@ -52,6 +52,13 @@ export type ServiceItem = {
   origin?: string
   /** Fallback for the same value when the backend names it `source`. */
   source?: string
+  /** §5 service record fields (widgets round): interface on the device,
+   * router device, shaped bandwidth (Mbps), IP range, interface type. */
+  interface_on_device?: string
+  router_device?: string
+  shaped_bandwidth_mbps?: number | null
+  ip_range?: string
+  interface_type?: 'port-channel' | 'vlan' | 'ethernet'
 }
 
 const GIB = 1024 ** 3
@@ -89,12 +96,12 @@ const SERVICE_USED_BYTES: number[] = (() => {
 })()
 
 const services: ServiceItem[] = [
-  { id: 1, public_id: 'ADS-SRV-2026-000001', status: 'active', package: 'DS-PRO-256', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[0]), customer: 'demo-customer-01', used_bytes: SERVICE_USED_BYTES[0], origin: 'whmcs' },
-  { id: 2, public_id: 'ADS-SRV-2026-000002', status: 'suspended', package: 'DS-PRO-192', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[1]), customer: 'demo-customer-02', used_bytes: SERVICE_USED_BYTES[1], origin: 'whmcs' },
-  { id: 3, public_id: 'ADS-SRV-2026-000003', status: 'active', package: 'DS-PRO-128', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[2]), customer: 'demo-customer-03', used_bytes: SERVICE_USED_BYTES[2], origin: 'whmcs' },
-  { id: 4, public_id: 'ADS-SRV-2026-000004', status: 'active', package: 'DS-STD-80', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[3]), customer: 'demo-customer-04', used_bytes: SERVICE_USED_BYTES[3], origin: 'whmcs' },
-  { id: 5, public_id: 'ADS-SRV-2026-000005', status: 'suspended', package: 'DS-LITE-48', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[4]), customer: 'demo-customer-05', used_bytes: SERVICE_USED_BYTES[4], origin: 'whmcs' },
-  { id: 6, public_id: 'ADS-SRV-2026-000006', status: 'active', package: 'DS-PRO-320', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[5]), customer: 'demo-customer-06', used_bytes: SERVICE_USED_BYTES[5], origin: 'whmcs' },
+  { id: 1, public_id: 'ADS-SRV-2026-000001', status: 'active', package: 'DS-PRO-256', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[0]), customer: 'demo-customer-01', used_bytes: SERVICE_USED_BYTES[0], origin: 'whmcs', interface_on_device: 'Port-channel1', router_device: 'rtr-edge-01', shaped_bandwidth_mbps: 100, ip_range: '10.200.1.0/24', interface_type: 'port-channel' },
+  { id: 2, public_id: 'ADS-SRV-2026-000002', status: 'suspended', package: 'DS-PRO-192', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[1]), customer: 'demo-customer-02', used_bytes: SERVICE_USED_BYTES[1], origin: 'whmcs', interface_on_device: 'GigabitEthernet0/1', router_device: 'rtr-core-01', shaped_bandwidth_mbps: 50, ip_range: '10.200.2.0/24', interface_type: 'ethernet' },
+  { id: 3, public_id: 'ADS-SRV-2026-000003', status: 'active', package: 'DS-PRO-128', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[2]), customer: 'demo-customer-03', used_bytes: SERVICE_USED_BYTES[2], origin: 'whmcs', interface_on_device: 'Vlan100', router_device: 'rtr-edge-01', shaped_bandwidth_mbps: 200, ip_range: '10.200.3.0/24', interface_type: 'vlan' },
+  { id: 4, public_id: 'ADS-SRV-2026-000004', status: 'active', package: 'DS-STD-80', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[3]), customer: 'demo-customer-04', used_bytes: SERVICE_USED_BYTES[3], origin: 'whmcs', interface_on_device: 'GigabitEthernet0/2', router_device: 'rtr-core-01', shaped_bandwidth_mbps: 25, ip_range: '10.200.4.0/24', interface_type: 'ethernet' },
+  { id: 5, public_id: 'ADS-SRV-2026-000005', status: 'suspended', package: 'DS-LITE-48', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[4]), customer: 'demo-customer-05', used_bytes: SERVICE_USED_BYTES[4], origin: 'whmcs', interface_on_device: 'Vlan200', router_device: 'rtr-edge-01', shaped_bandwidth_mbps: 10, ip_range: '10.200.5.0/24', interface_type: 'vlan' },
+  { id: 6, public_id: 'ADS-SRV-2026-000006', status: 'active', package: 'DS-PRO-320', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[5]), customer: 'demo-customer-06', used_bytes: SERVICE_USED_BYTES[5], origin: 'whmcs', interface_on_device: 'Port-channel2', router_device: 'rtr-core-01', shaped_bandwidth_mbps: 500, ip_range: '10.200.6.0/24', interface_type: 'port-channel' },
 ]
 
 /** Used percent per service, derived from quota and used (single source). */
@@ -347,12 +354,12 @@ let mockResetTokens: Record<string, string> = {}
 // truth in production; the demo shows one customer per service). Quotas
 // and used bytes follow the same single-source totals as the services.
 const customers = [
-  { id: 1, whmcs_client_id: 810001, display_name: 'Demo Customer 01', email: 'customer01@example.test', status: 'active' },
-  { id: 2, whmcs_client_id: 810002, display_name: 'Demo Customer 02', email: 'customer02@example.test', status: 'suspended' },
-  { id: 3, whmcs_client_id: 810003, display_name: 'Demo Customer 03', email: 'customer03@example.test', status: 'active' },
-  { id: 4, whmcs_client_id: 810004, display_name: 'Demo Customer 04', email: 'customer04@example.test', status: 'active' },
-  { id: 5, whmcs_client_id: 810005, display_name: 'Demo Customer 05', email: 'customer05@example.test', status: 'suspended' },
-  { id: 6, whmcs_client_id: 810006, display_name: 'Demo Customer 06', email: 'customer06@example.test', status: 'active' },
+  { id: 1, whmcs_client_id: 810001, display_name: 'Demo Customer 01', full_name: 'Demo Customer 01', email: 'customer01@example.test', mobile: '09120000001', whmcs_user_id: 810001, created_at: '2026-11-21T08:00:00Z', status: 'active' },
+  { id: 2, whmcs_client_id: 810002, display_name: 'Demo Customer 02', full_name: 'Demo Customer 02', email: 'customer02@example.test', mobile: '09120000002', whmcs_user_id: 810002, created_at: '2026-11-22T08:00:00Z', status: 'suspended' },
+  { id: 3, whmcs_client_id: 810003, display_name: 'Demo Customer 03', full_name: 'Demo Customer 03', email: 'customer03@example.test', mobile: '09120000003', whmcs_user_id: 810003, created_at: '2026-11-23T08:00:00Z', status: 'active' },
+  { id: 4, whmcs_client_id: 810004, display_name: 'Demo Customer 04', full_name: 'Demo Customer 04', email: 'customer04@example.test', mobile: '09120000004', whmcs_user_id: 810004, created_at: '2026-11-24T08:00:00Z', status: 'active' },
+  { id: 5, whmcs_client_id: 810005, display_name: 'Demo Customer 05', full_name: 'Demo Customer 05', email: 'customer05@example.test', mobile: '09120000005', whmcs_user_id: 810005, created_at: '2026-11-25T08:00:00Z', status: 'suspended' },
+  { id: 6, whmcs_client_id: 810006, display_name: 'Demo Customer 06', full_name: 'Demo Customer 06', email: 'customer06@example.test', mobile: '09120000006', whmcs_user_id: 810006, created_at: '2026-11-26T08:00:00Z', status: 'active' },
 ]
 
 function customerRow(customer: (typeof customers)[number]) {
@@ -382,10 +389,10 @@ function customerDetail(customer: (typeof customers)[number]) {
 
 // Service groups (mock): one group per service at most; a group's
 // default policy is the fallback for members without their own action.
-type MockGroup = { id: number; name: string; description: string; default_policy_id: number | null; member_ids: number[] }
+type MockGroup = { id: number; name: string; description: string; default_policy_id: number | null; member_ids: number[]; action_type: string }
 let mockGroups: MockGroup[] = [
-  { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3] },
-  { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2] },
+  { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend' },
+  { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle' },
 ]
 let nextGroupId = 3
 
@@ -399,6 +406,7 @@ function groupRow(group: MockGroup) {
     id: group.id, name: group.name, description: group.description,
     default_policy_id: group.default_policy_id,
     default_policy_name: policy ? policy.name : null,
+    action_type: group.action_type,
     member_count: group.member_ids.length, is_active: true,
     created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z',
   }
@@ -512,7 +520,62 @@ let nextRoleId = 4
 
 let mockTelegramSettings = { enabled: false, chat_id: '', bot_token_configured: false }
 let mockSmsSettings = { enabled: false, provider: '', sender: '', api_key_configured: false }
-let mockWebhooksSettings = { enabled: false, url: '', events: [] as string[], secret_configured: false }
+export const WEBHOOK_EVENTS = ['usage.push', 'service.created', 'service.suspended', 'service.terminated', 'traffic.purchased'] as const
+// Inbound events the backend accepts from WHMCS (core/models.py
+// INBOUND_WEBHOOK_EVENTS) — a different set from the outbound one; the
+// frontend used to offer the outbound list on both sides, which the
+// backend silently dropped (it only reads accepted_events).
+export const INBOUND_WEBHOOK_EVENTS = ['service.purchased', 'service.cancelled', 'service.suspended', 'client.updated'] as const
+
+// Webhook settings, both directions (brief §9 item 17, user 2026-11-30
+// 16:07): outbound AutoDS -> WHMCS and inbound WHMCS -> AutoDS. The
+// stored shape mirrors the backend contract exactly (GET
+// /settings/webhooks): outbound {enabled, url, secret, secret_configured,
+// events}, inbound {enabled, secret, secret_configured, accepted_events,
+// endpoint_url} — secrets are write-only (read returns null + the
+// *_configured flag, never the value) and there is NO server-side
+// regenerate: a new secret is generated client-side and PUT as `secret`.
+// The inbound receiving URL is server-derived (panel domain +
+// /api/v1/webhooks/inbound) and is computed on read, never stored.
+let mockWebhooksSettings = {
+  enabled: true, url: 'https://mrwhmcs.ir/hooks/autods',
+  events: ['usage.push', 'traffic.purchased'], secret_configured: true,
+  outbound: {
+    enabled: true, url: 'https://mrwhmcs.ir/hooks/autods',
+    secret_configured: true, events: ['usage.push', 'traffic.purchased'],
+  },
+  inbound: {
+    enabled: true, secret_configured: false,
+    accepted_events: ['service.purchased', 'client.updated'],
+  },
+}
+function webhooksOut(): Record<string, unknown> {
+  const endpointUrl = `${mockSiteSettings.panel_domain.replace(/\/+$/, '')}/api/v1/webhooks/inbound`
+  return {
+    outbound: { ...mockWebhooksSettings.outbound, secret: null },
+    inbound: { ...mockWebhooksSettings.inbound, secret: null, endpoint_url: endpointUrl },
+  }
+}
+
+// Webhook delivery log, both directions (brief §9 item 17). Shape
+// mirrors the backend serializer: {items: [{id, direction, event,
+// target_or_source, status, attempts, created_at}]}.
+export type MockWebhookDelivery = {
+  id: number; direction: 'outbound' | 'inbound'; event: string
+  status: 'delivered' | 'failed' | 'pending'; attempts: number
+  created_at: string; target_or_source: string
+}
+let mockWebhookDeliveries: MockWebhookDelivery[] = [
+  { id: 1, direction: 'outbound', event: 'usage.push', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:00:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+  { id: 2, direction: 'outbound', event: 'traffic.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T09:30:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+  { id: 3, direction: 'outbound', event: 'service.suspended', status: 'failed', attempts: 3, created_at: '2026-11-30T08:15:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+  { id: 4, direction: 'outbound', event: 'service.terminated', status: 'pending', attempts: 1, created_at: '2026-11-30T07:00:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+  { id: 5, direction: 'inbound', event: 'service.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:05:00Z', target_or_source: '/api/v1/webhooks/inbound' },
+  { id: 6, direction: 'inbound', event: 'service.cancelled', status: 'delivered', attempts: 2, created_at: '2026-11-30T09:45:00Z', target_or_source: '/api/v1/webhooks/inbound' },
+  { id: 7, direction: 'inbound', event: 'client.updated', status: 'failed', attempts: 3, created_at: '2026-11-30T09:00:00Z', target_or_source: '/api/v1/webhooks/inbound' },
+  { id: 8, direction: 'inbound', event: 'service.suspended', status: 'delivered', attempts: 1, created_at: '2026-11-30T08:30:00Z', target_or_source: '/api/v1/webhooks/inbound' },
+]
+let nextWebhookDeliveryId = 9
 let mockSocialLoginSettings = {
   telegram_enabled: false, telegram_bot_username: '', telegram_bot_token_configured: false,
   google_enabled: false, google_client_id: '', google_client_secret_configured: false,
@@ -578,7 +641,29 @@ function resetMockSystemState(): void {
   nextRoleId = 4
   mockTelegramSettings = { enabled: false, chat_id: '', bot_token_configured: false }
   mockSmsSettings = { enabled: false, provider: '', sender: '', api_key_configured: false }
-  mockWebhooksSettings = { enabled: false, url: '', events: [], secret_configured: false }
+  mockWebhooksSettings = {
+    enabled: true, url: 'https://mrwhmcs.ir/hooks/autods',
+    events: ['usage.push', 'traffic.purchased'], secret_configured: true,
+    outbound: {
+      enabled: true, url: 'https://mrwhmcs.ir/hooks/autods',
+      secret_configured: true, events: ['usage.push', 'traffic.purchased'],
+    },
+    inbound: {
+      enabled: true, secret_configured: false,
+      accepted_events: ['service.purchased', 'client.updated'],
+    },
+  }
+  mockWebhookDeliveries = [
+    { id: 1, direction: 'outbound', event: 'usage.push', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:00:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+    { id: 2, direction: 'outbound', event: 'traffic.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T09:30:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+    { id: 3, direction: 'outbound', event: 'service.suspended', status: 'failed', attempts: 3, created_at: '2026-11-30T08:15:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+    { id: 4, direction: 'outbound', event: 'service.terminated', status: 'pending', attempts: 1, created_at: '2026-11-30T07:00:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+    { id: 5, direction: 'inbound', event: 'service.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:05:00Z', target_or_source: '/api/v1/webhooks/inbound' },
+    { id: 6, direction: 'inbound', event: 'service.cancelled', status: 'delivered', attempts: 2, created_at: '2026-11-30T09:45:00Z', target_or_source: '/api/v1/webhooks/inbound' },
+    { id: 7, direction: 'inbound', event: 'client.updated', status: 'failed', attempts: 3, created_at: '2026-11-30T09:00:00Z', target_or_source: '/api/v1/webhooks/inbound' },
+    { id: 8, direction: 'inbound', event: 'service.suspended', status: 'delivered', attempts: 1, created_at: '2026-11-30T08:30:00Z', target_or_source: '/api/v1/webhooks/inbound' },
+  ]
+  nextWebhookDeliveryId = 9
   mockSocialLoginSettings = {
     telegram_enabled: false, telegram_bot_username: '', telegram_bot_token_configured: false,
     google_enabled: false, google_client_id: '', google_client_secret_configured: false,
@@ -596,8 +681,8 @@ function resetMockSystemState(): void {
 /** Reset round mock state (tests only). */
 export function resetMockRound(): void {
   mockGroups = [
-    { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3] },
-    { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2] },
+    { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend' },
+    { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle' },
   ]
   nextGroupId = 3
   mockRouters = [
@@ -644,6 +729,7 @@ export function resetMockRound(): void {
     if (services[i].package === 'unassigned' || services[i].origin === 'manual') services.splice(i, 1)
   }
   nextServiceSeq = 7
+  resetMockWidgetsRound()
   resetMockSystemState()
 }
 
@@ -672,9 +758,511 @@ function passwordPolicyError(password: string): string | null {
   return null
 }
 
+
+// ---------- widgets + menus + WHMCS round (2026-11-30) ----------
+// Dashboard layout (per admin; the demo keeps it in module state and
+// localStorage, the real backend via GET/PUT /dashboard/layout).
+export const DEFAULT_DASHBOARD_ORDER = [
+  'service-status', 'recent-customers', 'high-usage',
+  'active-devices', 'last-packages', 'hourly-traffic',
+] as const
+export type DashboardWidgetId = (typeof DEFAULT_DASHBOARD_ORDER)[number]
+export type DashboardLayout = {
+  order: string[]
+  sizes: Record<string, { w?: number; h?: number }>
+  collapsed: Record<string, boolean>
+}
+function readStoredLayout(): DashboardLayout | null {
+  try {
+    const raw = window.localStorage.getItem('autods.dashboard.layout')
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as DashboardLayout
+    if (!Array.isArray(parsed.order) || parsed.order.length === 0) return null
+    return {
+      order: parsed.order,
+      sizes: parsed.sizes ?? {},
+      collapsed: parsed.collapsed ?? {},
+    }
+  } catch { return null }
+}
+let mockDashboardLayout: DashboardLayout = readStoredLayout() ?? {
+  order: [...DEFAULT_DASHBOARD_ORDER], sizes: {}, collapsed: {},
+}
+function persistLayout(layout: DashboardLayout): void {
+  mockDashboardLayout = layout
+  try { window.localStorage.setItem('autods.dashboard.layout', JSON.stringify(layout)) } catch { /* non-browser */ }
+}
+
+/** Service-status group of one service (dashboard widget): active /
+ * activating / exhausted (used >= quota) / not-renewed (suspended or
+ * expired). The backend's status strings map the same way. */
+export type ServiceStatusGroup = 'active' | 'activating' | 'exhausted' | 'not-renewed'
+export function serviceStatusGroup(service: ServiceItem): ServiceStatusGroup {
+  if (service.status === 'pending' || service.status === 'activating') return 'activating'
+  if (service.status === 'exhausted' || service.status === 'limited'
+    || (service.monthly_quota_bytes > 0 && (service.used_bytes ?? 0) >= service.monthly_quota_bytes)) return 'exhausted'
+  if (service.status === 'suspended' || service.status === 'expired' || service.status === 'deleted') return 'not-renewed'
+  return 'active'
+}
+
+/** Hourly traffic for today, 00:00 through the current hour. */
+export function hourlyTrafficForToday(): Array<{ hour: string; bytes_total: number }> {
+  const now = new Date()
+  const rows: Array<{ hour: string; bytes_total: number }> = []
+  for (let h = 0; h <= now.getHours(); h++) {
+    const factor = 0.5 + 0.5 * Math.sin((h / 24) * Math.PI * 2 + 1.2) + (h % 3) * 0.12
+    rows.push({ hour: String(h).padStart(2, '0'), bytes_total: Math.round(90 * 1024 ** 3 * Math.max(0.15, factor)) })
+  }
+  return rows
+}
+
+// Customer groups (widgets round): popup CRUD + assigned actions.
+export type MockCustomerGroup = { id: number; name: string; description: string; action_type: string; member_ids: number[] }
+let mockCustomerGroups: MockCustomerGroup[] = [
+  { id: 1, name: 'VIP', description: 'High-value customers', action_type: 'notify', member_ids: [1, 3] },
+  { id: 2, name: 'Standard', description: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6] },
+]
+let nextCustomerGroupId = 3
+// Per-customer / per-service assigned actions (widgets round).
+const mockCustomerActions: Record<number, string[]> = { 1: ['notify'], 3: ['throttle'] }
+const mockServiceActions: Record<number, string[]> = { 3: ['suspend'] }
+
+// Purchased traffic (widgets round).
+let mockPurchasedTraffic = [
+  { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', amount: 1500000, currency: 'toman', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
+  { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', amount: 800000, currency: 'toman', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
+  { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', amount: 500000, currency: 'toman', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
+  { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', amount: 2200000, currency: 'toman', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
+]
+
+// Per-device action shells (widgets round): one shell per action per device.
+export type MockDeviceShell = { id: number; device_id: number; action: string; name: string; content: string; enabled: boolean }
+let mockDeviceShells: MockDeviceShell[] = [
+  { id: 1, device_id: 1, action: 'throttle', name: 'AUTODS-THROTTLE', content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}', enabled: true },
+  { id: 2, device_id: 1, action: 'suspend', name: 'AUTODS-SUSPEND', content: 'tc qdisc add dev {iface} root netem loss 100% # service {service_id}', enabled: true },
+  { id: 3, device_id: 2, action: 'throttle', name: 'AUTODS-THROTTLE', content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}', enabled: true },
+  { id: 4, device_id: 5, action: 'resume', name: 'AUTODS-RESUME', content: 'tc qdisc del dev {iface} root # service {service_id}', enabled: true },
+]
+let nextDeviceShellId = 5
+
+// NfSen consumed traffic (widgets round).
+const mockConsumed = [
+  { id: 1, interface: 'Port-channel1', ip: '10.200.1.10', bytes_total: 107374182400, service_public_id: 'ADS-SRV-2026-000001', created_at: '2026-11-30T08:00:00Z' },
+  { id: 2, interface: 'GigabitEthernet0/1', ip: '10.200.2.20', bytes_total: 53687091200, service_public_id: 'ADS-SRV-2026-000002', created_at: '2026-11-30T08:15:00Z' },
+  { id: 3, interface: 'Vlan100', ip: '10.200.3.30', bytes_total: 75161927680, service_public_id: 'ADS-SRV-2026-000003', created_at: '2026-11-30T09:00:00Z' },
+  { id: 4, interface: 'GigabitEthernet0/2', ip: '10.200.4.40', bytes_total: 32212254720, service_public_id: 'ADS-SRV-2026-000004', created_at: '2026-11-30T09:30:00Z' },
+  { id: 5, interface: 'Vlan200', ip: '10.200.5.50', bytes_total: 21474836480, service_public_id: 'ADS-SRV-2026-000005', created_at: '2026-11-30T10:00:00Z' },
+  { id: 6, interface: 'Port-channel2', ip: '10.200.6.60', bytes_total: 96636764160, service_public_id: 'ADS-SRV-2026-000006', created_at: '2026-11-30T10:30:00Z' },
+]
+function ipToNumber(ip: string): number {
+  const parts = ip.split('.').map(Number)
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return NaN
+  return ((parts[0] * 256 + parts[1]) * 256 + parts[2]) * 256 + parts[3]
+}
+
+// WHMCS module (widgets round): packages, settings, categorized logs.
+let mockWhmcsPackages: Array<{ id: number; name: string; traffic_gb: number; amount: number; currency: string | null }> = [
+  { id: 1, name: 'DS-PRO-256', traffic_gb: 256, amount: 1500000, currency: 'toman' },
+  { id: 2, name: 'DS-PRO-128', traffic_gb: 128, amount: 800000, currency: 'toman' },
+  { id: 3, name: 'DS-STD-80', traffic_gb: 80, amount: 500000, currency: 'toman' },
+  { id: 4, name: 'DS-PRO-320', traffic_gb: 320, amount: 2200000, currency: 'toman' },
+]
+let nextWhmcsPackageId = 5
+let mockWhmcsSettings = {
+  // Backend default: currency is NULL (no hardcoded default — the admin
+  // must choose toman/rial); the three visibility flags default ON.
+  currency: null as 'toman' | 'rial' | null, vat_enabled: false, vat_percent: 10,
+  show_usage_graph: true, show_usage_log: true, show_purchase_log: true,
+}
+
+// Sync interval (brief §9 item 16, user 2026-11-30 16:06): minutes
+// between the WHMCS usage-webhook sync and the NfSen usage pull.
+// Default 5, clamped 1..60; persisted to localStorage in the demo.
+// The contract is GET/PUT /settings/sync-interval {interval_minutes};
+// no last-sync field is exposed by the backend contract, so the mock
+// carries none either (the UI shows one only if the field appears).
+function readStoredSyncInterval(): number {
+  try {
+    // Number(null) is 0, NOT NaN — a missing key must fall back to the
+    // default 5, not clamp to the minimum 1 (probe-caught bug).
+    const raw = window.localStorage.getItem('autods.sync.interval')
+    const n = raw === null ? NaN : Number(raw)
+    return Number.isFinite(n) ? Math.min(60, Math.max(1, Math.floor(n))) : 5
+  } catch { return 5 }
+}
+let mockSyncInterval = readStoredSyncInterval()
+const mockWhmcsLogs = [
+  { id: 1, category: 'purchases', message: 'Customer 01 bought DS-PRO-256 (1,500,000 toman)', created_at: '2026-11-20T10:00:00Z' },
+  { id: 2, category: 'usage', message: 'ADS-SRV-2026-000003 reached 50% of quota', created_at: '2026-11-21T09:00:00Z' },
+  { id: 3, category: 'shape', message: 'Shape 100 Mbps applied to ADS-SRV-2026-000001 on rtr-edge-01', created_at: '2026-11-20T10:05:00Z' },
+  { id: 4, category: 'wallet', message: 'Customer 04 wallet charged 500,000 toman', created_at: '2026-11-26T14:00:00Z' },
+  { id: 5, category: 'actions', message: 'Suspend action executed for ADS-SRV-2026-000002', created_at: '2026-11-25T10:02:00Z' },
+  { id: 6, category: 'errors', message: 'IPPanel SMS send failed once (retried, sent)', created_at: '2026-11-24T09:06:00Z' },
+  { id: 7, category: 'webhook', message: 'WHMCS usage webhook delivered: 6 services, 307.2 GiB', created_at: '2026-11-30T10:00:00Z' },
+  { id: 8, category: 'webhook', message: 'NfSen usage pull finished: 3 sources', created_at: '2026-11-30T10:05:00Z' },
+]
+
+// Web-service API keys for WHMCS (widgets round): secret shown once.
+export type MockApiKey = { id: number; name: string; scopes: string[]; expires_at: string | null; last_used: string | null; created_at: string; prefix: string }
+let mockApiKeys: MockApiKey[] = [
+  { id: 1, name: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c' },
+]
+let nextApiKeyId = 2
+
+/** Reset the widgets-round mock state (tests only). */
+export function resetMockWidgetsRound(): void {
+  mockDashboardLayout = { order: [...DEFAULT_DASHBOARD_ORDER], sizes: {}, collapsed: {} }
+  try { window.localStorage.removeItem('autods.dashboard.layout') } catch { /* non-browser */ }
+  mockCustomerGroups = [
+    { id: 1, name: 'VIP', description: 'High-value customers', action_type: 'notify', member_ids: [1, 3] },
+    { id: 2, name: 'Standard', description: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6] },
+  ]
+  nextCustomerGroupId = 3
+  mockPurchasedTraffic = [
+    { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', amount: 1500000, currency: 'toman', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
+    { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', amount: 800000, currency: 'toman', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
+    { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', amount: 500000, currency: 'toman', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
+    { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', amount: 2200000, currency: 'toman', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
+  ]
+  mockDeviceShells = [
+    { id: 1, device_id: 1, action: 'throttle', name: 'AUTODS-THROTTLE', content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}', enabled: true },
+    { id: 2, device_id: 1, action: 'suspend', name: 'AUTODS-SUSPEND', content: 'tc qdisc add dev {iface} root netem loss 100% # service {service_id}', enabled: true },
+    { id: 3, device_id: 2, action: 'throttle', name: 'AUTODS-THROTTLE', content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}', enabled: true },
+    { id: 4, device_id: 5, action: 'resume', name: 'AUTODS-RESUME', content: 'tc qdisc del dev {iface} root # service {service_id}', enabled: true },
+  ]
+  nextDeviceShellId = 5
+  mockWhmcsPackages = [
+    { id: 1, name: 'DS-PRO-256', traffic_gb: 256, amount: 1500000, currency: 'toman' },
+    { id: 2, name: 'DS-PRO-128', traffic_gb: 128, amount: 800000, currency: 'toman' },
+    { id: 3, name: 'DS-STD-80', traffic_gb: 80, amount: 500000, currency: 'toman' },
+    { id: 4, name: 'DS-PRO-320', traffic_gb: 320, amount: 2200000, currency: 'toman' },
+  ]
+  nextWhmcsPackageId = 5
+  mockWhmcsSettings = {
+    currency: null as 'toman' | 'rial' | null, vat_enabled: false, vat_percent: 10,
+    show_usage_graph: true, show_usage_log: true, show_purchase_log: true,
+  }
+  mockSyncInterval = 5
+  try { window.localStorage.removeItem('autods.sync.interval') } catch { /* non-browser */ }
+  mockApiKeys = [
+    { id: 1, name: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c' },
+  ]
+  nextApiKeyId = 2
+  for (const key of Object.keys(mockCustomerActions)) delete mockCustomerActions[Number(key)]
+  mockCustomerActions[1] = ['notify']
+  mockCustomerActions[3] = ['throttle']
+  for (const key of Object.keys(mockServiceActions)) delete mockServiceActions[Number(key)]
+  mockServiceActions[3] = ['suspend']
+}
+
 export function mockGet(path: string, body?: unknown): unknown {
   const [clean, queryString] = path.split('?')
   const query = new URLSearchParams(queryString || '')
+  // ---------- widgets + menus + WHMCS round (2026-11-30) ----------
+  // Dashboard layout: GET returns the stored layout; PUT replaces it.
+  if (clean === '/dashboard/layout') {
+    if (body) {
+      const b = body as Partial<DashboardLayout>
+      const layout: DashboardLayout = {
+        order: Array.isArray(b.order) && b.order.length ? b.order.filter((id) => (DEFAULT_DASHBOARD_ORDER as readonly string[]).includes(id)) : [...DEFAULT_DASHBOARD_ORDER],
+        sizes: b.sizes ?? mockDashboardLayout.sizes,
+        collapsed: b.collapsed ?? mockDashboardLayout.collapsed,
+      }
+      // Keep any unknown-but-valid widget ids out; defaults fill gaps.
+      for (const id of DEFAULT_DASHBOARD_ORDER) {
+        if (!layout.order.includes(id)) layout.order.push(id)
+      }
+      persistLayout(layout)
+      return { ...layout }
+    }
+    return { ...mockDashboardLayout }
+  }
+  if (clean === '/dashboard/stats') {
+    const active = services.filter((s) => s.status === 'active')
+    const inactive = services.filter((s) => s.status !== 'active')
+    const activeCustomers = new Set(active.map((s) => s.customer).filter(Boolean))
+    const expiredCustomers = new Set(
+      services.filter((s) => s.status === 'suspended' || s.status === 'expired' || s.status === 'deleted')
+        .map((s) => s.customer).filter(Boolean),
+    )
+    return {
+      active_services: active.length,
+      inactive_services: inactive.length,
+      active_customers_with_active_service: activeCustomers.size,
+      customers_with_expired_or_deleted_service: expiredCustomers.size,
+    }
+  }
+  if (clean === '/dashboard/recent-customers') {
+    const rows = [...customers]
+      .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+      .slice(0, 5)
+      .map((c) => ({
+        id: c.id, full_name: c.full_name ?? c.display_name, email: c.email,
+        mobile: c.mobile ?? '', whmcs_user_id: c.whmcs_user_id ?? c.whmcs_client_id,
+        created_at: c.created_at ?? '',
+      }))
+    return { customers: rows }
+  }
+  if (clean === '/dashboard/high-usage-services') {
+    const rows = [...services]
+      .map((s) => ({
+        public_id: s.public_id, customer: s.customer ?? '',
+        used_bytes: s.used_bytes ?? 0, monthly_quota_bytes: s.monthly_quota_bytes,
+        used_percent: usedPercentOf(s), status: s.status,
+      }))
+      .sort((a, b) => b.used_percent - a.used_percent)
+      .slice(0, 6)
+    return { services: rows }
+  }
+  if (clean === '/dashboard/active-devices') {
+    return {
+      devices: devices
+        .filter((d) => d.status === 'active' && (d.role === 'router' || d.role === 'switch'))
+        .map((d) => ({ id: d.id, name: d.hostname, type: d.role, ip: d.address, status: d.status })),
+    }
+  }
+  if (clean === '/dashboard/last-activated-packages') {
+    return {
+      packages: [...mockPurchasedTraffic]
+        .sort((a, b) => b.purchased_at.localeCompare(a.purchased_at))
+        .slice(0, 5)
+        .map((p) => ({
+          id: p.id, name: p.package, customer: p.customer,
+          service_public_id: p.service_public_id, amount: p.amount,
+          currency: p.currency, activated_at: p.purchased_at,
+        })),
+    }
+  }
+  if (clean === '/dashboard/hourly-traffic') {
+    return { hours: hourlyTrafficForToday() }
+  }
+  // Customers CRUD + per-customer actions (before the generic /customers list).
+  if (clean.match(/^\/customers\/\d+\/actions$/)) {
+    const id = Number(clean.split('/')[2])
+    const b = body as { action?: string; actions?: string[] } | undefined
+    const actions = b?.actions ?? (b?.action ? [b.action] : [])
+    mockCustomerActions[id] = actions
+    return { status: 'ok', customer_id: id, actions }
+  }
+  if (clean.match(/^\/customers\/\d+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    const id = Number(clean.split('/').pop())
+    for (let i = customers.length - 1; i >= 0; i--) {
+      if (customers[i].id === id) customers.splice(i, 1)
+    }
+    return { status: 'ok' }
+  }
+  if (clean.match(/^\/customers\/\d+$/) && body) {
+    const id = Number(clean.split('/').pop())
+    const c = customers.find((x) => x.id === id) as unknown as Record<string, unknown> | undefined
+    if (c) {
+      const b = body as Record<string, unknown>
+      for (const key of ['full_name', 'display_name', 'email', 'mobile', 'whmcs_user_id', 'whmcs_client_id', 'status']) {
+        if (b[key] !== undefined) c[key] = b[key]
+      }
+      if (b.full_name !== undefined) c.display_name = b.full_name
+      return { status: 'ok', customer: customerRow(c as never) }
+    }
+    return {}
+  }
+  if (clean === '/customers' && body) {
+    const b = body as { full_name?: string; display_name?: string; email?: string; mobile?: string; whmcs_user_id?: number; whmcs_client_id?: number; status?: string }
+    const id = Math.max(0, ...customers.map((c) => c.id)) + 1
+    const row = {
+      id, whmcs_client_id: b.whmcs_client_id ?? b.whmcs_user_id ?? 810000 + id,
+      display_name: b.full_name ?? b.display_name ?? '', full_name: b.full_name ?? b.display_name ?? '',
+      email: b.email ?? '', mobile: b.mobile ?? '', whmcs_user_id: b.whmcs_user_id ?? b.whmcs_client_id ?? 810000 + id,
+      created_at: new Date().toISOString(), status: b.status ?? 'active',
+    }
+    customers.push(row)
+    return { status: 'created', customer: customerRow(row) }
+  }
+  // Customer groups CRUD.
+  if (clean.match(/^\/customer-groups\/\d+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    const id = Number(clean.split('/').pop())
+    mockCustomerGroups = mockCustomerGroups.filter((g) => g.id !== id)
+    return { status: 'ok' }
+  }
+  if (clean.match(/^\/customer-groups\/\d+$/) && body) {
+    const id = Number(clean.split('/').pop())
+    const g = mockCustomerGroups.find((x) => x.id === id)
+    if (g) {
+      const b = body as { name?: string; description?: string; action_type?: string; actions?: string[]; member_ids?: number[] }
+      if (b.name !== undefined) g.name = b.name
+      if (b.description !== undefined) g.description = b.description
+      if (b.action_type !== undefined) g.action_type = b.action_type
+      if (Array.isArray(b.member_ids)) g.member_ids = b.member_ids
+      return { status: 'ok', group: { ...g, member_count: g.member_ids.length } }
+    }
+    return {}
+  }
+  if (clean === '/customer-groups' && body) {
+    const b = body as { name?: string; description?: string; action_type?: string; member_ids?: number[] }
+    const group: MockCustomerGroup = {
+      id: nextCustomerGroupId, name: b?.name || `Group-${nextCustomerGroupId}`,
+      description: b?.description || '', action_type: b?.action_type || 'notify',
+      member_ids: b?.member_ids ?? [],
+    }
+    nextCustomerGroupId += 1
+    mockCustomerGroups.push(group)
+    return { status: 'created', group: { ...group, member_count: 0 } }
+  }
+  if (clean === '/customer-groups') {
+    return { groups: mockCustomerGroups.map((g) => ({ ...g, member_count: g.member_ids.length })) }
+  }
+  if (clean === '/traffic/purchased') {
+    return { purchases: mockPurchasedTraffic }
+  }
+  // Per-device action shells.
+  if (clean.match(/^\/devices\/[^/]+\/action-shells\/\d+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    const shellId = Number(clean.split('/').pop())
+    mockDeviceShells = mockDeviceShells.filter((x) => x.id !== shellId)
+    return { status: 'ok' }
+  }
+  if (clean.match(/^\/devices\/[^/]+\/action-shells\/\d+$/) && body) {
+    const shellId = Number(clean.split('/').pop())
+    const row = mockDeviceShells.find((x) => x.id === shellId)
+    if (row) {
+      const b = body as Partial<MockDeviceShell>
+      if (b.name !== undefined) row.name = b.name
+      if (b.action !== undefined) row.action = b.action
+      if (b.content !== undefined) row.content = b.content
+      if (b.enabled !== undefined) row.enabled = b.enabled
+      return { status: 'ok', shell: row }
+    }
+    return {}
+  }
+  if (clean.match(/^\/devices\/[^/]+\/action-shells$/) && body) {
+    const deviceId = Number(clean.split('/')[2])
+    const b = body as { action?: string; name?: string; content?: string; enabled?: boolean }
+    const row: MockDeviceShell = {
+      id: nextDeviceShellId, device_id: deviceId, action: b?.action || 'notify',
+      name: b?.name || `AUTODS-${(b?.action || 'notify').toUpperCase()}`,
+      content: b?.content || '', enabled: b?.enabled ?? true,
+    }
+    nextDeviceShellId += 1
+    mockDeviceShells.push(row)
+    return { status: 'created', shell: row }
+  }
+  if (clean.match(/^\/devices\/[^/]+\/action-shells$/)) {
+    const deviceId = Number(clean.split('/')[2])
+    return { shells: mockDeviceShells.filter((x) => x.device_id === deviceId) }
+  }
+  // NfSen consumed traffic with filters.
+  if (clean === '/nfsen/consumed') {
+    const iface = (query.get('interface') || '').toLowerCase()
+    const ip = query.get('ip') || ''
+    const start = query.get('ip_start') || ''
+    const end = query.get('ip_end') || ''
+    const startN = start ? ipToNumber(start) : NaN
+    const endN = end ? ipToNumber(end) : NaN
+    return {
+      rows: mockConsumed.filter((row) =>
+        (!iface || row.interface.toLowerCase().includes(iface))
+        && (!ip || row.ip === ip)
+        && (!Number.isFinite(startN) || ipToNumber(row.ip) >= startN)
+        && (!Number.isFinite(endN) || ipToNumber(row.ip) <= endN)),
+    }
+  }
+  if (clean === '/actions/log') {
+    return {
+      logs: shellExecutions.map((e) => ({
+        id: e.id, action: e.template, device: e.device, service: e.service,
+        status: e.status, created_at: e.created_at,
+      })),
+    }
+  }
+  // WHMCS module: packages, settings, logs, info.
+  if (clean.match(/^\/whmcs\/module\/packages\/\d+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    const id = Number(clean.split('/').pop())
+    mockWhmcsPackages = mockWhmcsPackages.filter((p) => p.id !== id)
+    return { status: 'ok' }
+  }
+  if (clean.match(/^\/whmcs\/module\/packages\/\d+$/) && body) {
+    const id = Number(clean.split('/').pop())
+    const p = mockWhmcsPackages.find((x) => x.id === id)
+    if (p) {
+      const b = body as Partial<typeof mockWhmcsPackages[number]>
+      if (b.name !== undefined) p.name = b.name
+      if (b.traffic_gb !== undefined) p.traffic_gb = b.traffic_gb
+      if (b.amount !== undefined) p.amount = b.amount
+      if (b.currency !== undefined) p.currency = b.currency
+      return { status: 'ok', package: p }
+    }
+    return {}
+  }
+  if (clean === '/whmcs/module/packages' && body) {
+    const b = body as { name?: string; traffic_gb?: number; amount?: number; currency?: string }
+    const p: { id: number; name: string; traffic_gb: number; amount: number; currency: string | null } = { id: nextWhmcsPackageId, name: b?.name || `PKG-${nextWhmcsPackageId}`, traffic_gb: b?.traffic_gb ?? 0, amount: b?.amount ?? 0, currency: b?.currency || mockWhmcsSettings.currency }
+    nextWhmcsPackageId += 1
+    mockWhmcsPackages.push(p)
+    return { status: 'created', package: p }
+  }
+  if (clean === '/whmcs/module/packages') return { packages: mockWhmcsPackages }
+  if (clean === '/settings/sync-interval') {
+    if (body) {
+      const b = body as { interval_minutes?: number }
+      const n = Math.floor(b?.interval_minutes ?? mockSyncInterval)
+      mockSyncInterval = Number.isFinite(n) ? Math.min(60, Math.max(1, n)) : mockSyncInterval
+      try { window.localStorage.setItem('autods.sync.interval', String(mockSyncInterval)) } catch { /* non-browser */ }
+      return { interval_minutes: mockSyncInterval }
+    }
+    return { interval_minutes: mockSyncInterval }
+  }
+  if (clean === '/whmcs/module/settings') {
+    if (body) {
+      const b = body as Partial<typeof mockWhmcsSettings>
+      if (b.currency === 'toman' || b.currency === 'rial' || b.currency === null) mockWhmcsSettings.currency = b.currency
+      if (b.vat_enabled !== undefined) mockWhmcsSettings.vat_enabled = b.vat_enabled
+      if (b.vat_percent !== undefined) mockWhmcsSettings.vat_percent = b.vat_percent
+      if (b.show_usage_graph !== undefined) mockWhmcsSettings.show_usage_graph = b.show_usage_graph
+      if (b.show_usage_log !== undefined) mockWhmcsSettings.show_usage_log = b.show_usage_log
+      if (b.show_purchase_log !== undefined) mockWhmcsSettings.show_purchase_log = b.show_purchase_log
+      return { ...mockWhmcsSettings }
+    }
+    return { ...mockWhmcsSettings }
+  }
+  if (clean === '/whmcs/module/logs') {
+    const category = query.get('category') || ''
+    return { logs: mockWhmcsLogs.filter((l) => !category || l.category === category) }
+  }
+  if (clean === '/whmcs/module/info') {
+    return { version: '1.1.0', filename: 'autods-whmcs-module-1.1.0.zip', name: 'AutoDS Traffic WHMCS Module' }
+  }
+  // Web-service API keys.
+  if (clean.match(/^\/settings\/api-keys\/\d+\/rotate$/)) {
+    const id = Number(clean.split('/')[3])
+    const key = mockApiKeys.find((k) => k.id === id)
+    if (!key) throw new Error('api key not found')
+    const secret = `autods_live_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`
+    key.prefix = secret.slice(0, 16)
+    return { status: 'ok', key, secret }
+  }
+  if (clean.match(/^\/settings\/api-keys\/\d+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    const id = Number(clean.split('/').pop())
+    mockApiKeys = mockApiKeys.filter((k) => k.id !== id)
+    return { status: 'ok' }
+  }
+  if (clean === '/settings/api-keys' && body) {
+    const b = body as { name?: string; scopes?: string[]; expires_at?: string | null }
+    const secret = `autods_live_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`
+    const key: MockApiKey = {
+      id: nextApiKeyId, name: b?.name || `Key ${nextApiKeyId}`,
+      scopes: b?.scopes ?? ['services.read'], expires_at: b?.expires_at ?? null,
+      last_used: null, created_at: new Date().toISOString(), prefix: secret.slice(0, 16),
+    }
+    nextApiKeyId += 1
+    mockApiKeys.push(key)
+    return { status: 'created', key, secret }
+  }
+  if (clean === '/settings/api-keys') return { keys: mockApiKeys }
+  // Per-service action assignment.
+  if (clean.match(/^\/services\/\d+\/actions$/)) {
+    const id = Number(clean.split('/')[2])
+    const b = body as { action?: string; actions?: string[] } | undefined
+    const actions = b?.actions ?? (b?.action ? [b.action] : [])
+    mockServiceActions[id] = actions
+    return { status: 'ok', service_id: id, actions }
+  }
   // Specific write/dry-run actions first: the generic list branches below
   // would otherwise swallow them (e.g. '/nfsen-sources/create' contains
   // '/nfsen-sources').
@@ -919,11 +1507,11 @@ export function mockGet(path: string, body?: unknown): unknown {
     return { status: 'ok' }
   }
   if (clean.includes('/service-groups/create')) {
-    const b = body as { name?: string; description?: string; default_policy_id?: number | null } | undefined
+    const b = body as { name?: string; description?: string; default_policy_id?: number | null; action_type?: string } | undefined
     const group: MockGroup = {
       id: nextGroupId, name: b?.name || `Group-${nextGroupId}`,
       description: b?.description || '', default_policy_id: b?.default_policy_id ?? null,
-      member_ids: [],
+      member_ids: [], action_type: b?.action_type || 'notify',
     }
     nextGroupId += 1
     mockGroups.push(group)
@@ -933,6 +1521,13 @@ export function mockGet(path: string, body?: unknown): unknown {
     const groupId = Number(clean.split('/')[2])
     const group = mockGroups.find((g) => g.id === groupId)
     if (!group) return {}
+    if (body && !(body as { _method?: string })._method) {
+      const b = body as { name?: string; description?: string; default_policy_id?: number | null; action_type?: string }
+      if (b.name !== undefined) group.name = b.name
+      if (b.description !== undefined) group.description = b.description
+      if (b.default_policy_id !== undefined) group.default_policy_id = b.default_policy_id
+      if (b.action_type !== undefined) group.action_type = b.action_type
+    }
     return {
       group: {
         ...groupRow(group),
@@ -1137,7 +1732,18 @@ export function mockGet(path: string, body?: unknown): unknown {
     const customer = customers.find((c) => c.id === id)
     return customer ? { customer: customerDetail(customer) } : {}
   }
-  if (clean.includes('/customers')) return { customers: customers.map(customerRow) }
+  if (clean.includes('/customers')) {
+    const q = (query.get('q') || '').toLowerCase()
+    const status = query.get('status') || ''
+    return {
+      customers: customers.map(customerRow).filter((c) =>
+        (!q || String(c.display_name ?? '').toLowerCase().includes(q)
+          || String(c.email ?? '').toLowerCase().includes(q)
+          || String(c.mobile ?? '').includes(q)
+          || String(c.whmcs_user_id ?? '').includes(q))
+        && (!status || c.status === status)),
+    }
+  }
   if (clean.includes('/usage/dashboard')) {
     return { service: { id: 1, public_id: 'ADS-SRV-2026-000001' }, summary, charts: series, alerts }
   }
@@ -1151,7 +1757,7 @@ export function mockGet(path: string, body?: unknown): unknown {
   // removes. A body distinguishes a write from the plain GET list/single
   // reads below (apiGet calls mockGet with no body).
   if (clean === '/services' && body && !(body as { _method?: string })._method) {
-    const b = body as { public_id?: string; package?: string; monthly_quota_bytes?: number; monthly_quota_gb?: number; customer?: string; customer_name?: string; customer_id?: number | string; status?: string; origin?: string }
+    const b = body as { public_id?: string; package?: string; monthly_quota_bytes?: number; monthly_quota_gb?: number; customer?: string; customer_name?: string; customer_id?: number | string; status?: string; origin?: string; interface_on_device?: string; router_device?: string; shaped_bandwidth_mbps?: number | null; ip_range?: string; interface_type?: 'port-channel' | 'vlan' | 'ethernet' }
     const quota = b.monthly_quota_bytes
       ?? (b.monthly_quota_gb !== undefined ? gib(b.monthly_quota_gb) : gib(32))
     // Backend manual-create contract: the server sets status 'pending'
@@ -1165,6 +1771,9 @@ export function mockGet(path: string, body?: unknown): unknown {
       customer: b.customer_name ?? b.customer
         ?? (b.customer_id !== undefined ? `WHMCS #${b.customer_id}` : ''),
       used_bytes: 0, origin: b.origin || 'manual',
+      interface_on_device: b.interface_on_device, router_device: b.router_device,
+      shaped_bandwidth_mbps: b.shaped_bandwidth_mbps ?? null,
+      ip_range: b.ip_range, interface_type: b.interface_type,
     }
     nextManualServiceId += 1
     services.push(service)
@@ -1190,7 +1799,12 @@ export function mockGet(path: string, body?: unknown): unknown {
       return { status: 'ok' }
     }
     if (body && service) {
-      const b = body as { package?: string; monthly_quota_bytes?: number; monthly_quota_gb?: number; customer?: string; status?: string }
+      const b = body as { package?: string; monthly_quota_bytes?: number; monthly_quota_gb?: number; customer?: string; status?: string; interface_on_device?: string; router_device?: string; shaped_bandwidth_mbps?: number | null; ip_range?: string; interface_type?: 'port-channel' | 'vlan' | 'ethernet' }
+      if (b.interface_on_device !== undefined) service.interface_on_device = b.interface_on_device
+      if (b.router_device !== undefined) service.router_device = b.router_device
+      if (b.shaped_bandwidth_mbps !== undefined) service.shaped_bandwidth_mbps = b.shaped_bandwidth_mbps
+      if (b.ip_range !== undefined) service.ip_range = b.ip_range
+      if (b.interface_type !== undefined) service.interface_type = b.interface_type
       if (b.package !== undefined) service.package = b.package
       if (b.monthly_quota_bytes !== undefined) service.monthly_quota_bytes = b.monthly_quota_bytes
       if (b.monthly_quota_gb !== undefined) service.monthly_quota_bytes = gib(b.monthly_quota_gb)
@@ -1357,15 +1971,102 @@ export function mockGet(path: string, body?: unknown): unknown {
     return { ...mockSmsSettings }
   }
   if (clean.includes('/settings/sms')) return { ...mockSmsSettings }
-  if (clean.includes('/settings/webhooks/update')) {
-    const b = body as { enabled?: boolean; url?: string; events?: string[]; secret?: string } | undefined
-    if (b?.enabled !== undefined) mockWebhooksSettings.enabled = b.enabled
-    if (b?.url !== undefined) mockWebhooksSettings.url = b.url
-    if (Array.isArray(b?.events)) mockWebhooksSettings.events = [...b.events]
-    if (b?.secret) mockWebhooksSettings.secret_configured = true
-    return { ...mockWebhooksSettings }
+  if (clean === '/settings/webhooks/test-send') {
+    // Backend contract (test_send_webhook): POST {event} (required,
+    // one of the outbound events) -> {ok, status, error}.
+    const event = (body as { event?: string } | undefined)?.event ?? ''
+    if (!(WEBHOOK_EVENTS as readonly string[]).includes(event)) {
+      return { ok: false, status: null, error: `unknown outbound event: ${event}` }
+    }
+    const out = mockWebhooksSettings.outbound
+    if (!out.enabled) {
+      return { ok: false, status: null, error: 'outbound webhooks disabled' }
+    }
+    if (!out.url) {
+      return { ok: false, status: null, error: 'outbound webhook url not configured' }
+    }
+    mockWebhookDeliveries = [
+      {
+        id: nextWebhookDeliveryId, direction: 'outbound', event,
+        status: 'delivered', attempts: 1, created_at: new Date().toISOString(), target_or_source: out.url,
+      },
+      ...mockWebhookDeliveries,
+    ]
+    nextWebhookDeliveryId += 1
+    return { ok: true, status: 200, error: null }
   }
-  if (clean.includes('/settings/webhooks')) return { ...mockWebhooksSettings }
+  if (clean === '/settings/webhooks/deliveries') {
+    const direction = query.get('direction') || ''
+    const event = query.get('event') || ''
+    const status = query.get('status') || ''
+    return {
+      items: mockWebhookDeliveries.filter((d) =>
+        (!direction || d.direction === direction)
+        && (!event || d.event === event)
+        && (!status || d.status === status)),
+    }
+  }
+  if (clean === '/settings/webhooks' && body) {
+    const b = body as {
+      enabled?: boolean; url?: string; events?: string[]; secret?: string
+      outbound?: { enabled?: boolean; url?: string; events?: string[]; secret?: string }
+      inbound?: { enabled?: boolean; accepted_events?: string[]; secret?: string }
+    } | undefined
+    // Secrets are write-only: a PUT stores the value (secret_configured)
+    // and NEVER returns it — exactly like the backend. There is no
+    // regenerate_secret on the backend (the field is dropped by the
+    // serializer); the frontend generates the new secret client-side
+    // and PUTs it as `secret`.
+    if (b?.outbound) {
+      const o = mockWebhooksSettings.outbound
+      if (b.outbound.enabled !== undefined) o.enabled = b.outbound.enabled
+      if (b.outbound.url !== undefined) o.url = b.outbound.url
+      if (Array.isArray(b.outbound.events)) o.events = [...b.outbound.events]
+      if (b.outbound.secret) o.secret_configured = true
+      mockWebhooksSettings.enabled = o.enabled
+      mockWebhooksSettings.url = o.url
+      mockWebhooksSettings.events = [...o.events]
+      mockWebhooksSettings.secret_configured = o.secret_configured
+    }
+    if (b?.inbound) {
+      const i = mockWebhooksSettings.inbound
+      if (b.inbound.enabled !== undefined) i.enabled = b.inbound.enabled
+      if (Array.isArray(b.inbound.accepted_events)) i.accepted_events = [...b.inbound.accepted_events]
+      if (b.inbound.secret) i.secret_configured = true
+    }
+    // Legacy flat shape also accepted (treated as outbound, like the backend).
+    if (b?.enabled !== undefined && !b?.outbound) mockWebhooksSettings.enabled = b.enabled
+    if (b?.url !== undefined && !b?.outbound) mockWebhooksSettings.url = b.url
+    if (Array.isArray(b?.events) && !b?.outbound) mockWebhooksSettings.events = [...b.events]
+    if (b?.secret && !b?.outbound) mockWebhooksSettings.secret_configured = true
+    return { ...webhooksOut() }
+  }
+  if (clean.includes('/settings/webhooks/update')) {
+    const b = body as { enabled?: boolean; url?: string; events?: string[]; secret?: string; outbound?: { enabled?: boolean; url?: string; events?: string[]; secret?: string }; inbound?: { enabled?: boolean; accepted_events?: string[]; secret?: string } } | undefined
+    if (b?.outbound) {
+      const o = mockWebhooksSettings.outbound
+      if (b.outbound.enabled !== undefined) o.enabled = b.outbound.enabled
+      if (b.outbound.url !== undefined) o.url = b.outbound.url
+      if (Array.isArray(b.outbound.events)) o.events = [...b.outbound.events]
+      if (b.outbound.secret) o.secret_configured = true
+      mockWebhooksSettings.enabled = o.enabled
+      mockWebhooksSettings.url = o.url
+      mockWebhooksSettings.events = [...o.events]
+      mockWebhooksSettings.secret_configured = o.secret_configured
+    }
+    if (b?.inbound) {
+      const i = mockWebhooksSettings.inbound
+      if (b.inbound.enabled !== undefined) i.enabled = b.inbound.enabled
+      if (Array.isArray(b.inbound.accepted_events)) i.accepted_events = [...b.inbound.accepted_events]
+      if (b.inbound.secret) i.secret_configured = true
+    }
+    if (b?.enabled !== undefined && !b?.outbound) mockWebhooksSettings.enabled = b.enabled
+    if (b?.url !== undefined && !b?.outbound) mockWebhooksSettings.url = b.url
+    if (Array.isArray(b?.events) && !b?.outbound) mockWebhooksSettings.events = [...b.events]
+    if (b?.secret && !b?.outbound) mockWebhooksSettings.secret_configured = true
+    return { ...webhooksOut() }
+  }
+  if (clean.includes('/settings/webhooks')) return { ...webhooksOut() }
   if (clean.includes('/settings/social-login/update')) {
     const b = body as { telegram_enabled?: boolean; telegram_bot_username?: string; telegram_bot_token?: string; google_enabled?: boolean; google_client_id?: string; google_client_secret?: string } | undefined
     if (b?.telegram_enabled !== undefined) mockSocialLoginSettings.telegram_enabled = b.telegram_enabled

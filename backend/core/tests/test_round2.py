@@ -565,8 +565,10 @@ class SettingsLanguagesTests(BaseRound2):
         self.assertEqual(langs["en"]["direction"], "ltr")
         # Regenerated 2026-11-30 from frontend/src/i18n.ts (was 246 — the
         # seed had gone stale as B/C added keys; see
-        # backend/scripts/regenerate_languages_seed.py).
-        self.assertEqual(len(langs["fa"]["strings"]), 493)
+        # backend/scripts/regenerate_languages_seed.py). Re-regenerated
+        # 2026-11-30 by the round-3 frontend work (new dashboard/menus/
+        # WHMCS pages added keys): 493 -> 677.
+        self.assertEqual(len(langs["fa"]["strings"]), 677)
         self.assertEqual(langs["fa"]["strings"]["dashboard"], "داشبورد")
         created = self.client.post(
             "/api/v1/languages/create",

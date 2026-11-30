@@ -24,13 +24,13 @@ describe('demo login page (2026-11-29 redirect)', () => {
     window.location.hash = ''
     render(<App />)
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
-    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-summary')).not.toBeInTheDocument()
   })
 
   it('redirects an unauthenticated demo visit to the dashboard back to login', () => {
     renderDemo('dashboard')
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
-    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-summary')).not.toBeInTheDocument()
   })
 
   it('renders the hero, the glass form, language/theme controls and the shown demo credentials', () => {
@@ -57,7 +57,7 @@ describe('demo login page (2026-11-29 redirect)', () => {
   it('opens the dashboard with the demo credentials', async () => {
     renderDemo('login')
     fireEvent.click(screen.getByTestId('login-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
     expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
   })
@@ -70,7 +70,7 @@ describe('demo login page (2026-11-29 redirect)', () => {
     await waitFor(() => expect(screen.getByTestId('login-error')).toBeInTheDocument())
     expect(screen.getByTestId('login-error')).toHaveTextContent('نام کاربری یا رمز عبور نادرست است')
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
-    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-summary')).not.toBeInTheDocument()
     expect(window.localStorage.getItem('autods.token')).toBeNull()
   })
 
@@ -106,7 +106,7 @@ describe('demo login page (2026-11-29 redirect)', () => {
   it('returns to the login page on sign-out in demo mode', async () => {
     renderDemo('login')
     fireEvent.click(screen.getByTestId('login-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     // LMP parity: logout lives in the profile menu, not the topbar.
     fireEvent.click(screen.getByTestId('profile-menu-button'))
     fireEvent.click(screen.getByTestId('logout'))

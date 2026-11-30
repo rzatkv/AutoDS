@@ -6,6 +6,7 @@ import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { registerCustomLanguage, strings, type Lang, type TranslationKey, unregisterCustomLanguage } from '../i18n'
 import { t } from '../i18n'
+import { INBOUND_WEBHOOK_EVENTS, WEBHOOK_EVENTS } from '../mockData'
 import { LoadState, PageIntro } from './shared'
 import { type FormEvent } from 'react'
 import { useEffect, useState } from 'react'
@@ -348,68 +349,302 @@ function SmsSection({ lang }: { lang: Lang }) {
 }
 
 function WebhooksSection({ lang }: { lang: Lang }) {
-  const fallback = { enabled: false, url: '', events: [] as string[], secret_configured: false }
-  const { data, loading, error, retry } = useLiveQuery<typeof fallback>('/settings/webhooks', fallback)
-  const cfg = { ...fallback, ...data, events: data.events ?? [] }
-  const [enabled, setEnabled] = useState(false)
-  const [url, setUrl] = useState('')
-  const [events, setEvents] = useState('')
-  const [secret, setSecret] = useState('')
+  // Both directions (brief §9 item 17): outbound AutoDS -> WHMCS and
+  // inbound WHMCS -> AutoDS, plus the delivery log for both. Wired to
+  // GET/PUT /settings/webhooks (exact path), POST
+  // /settings/webhooks/test-send and GET /settings/webhooks/deliveries.
+  // Backend contract (GET /settings/webhooks): outbound {enabled, url,
+  // secret: null, secret_configured, events}; inbound {enabled, secret:
+  // null, secret_configured, accepted_events, endpoint_url}. Secrets are
+  // write-only and there is NO server-side regenerate — a new secret is
+  // generated here and PUT as `secret`, then shown once from local state.
+  type WebhookOutbound = { enabled: boolean; url: string; secret_configured: boolean; events: string[] }
+  type WebhookInbound = { enabled: boolean; secret_configured: boolean; accepted_events: string[]; endpoint_url: string }
+  type WebhookShape = {
+    outbound?: WebhookOutbound; inbound?: WebhookInbound
+  }
+  const fallback: WebhookShape = {
+    outbound: { enabled: false, url: '', secret_configured: false, events: [] },
+    inbound: { enabled: false, secret_configured: false, accepted_events: [], endpoint_url: '' },
+  }
+  const { data, loading, error, retry } = useLiveQuery<WebhookShape>('/settings/webhooks', fallback)
+  const out = data.outbound ?? fallback.outbound!
+  const inc = data.inbound ?? fallback.inbound!
+  const [outEnabled, setOutEnabled] = useState<boolean | null>(null)
+  const [outUrl, setOutUrl] = useState<string | null>(null)
+  const [outEvents, setOutEvents] = useState<string[] | null>(null)
+  const [outSecret, setOutSecret] = useState('')
+  const [outSecretNew, setOutSecretNew] = useState<string | null>(null)
+  const [inEnabled, setInEnabled] = useState<boolean | null>(null)
+  const [inEvents, setInEvents] = useState<string[] | null>(null)
+  const [inSecret, setInSecret] = useState('')
+  const [inSecretNew, setInSecretNew] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-
+  const [testResult, setTestResult] = useState<{ ok: boolean; detail: string } | null>(null)
+  const [testError, setTestError] = useState<string | null>(null)
+  // Delivery-log filters (live query: the mock filters server-side).
+  const [filterDirection, setFilterDirection] = useState('')
+  const [filterEvent, setFilterEvent] = useState('')
+  const [filterStatus, setFilterStatus] = useState('')
+  const deliveryParams = new URLSearchParams()
+  if (filterDirection) deliveryParams.set('direction', filterDirection)
+  if (filterEvent) deliveryParams.set('event', filterEvent)
+  if (filterStatus) deliveryParams.set('status', filterStatus)
+  const deliveryQuery = deliveryParams.toString()
+  type DeliveryRow = { id: number; direction: string; event: string; status: string; attempts: number; created_at: string; target_or_source: string }
+  const deliveries = useLiveQuery<{ items: DeliveryRow[] }>(
+    `/settings/webhooks/deliveries${deliveryQuery ? `?${deliveryQuery}` : ''}`, { items: [] },
+  )
+  const cfgOutEnabled = outEnabled ?? out.enabled
+  const cfgOutUrl = outUrl ?? out.url
+  const cfgOutEvents = outEvents ?? out.events
+  const cfgInEnabled = inEnabled ?? inc.enabled
+  const cfgInEvents = inEvents ?? inc.accepted_events
+  const toggleEvent = (list: string[], event: string, set: (next: string[]) => void) => {
+    set(list.includes(event) ? list.filter((e) => e !== event) : [...list, event])
+  }
   async function save() {
     setSaved(false)
     setSaveError(null)
     try {
-      await apiPut('/settings/webhooks/update', {
-        enabled, url: url || cfg.url,
-        events: (events || cfg.events.join(', ')).split(',').map((e) => e.trim()).filter(Boolean),
-        ...(secret ? { secret } : {}),
+      await apiPut('/settings/webhooks', {
+        outbound: {
+          enabled: cfgOutEnabled, url: cfgOutUrl, events: cfgOutEvents,
+          ...(outSecret ? { secret: outSecret } : {}),
+        },
+        inbound: {
+          enabled: cfgInEnabled, accepted_events: cfgInEvents,
+          ...(inSecret ? { secret: inSecret } : {}),
+        },
       })
-      setSecret('')
+      setOutSecret('')
+      setInSecret('')
       setSaved(true)
       retry()
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : String(err))
     }
   }
-
+  async function regenerate(side: 'outbound' | 'inbound') {
+    // No server-side regenerate exists: the backend only accepts a new
+    // secret value via PUT {secret}. Generate one locally, PUT it, and
+    // show it once from local state (the server never returns it).
+    setSaveError(null)
+    const bytes = new Uint8Array(16)
+    crypto.getRandomValues(bytes)
+    const secret = `whsec_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
+    try {
+      await apiPut('/settings/webhooks', { [side]: { secret } })
+      if (side === 'outbound') setOutSecretNew(secret)
+      else setInSecretNew(secret)
+      retry()
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err))
+    }
+  }
+  async function testSend() {
+    setTestResult(null)
+    setTestError(null)
+    try {
+      // Backend contract: POST {event} (required) -> {ok, status, error}.
+      const result = await apiPost<{ ok: boolean; status: number | null; error: string | null }>(
+        '/settings/webhooks/test-send', { event: 'usage.push' },
+      )
+      setTestResult({ ok: result.data.ok === true, detail: result.data.error || (result.data.status !== null ? `HTTP ${result.data.status}` : '') })
+      deliveries.retry()
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : String(err))
+    }
+  }
+  async function copyInboundUrl() {
+    const url = inc.endpoint_url
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url)
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
+  const eventBoxes = (side: 'outbound' | 'inbound', list: string[], set: (next: string[]) => void) => (
+    <div className="chip-row" data-testid={`webhook-${side}-events`}>
+      {(side === 'outbound' ? WEBHOOK_EVENTS : INBOUND_WEBHOOK_EVENTS).map((event) => (
+        <label key={event} className={`chip${list.includes(event) ? ' active' : ''}`}>
+          <input
+            type="checkbox"
+            data-testid={`webhook-${side}-event-${event}`}
+            checked={list.includes(event)}
+            onChange={() => toggleEvent(list, event, set)}
+          />
+          {' '}{event}
+        </label>
+      ))}
+    </div>
+  )
   return (
     <section data-testid="webhooks-settings-section" className="glass-card chart-card" aria-label={t(lang, 'webhookSettings')}>
       <h3 className="chart-title">{t(lang, 'webhookSettings')}</h3>
       <LoadState loading={loading} error={error} onRetry={retry} />
       {!loading && !error && (
-        <form className="settings-form" onSubmit={(event: FormEvent) => { event.preventDefault(); save() }}>
-          <div className="form-group">
-            <label>
-              <input type="checkbox" checked={enabled || cfg.enabled} onChange={(event) => setEnabled(event.target.checked)} />
-              {' '}{t(lang, 'enabled')}
-            </label>
+        <>
+          <div data-testid="webhooks-outbound">
+            <h4 className="chart-title">{t(lang, 'webhookOutbound')}</h4>
+            <p className="settings-meta">{t(lang, 'webhookOutboundHint')}</p>
+            <div className="form-group">
+              <label>
+                <input type="checkbox" data-testid="webhook-outbound-enabled"
+                  checked={cfgOutEnabled} onChange={(event) => setOutEnabled(event.target.checked)} />
+                {' '}{t(lang, 'enabled')}
+              </label>
+            </div>
+            <div className="form-group">
+              <label htmlFor="webhook-outbound-url">{t(lang, 'webhookUrl')}</label>
+              <input id="webhook-outbound-url" data-testid="webhook-outbound-url" value={cfgOutUrl}
+                onChange={(event) => setOutUrl(event.target.value)} placeholder="https://example.com/hook" inputMode="url" />
+            </div>
+            <div className="form-group">
+              <span className="form-label">{t(lang, 'webhookEvents')}</span>
+              {eventBoxes('outbound', cfgOutEvents, setOutEvents)}
+            </div>
+            <div className="form-group">
+              <label htmlFor="webhook-outbound-secret">{t(lang, 'webhookSecret')}</label>
+              <input id="webhook-outbound-secret" data-testid="webhook-outbound-secret" type="password" value={outSecret}
+                onChange={(event) => setOutSecret(event.target.value)} autoComplete="new-password"
+                placeholder={out.secret_configured ? '••••••••' : ''} />
+              <SecretFlag configured={out.secret_configured} lang={lang} />
+              <p className="settings-meta">{t(lang, 'secretHint')}</p>
+              <button type="button" data-testid="webhook-outbound-regenerate" className="btn-ghost"
+                onClick={() => regenerate('outbound')}>{t(lang, 'webhookRegenerate')}</button>
+              {outSecretNew && (
+                <p data-testid="webhook-outbound-secret-new" className="success-message" role="status">
+                  {t(lang, 'webhookSecretNew')}<br />
+                  <span className="key-cell">{outSecretNew}</span>
+                </p>
+              )}
+            </div>
+            <div className="toolbar">
+              <button type="button" data-testid="webhook-test-send" className="btn-ghost"
+                onClick={testSend}>{t(lang, 'webhookTestSend')}</button>
+            </div>
+            {testResult && (
+              <p data-testid="webhook-test-result" role="status"
+                className={testResult.ok ? 'success-message' : 'error-message'}>
+                {testResult.ok ? t(lang, 'webhookTestOk') : t(lang, 'webhookTestFailed')}
+                {testResult.detail ? ` — ${testResult.detail}` : ''}
+              </p>
+            )}
+            {testError && (
+              <p data-testid="webhook-test-error" role="alert" className="error-message">
+                {t(lang, 'loadError')}: {testError}
+              </p>
+            )}
           </div>
-          <div className="form-group">
-            <label htmlFor="webhook-url">{t(lang, 'webhookUrl')}</label>
-            <input id="webhook-url" data-testid="webhook-url" value={url || cfg.url}
-              onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com/hook" inputMode="url" />
+          <div data-testid="webhooks-inbound">
+            <h4 className="chart-title">{t(lang, 'webhookInbound')}</h4>
+            <p className="settings-meta">{t(lang, 'webhookInboundHint')}</p>
+            <div className="form-group">
+              <label>
+                <input type="checkbox" data-testid="webhook-inbound-enabled"
+                  checked={cfgInEnabled} onChange={(event) => setInEnabled(event.target.checked)} />
+                {' '}{t(lang, 'enabled')}
+              </label>
+            </div>
+            <div className="form-group">
+              <label htmlFor="webhook-inbound-url">{t(lang, 'webhookUrl')}</label>
+              <input id="webhook-inbound-url" data-testid="webhook-inbound-url" value={inc.endpoint_url}
+                readOnly className="key-cell" />
+              <button type="button" data-testid="webhook-inbound-copy" className="btn-ghost"
+                onClick={copyInboundUrl}>{t(lang, 'webhookCopy')}</button>
+              {copied && <span data-testid="webhook-inbound-copied" className="success-message">{t(lang, 'webhookCopied')}</span>}
+            </div>
+            <div className="form-group">
+              <span className="form-label">{t(lang, 'webhookEvents')}</span>
+              {eventBoxes('inbound', cfgInEvents, setInEvents)}
+            </div>
+            <div className="form-group">
+              <label htmlFor="webhook-inbound-secret">{t(lang, 'webhookSecret')}</label>
+              <input id="webhook-inbound-secret" data-testid="webhook-inbound-secret" type="password" value={inSecret}
+                onChange={(event) => setInSecret(event.target.value)} autoComplete="new-password"
+                placeholder={inc.secret_configured ? '••••••••' : ''} />
+              <SecretFlag configured={inc.secret_configured} lang={lang} />
+              <p className="settings-meta">{t(lang, 'secretHint')}</p>
+              <button type="button" data-testid="webhook-inbound-regenerate" className="btn-ghost"
+                onClick={() => regenerate('inbound')}>{t(lang, 'webhookRegenerate')}</button>
+              {inSecretNew && (
+                <p data-testid="webhook-inbound-secret-new" className="success-message" role="status">
+                  {t(lang, 'webhookSecretNew')}<br />
+                  <span className="key-cell">{inSecretNew}</span>
+                </p>
+              )}
+            </div>
           </div>
-          <div className="form-group">
-            <label htmlFor="webhook-events">{t(lang, 'webhookEvents')}</label>
-            <input id="webhook-events" data-testid="webhook-events" value={events || cfg.events.join(', ')}
-              onChange={(event) => setEvents(event.target.value)} />
+          <button data-testid="webhooks-settings-save" type="button" className="btn-primary" onClick={save}>
+            {t(lang, 'save')}
+          </button>
+          {saved && <p data-testid="webhooks-settings-saved" className="success-message">{t(lang, 'saved')}</p>}
+          {saveError && <p data-testid="webhooks-settings-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
+          <div data-testid="webhook-deliveries">
+            <h4 className="chart-title">{t(lang, 'webhookDeliveries')}</h4>
+            <div className="toolbar">
+              <select data-testid="webhook-deliveries-direction" value={filterDirection}
+                onChange={(event) => setFilterDirection(event.target.value)}
+                aria-label={t(lang, 'webhookDirection')}>
+                <option value="">{t(lang, 'all')}</option>
+                <option value="outbound">{t(lang, 'directionOutbound')}</option>
+                <option value="inbound">{t(lang, 'directionInbound')}</option>
+              </select>
+              <select data-testid="webhook-deliveries-event" value={filterEvent}
+                onChange={(event) => setFilterEvent(event.target.value)}
+                aria-label={t(lang, 'webhookEvent')}>
+                <option value="">{t(lang, 'all')}</option>
+                {([...WEBHOOK_EVENTS, ...INBOUND_WEBHOOK_EVENTS].filter((event, i, arr) => arr.indexOf(event) === i)).map((event) => (
+                  <option key={event} value={event}>{event}</option>
+                ))}
+              </select>
+              <select data-testid="webhook-deliveries-status" value={filterStatus}
+                onChange={(event) => setFilterStatus(event.target.value)}
+                aria-label={t(lang, 'status')}>
+                <option value="">{t(lang, 'all')}</option>
+                <option value="delivered">{t(lang, 'delivered')}</option>
+                <option value="failed">{t(lang, 'failed')}</option>
+                <option value="pending">{t(lang, 'pending')}</option>
+              </select>
+            </div>
+            <LoadState loading={deliveries.loading} error={deliveries.error} onRetry={deliveries.retry} />
+            {!deliveries.loading && !deliveries.error && (
+              deliveries.data.items.length === 0 ? (
+                <p data-testid="webhook-deliveries-empty" className="dashboard-empty">{t(lang, 'webhookNoDeliveries')}</p>
+              ) : (
+                <div className="table-wrap">
+                  <table data-testid="webhook-deliveries-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">{t(lang, 'webhookDirection')}</th>
+                        <th scope="col">{t(lang, 'webhookEvent')}</th>
+                        <th scope="col">{t(lang, 'status')}</th>
+                        <th scope="col">{t(lang, 'webhookAttempts')}</th>
+                        <th scope="col">{t(lang, 'time')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {deliveries.data.items.map((row) => (
+                        <tr key={row.id} data-testid="webhook-delivery-row">
+                          <td>{t(lang, row.direction === 'inbound' ? 'directionInbound' : 'directionOutbound')}</td>
+                          <td>{row.event}</td>
+                          <td>{t(lang, row.status === 'delivered' ? 'delivered' : row.status === 'failed' ? 'failed' : 'pending')}</td>
+                          <td>{row.attempts}</td>
+                          <td>{new Date(row.created_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            )}
           </div>
-          <div className="form-group">
-            <label htmlFor="webhook-secret">{t(lang, 'webhookSecret')}</label>
-            <input id="webhook-secret" data-testid="webhook-secret" type="password" value={secret}
-              onChange={(event) => setSecret(event.target.value)} autoComplete="new-password"
-              placeholder={cfg.secret_configured ? '••••••••' : ''} />
-            <SecretFlag configured={cfg.secret_configured} lang={lang} />
-            <p className="settings-meta">{t(lang, 'secretHint')}</p>
-          </div>
-          <button data-testid="webhooks-settings-save" type="submit" className="btn-primary">{t(lang, 'save')}</button>
-        </form>
+        </>
       )}
-      {saved && <p data-testid="webhooks-settings-saved" className="success-message">{t(lang, 'saved')}</p>}
-      {saveError && <p data-testid="webhooks-settings-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
     </section>
   )
 }
@@ -742,6 +977,193 @@ function LanguageFormModal({ lang, language, onClose, onSaved }: {
   )
 }
 
+/** Web-service API keys for the WHMCS connection (widgets round):
+ * list, create with scopes + expiry, revoke / rotate. The secret is
+ * shown once, right after creation or rotation. Source: /settings/api-keys. */
+function ApiKeysSection({ lang }: { lang: Lang }) {
+  type ApiKeyRow = { id: number; name: string; scopes: string[]; expires_at: string | null; last_used: string | null; created_at: string; prefix: string }
+  const { data, loading, error, retry } = useLiveQuery<{ keys: ApiKeyRow[] }>('/settings/api-keys', { keys: [] })
+  const [name, setName] = useState('')
+  const [scopes, setScopes] = useState('services.read')
+  const [expiry, setExpiry] = useState('')
+  const [secret, setSecret] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [revokeTarget, setRevokeTarget] = useState<ApiKeyRow | null>(null)
+  async function create() {
+    setNotice(null)
+    setSecret(null)
+    try {
+      const result = await apiPost<{ key: ApiKeyRow; secret: string }>('/settings/api-keys', {
+        name, scopes: scopes.split(',').map((x) => x.trim()).filter(Boolean),
+        expires_at: expiry || null,
+      })
+      setSecret(result.data.secret)
+      setNotice(t(lang, 'apiKeyCreated'))
+      setName('')
+      retry()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
+  async function rotate(key: ApiKeyRow) {
+    setSecret(null)
+    try {
+      const result = await apiPost<{ key: ApiKeyRow; secret: string }>(`/settings/api-keys/${key.id}/rotate`, {})
+      setSecret(result.data.secret)
+      setNotice(t(lang, 'apiKeyRotated'))
+      retry()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
+  async function revoke(key: ApiKeyRow) {
+    try {
+      await apiDelete(`/settings/api-keys/${key.id}`)
+      setNotice(t(lang, 'apiKeyRevoked'))
+      setRevokeTarget(null)
+      retry()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
+  return (
+    <section data-testid="api-keys-section" className="glass-card chart-card" aria-label={t(lang, 'apiKeys')}>
+      <h3 className="chart-title">{t(lang, 'apiKeys')}</h3>
+      <p className="settings-meta">{t(lang, 'apiKeysHint')}</p>
+      <LoadState loading={loading} error={error} onRetry={retry} />
+      {!loading && !error && (
+        <>
+          {data.keys.length === 0 ? (
+            <p data-testid="api-keys-empty" className="dashboard-empty">{t(lang, 'noApiKeys')}</p>
+          ) : (
+            <div className="table-wrap">
+              <table data-testid="api-keys-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t(lang, 'apiKeyName')}</th>
+                    <th scope="col">{t(lang, 'apiKeyScopes')}</th>
+                    <th scope="col">{t(lang, 'apiKeyExpiry')}</th>
+                    <th scope="col">{t(lang, 'apiKeyLastUsed')}</th>
+                    <th scope="col"><span className="sr-only">{t(lang, 'details')}</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.keys.map((key) => (
+                    <tr key={key.id}>
+                      <td>{key.name} <span className="key-cell">{key.prefix}…</span></td>
+                      <td>{key.scopes.join(', ')}</td>
+                      <td>{key.expires_at ? key.expires_at.slice(0, 10) : '—'}</td>
+                      <td>{key.last_used ? key.last_used.slice(0, 10) : t(lang, 'apiKeyNeverUsed')}</td>
+                      <td>
+                        <button type="button" data-testid={`api-key-rotate-${key.id}`}
+                          onClick={() => rotate(key)} className="btn-ghost btn-compact">{t(lang, 'rotateApiKey')}</button>
+                        <button type="button" data-testid={`api-key-revoke-${key.id}`}
+                          onClick={() => setRevokeTarget(key)} className="btn-ghost btn-compact">{t(lang, 'revokeApiKey')}</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <form className="settings-form" data-testid="api-key-create-form"
+            onSubmit={(event: FormEvent) => { event.preventDefault(); create() }}>
+            <div className="form-group">
+              <label htmlFor="api-key-name">{t(lang, 'apiKeyName')}</label>
+              <input id="api-key-name" data-testid="api-key-name" value={name}
+                onChange={(event) => setName(event.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="api-key-scopes">{t(lang, 'apiKeyScopes')}</label>
+              <input id="api-key-scopes" data-testid="api-key-scopes" value={scopes}
+                onChange={(event) => setScopes(event.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="api-key-expiry">{t(lang, 'apiKeyExpiry')}</label>
+              <input id="api-key-expiry" data-testid="api-key-expiry" type="date" value={expiry}
+                onChange={(event) => setExpiry(event.target.value)} />
+            </div>
+            <button data-testid="api-key-create-submit" type="submit" className="btn-primary">{t(lang, 'createApiKey')}</button>
+          </form>
+          {secret && (
+            <p data-testid="api-key-secret" className="success-message" role="status">
+              {t(lang, 'apiKeySecretOnce')}<br />
+              <span className="key-cell">{secret}</span>
+            </p>
+          )}
+          {notice && <p data-testid="api-key-notice" className="success-message">{notice}</p>}
+        </>
+      )}
+      {revokeTarget && (
+        <ConfirmDialog
+          title={t(lang, 'revokeApiKey')}
+          message={t(lang, 'confirmRevokeApiKey')}
+          confirmLabel={t(lang, 'revokeApiKey')}
+          onCancel={() => setRevokeTarget(null)}
+          onConfirm={() => revoke(revokeTarget)}
+        />
+      )}
+    </section>
+  )
+}
+
+/** Sync interval (brief §9 item 16, user 2026-11-30 16:06): minutes
+ * between the WHMCS usage-webhook sync and the NfSen usage pull.
+ * Default 5, min 1, max 60. GET/PUT /settings/sync-interval
+ * {interval_minutes}. A last-sync timestamp is shown ONLY if the
+ * backend exposes one (last_sync / last_synced_at) — the contract
+ * given for this round carries no such field, so none is invented. */
+function SyncIntervalSection({ lang }: { lang: Lang }) {
+  const fallback = { interval_minutes: 5 }
+  const { data, loading, error, retry } = useLiveQuery<typeof fallback & { last_sync?: string | null; last_synced_at?: string | null }>(
+    '/settings/sync-interval', fallback,
+  )
+  const cfg = { ...fallback, ...data }
+  const [minutes, setMinutes] = useState<number | ''>('')
+  const [saved, setSaved] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const lastSync = data.last_sync ?? data.last_synced_at ?? null
+  async function save() {
+    setSaved(false)
+    setSaveError(null)
+    const value = minutes === '' ? cfg.interval_minutes : minutes
+    const clamped = Math.min(60, Math.max(1, Math.floor(value) || 5))
+    try {
+      await apiPut('/settings/sync-interval', { interval_minutes: clamped })
+      setMinutes('')
+      setSaved(true)
+      retry()
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err))
+    }
+  }
+  return (
+    <section data-testid="sync-interval-section" className="glass-card chart-card" aria-label={t(lang, 'syncInterval')}>
+      <h3 className="chart-title">{t(lang, 'syncInterval')}</h3>
+      <LoadState loading={loading} error={error} onRetry={retry} />
+      {!loading && !error && (
+        <form className="settings-form" onSubmit={(event: FormEvent) => { event.preventDefault(); save() }}>
+          <div className="form-group">
+            <label htmlFor="sync-interval-minutes">{t(lang, 'syncIntervalMinutes')}</label>
+            <input id="sync-interval-minutes" data-testid="sync-interval-minutes" type="number"
+              min={1} max={60} step={1} value={minutes === '' ? cfg.interval_minutes : minutes}
+              onChange={(event) => setMinutes(event.target.value === '' ? '' : Number(event.target.value))} />
+            <p className="settings-meta">{t(lang, 'syncIntervalHint')}</p>
+          </div>
+          {lastSync && (
+            <p data-testid="sync-last" className="settings-meta">
+              {t(lang, 'lastSync')}: {new Date(lastSync).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}
+            </p>
+          )}
+          <button data-testid="sync-interval-save" type="submit" className="btn-primary">{t(lang, 'save')}</button>
+        </form>
+      )}
+      {saved && <p data-testid="sync-interval-saved" className="success-message">{t(lang, 'saved')}</p>}
+      {saveError && <p data-testid="sync-interval-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
+    </section>
+  )
+}
+
 /** Widget settings (user, 2026-11-30): how many rows dashboard list
  * widgets show before scrolling inside (default 5, 1..20). Persisted
  * via GET/PUT /settings/widgets like the other integration sections;
@@ -920,7 +1342,7 @@ function LanguagesSection({ lang }: { lang: Lang }) {
  * carries it (?tab=, deep-linkable like LMP) and localStorage keeps
  * it across visits; the hash query wins when both are present. */
 type SettingsTab = 'general' | 'security' | 'email' | 'sms' | 'telegram'
-  | 'webhooks' | 'social' | 'captcha' | 'widgets' | 'languages'
+  | 'webhooks' | 'social' | 'captcha' | 'widgets' | 'languages' | 'api-keys' | 'sync'
 
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: TranslationKey }> = [
   { id: 'general', label: 'settingsTabGeneral' },
@@ -933,6 +1355,8 @@ const SETTINGS_TABS: Array<{ id: SettingsTab; label: TranslationKey }> = [
   { id: 'captcha', label: 'captchaSettings' },
   { id: 'widgets', label: 'widgetSettings' },
   { id: 'languages', label: 'languages' },
+  { id: 'api-keys', label: 'apiKeys' },
+  { id: 'sync', label: 'syncInterval' },
 ]
 
 const SETTINGS_TAB_KEY = 'autods.settings.tab'
@@ -961,7 +1385,7 @@ function initialSettingsTab(): SettingsTab {
 
 
 export function SettingsPage() {
-  const { lang, setLang } = useApp()
+  const { lang, setLang, navigate } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{
     site_name: string; default_quota_gb: number; alert_thresholds: string; language: string
   }>('/settings', { site_name: '', default_quota_gb: 0, alert_thresholds: '', language: '' })
@@ -1068,6 +1492,12 @@ export function SettingsPage() {
       <div className="col-span-full">
         <SiteSection lang={lang} />
       </div>
+      <div className="col-span-full">
+        <button data-testid="settings-admins-link" type="button" className="btn-ghost"
+          onClick={() => navigate('admins')}>
+          {t(lang, 'settingsAdminsLink')}
+        </button>
+      </div>
         </>
       )}
       {tab === 'security' && (
@@ -1113,6 +1543,16 @@ export function SettingsPage() {
       {tab === 'languages' && (
         <div className="col-span-full">
           <LanguagesSection lang={lang} />
+        </div>
+      )}
+      {tab === 'api-keys' && (
+        <div className="col-span-full">
+          <ApiKeysSection lang={lang} />
+        </div>
+      )}
+      {tab === 'sync' && (
+        <div className="col-span-full">
+          <SyncIntervalSection lang={lang} />
         </div>
       )}
       {confirmOpen && (

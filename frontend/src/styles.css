@@ -1747,3 +1747,67 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .app-bg-blob { animation: none; }
 }
+
+/* Dashboard widget shells (widgets round, user 2026-11-30): draggable
+ * to reorder (grip), resizable with the mouse (corner handle) and
+ * collapsible; the layout persists per admin. */
+.dashboard-widgets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 1rem;
+}
+.widget-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.widget-shell-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.widget-shell-head .chart-title {
+  flex: 1;
+  min-width: 0;
+}
+.widget-drag-handle {
+  cursor: grab;
+  color: var(--hatch-widget-muted, inherit);
+  display: inline-flex;
+  align-items: center;
+  touch-action: none;
+}
+.widget-drag-handle:active {
+  cursor: grabbing;
+}
+.widget-collapse-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  padding: 0.25rem;
+  display: inline-flex;
+  align-items: center;
+}
+.widget-shell-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.widget-resize-handle {
+  position: absolute;
+  inset-inline-end: 2px;
+  bottom: 2px;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, currentColor 50%, currentColor 62%, transparent 62%, transparent 74%, currentColor 74%);
+  opacity: 0.45;
+}
+.service-status-count {
+  font-weight: 700;
+  font-size: 1.1em;
+}

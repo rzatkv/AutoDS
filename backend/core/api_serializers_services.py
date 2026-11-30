@@ -120,6 +120,18 @@ class ServicePatchSerializer(serializers.Serializer):
                                        required=False)
     ip_ranges = serializers.ListField(child=IpRangeInputSerializer(), max_length=64,
                                       required=False)
+    # Round 3 (§5): admin-filled service record fields.
+    interface_on_device = serializers.CharField(max_length=64, required=False,
+                                                allow_blank=True)
+    router_device = serializers.CharField(max_length=100, required=False,
+                                          allow_blank=True)
+    router_device_id = serializers.CharField(required=False, allow_null=True)
+    shaped_bandwidth_mbps = serializers.IntegerField(
+        min_value=0, required=False, allow_null=True)
+    ip_range = serializers.CharField(max_length=43, required=False, allow_blank=True)
+    interface_type = serializers.ChoiceField(
+        choices=("port-channel", "vlan", "ethernet"), required=False,
+        allow_null=True)
 
     def validate(self, attrs):
         if not attrs:

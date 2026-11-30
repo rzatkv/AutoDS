@@ -148,19 +148,28 @@ describe('LMP parity: sidebar, bottom nav, dashboard', () => {
     renderAuthed('dashboard')
     const summary = await waitFor(() => screen.getByTestId('dashboard-summary'))
     expect(summary.querySelectorAll('.summary-box')).toHaveLength(4)
-    expect(summary).toHaveTextContent('سرویس‌ها')
-    expect(summary).toHaveTextContent('هشدارها')
-    // Mock data: 6 services, 3 alerts, 4 active, 2 suspended.
+    // Widgets round (user 2026-11-30): exactly these 4 cards — active
+    // services, inactive services, active customers with an active
+    // service, customers with an expired/deleted service. Mock data:
+    // 4 active / 2 inactive services, 4 / 2 customers.
+    expect(summary).toHaveTextContent('تعداد کل سرویس‌های فعال')
+    expect(summary).toHaveTextContent('تعداد کل سرویس‌های غیرفعال')
+    expect(summary).toHaveTextContent('مشتریان فعال دارای سرویس فعال')
+    expect(summary).toHaveTextContent('مشتریان دارای سرویس تمام‌شده یا حذف‌شده')
     const numbers = Array.from(summary.querySelectorAll('.summary-text p')).map((el) => el.textContent)
-    expect(numbers).toEqual(['6', '3', '4', '2'])
+    expect(numbers).toEqual(['4', '2', '4', '2'])
   })
 
   it('card titles are centred with a gradient icon chip', async () => {
     renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
-    const title = screen.getByTestId('usage-widget').querySelector('.chart-title')
+    await waitFor(() => expect(screen.getByTestId('widget-service-status')).toBeInTheDocument())
+    // One title per widget: the WidgetShell head renders it; the inner
+    // Card is bare (no second .chart-title inside the shell body).
+    const shell = screen.getByTestId('widget-service-status')
+    const title = shell.querySelector('.widget-shell-head .chart-title')
     expect(title).not.toBeNull()
     expect(title?.querySelector('.chart-title-icon svg')).not.toBeNull()
+    expect(shell.querySelector('.widget-shell-body .chart-title')).toBeNull()
   })
 })
 

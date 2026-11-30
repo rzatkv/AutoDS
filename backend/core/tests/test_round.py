@@ -647,10 +647,13 @@ class CustomerTests(BaseRound):
         self.assertEqual(item["service_group"], "Gold")
 
     def test_customers_are_read_only(self):
+        # Superseded by the 2026-11-30 round 3 (§3): customers are now
+        # manually addable/editable/deletable (delete via popup
+        # confirmation). The unknown-id 404 still holds.
         response = self.client.post(
-            "/api/v1/customers", {"display_name": "Manual"},
+            "/api/v1/customers", {"full_name": "Manual"},
             content_type="application/json", **self.headers())
-        self.assertEqual(response.status_code, 405, response.content)
+        self.assertEqual(response.status_code, 201, response.content)
         response = self.client.get("/api/v1/customers/999999", **self.headers())
         self.assertEqual(response.status_code, 404, response.content)
 

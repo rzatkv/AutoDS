@@ -18,6 +18,11 @@ schema_view = get_schema_view(
 
 urlpatterns = [
     path("api/v1/openapi.json", schema_view, name="openapi-schema"),
+    # Round 3 first: a few of its paths intentionally override earlier
+    # rounds with the same path but a new shape (GET /customers,
+    # GET/PUT /settings/widgets, GET/PUT /settings/webhooks,
+    # GET /whmcs/services/<id>/usage). All other round-3 paths are new.
+    path("api/v1/", include("core.round3_urls")),
     path("api/v1/", include("core.urls")),
     path("api/v1/", include("core.auth_urls")),
     path("api/v1/", include("core.whmcs_urls")),

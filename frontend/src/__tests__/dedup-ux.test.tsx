@@ -173,12 +173,13 @@ describe('dedup-ux §1: mock merge', () => {
 })
 
 describe('dedup-ux §2: dashboard absorbs usage + analyzer', () => {
-  it('shows the usage series, peak and analyzer table on the dashboard', async () => {
-    await renderWithTable('dashboard', 'analyzer-table')
-    expect(screen.getByTestId('usage-chart')).toBeInTheDocument()
-    expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11-18')
-    expect(screen.getByTestId('reports-peak')).toBeInTheDocument()
-    expect(screen.getByTestId('analyzer-table')).toHaveTextContent('ADS-SRV-2026-000001')
+  it('shows the hourly chart and high-usage table on the dashboard (widgets round)', async () => {
+    // Widgets round (user correction 2026-11-30): the analyzer/peak/
+    // series blocks are gone — the hourly chart + high-usage table
+    // replace them; the usage series itself still lives in the mock.
+    await renderWithTable('dashboard', 'high-usage-table')
+    expect(screen.getByTestId('hourly-traffic-chart')).toBeInTheDocument()
+    expect(screen.getByTestId('high-usage-table')).toHaveTextContent('ADS-SRV-2026-000001')
   })
 })
 

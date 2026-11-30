@@ -83,7 +83,7 @@ type SourceForm = { name: string; flow_version: string; collector: string }
 type RouterForm = { name: string; mgmt_ip: string; mgmt_port: string; connection_type: string }
 
 export function NfsenPage() {
-  const { lang } = useApp()
+  const { lang, navigate } = useApp()
   // Sources (2026-11-29): NfSen servers AND Cisco routers in one page —
   // the old NfSen-only page and the Devices list overlapped, so routers
   // live here with their NetFlow export settings and SSH *reference*.
@@ -155,6 +155,14 @@ export function NfsenPage() {
   return (
     <>
       <PageIntro title={t(lang, 'sources')} note={t(lang, 'mockOnly')} />
+      <div className="col-span-full">
+        <div className="toolbar">
+          <button data-testid="nfsen-consumed-link" type="button" className="btn-ghost"
+            onClick={() => navigate('consumed-traffic')}>
+            {t(lang, 'consumedTraffic')}
+          </button>
+        </div>
+      </div>
       <div className="col-span-full">
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (

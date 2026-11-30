@@ -199,7 +199,7 @@ describe('round: animated background + forgot-password popup', () => {
 
   it('renders the animated background on an app page', async () => {
     renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     const bg = screen.getByTestId('app-background')
     expect(bg).toBeInTheDocument()
     expect(bg.querySelectorAll('.app-bg-blob')).toHaveLength(3)

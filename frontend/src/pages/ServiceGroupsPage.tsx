@@ -1,4 +1,4 @@
-import { apiDelete, apiPost } from '../api'
+import { apiDelete, apiPost, apiPut } from '../api'
 import { Modal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
@@ -10,6 +10,7 @@ import { useState } from 'react'
 type GroupRow = {
   id: number; name: string; description: string; default_policy_id: number | null
   default_policy_name: string | null; member_count: number; is_active: boolean
+  action_type: string
 }
 
 
@@ -26,6 +27,20 @@ export function ServiceGroupsPage() {
   const [groupName, setGroupName] = useState('')
   const [groupDesc, setGroupDesc] = useState('')
   const [groupPolicy, setGroupPolicy] = useState('')
+  const [groupActionType, setGroupActionType] = useState('notify')
+  // Edit popup (widgets round): same form as create, pre-filled.
+  const [editOpen, setEditOpen] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [editDesc, setEditDesc] = useState('')
+  const [editPolicy, setEditPolicy] = useState('')
+  const [editActionType, setEditActionType] = useState('notify')
+  function openEdit(group: GroupRow) {
+    setEditName(group.name)
+    setEditDesc(group.description)
+    setEditPolicy(group.default_policy_id === null ? '' : String(group.default_policy_id))
+    setEditActionType(group.action_type || 'notify')
+    setEditOpen(true)
+  }
   const [created, setCreated] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [memberServiceId, setMemberServiceId] = useState('')
@@ -64,6 +79,7 @@ export function ServiceGroupsPage() {
                     <th scope="col">{t(lang, 'groupName')}</th>
                     <th scope="col">{t(lang, 'description')}</th>
                     <th scope="col">{t(lang, 'defaultPolicy')}</th>
+                    <th scope="col">{t(lang, 'serviceGroupActionType')}</th>
                     <th scope="col">{t(lang, 'members')}</th>
                   </tr>
                 </thead>
@@ -73,6 +89,7 @@ export function ServiceGroupsPage() {
                       <td>{group.name}</td>
                       <td>{group.description}</td>
                       <td>{group.default_policy_name ?? t(lang, 'noPolicy')}</td>
+                      <td>{group.action_type}</td>
                       <td>{group.member_count}</td>
                     </tr>
                   ))}
@@ -142,6 +159,9 @@ export function ServiceGroupsPage() {
                     groups.retry()
                   })}
                   className="btn-primary">{t(lang, 'addMember')}</button>
+                <button data-testid="group-edit" type="button"
+                  onClick={() => { if (detail.data.group) openEdit(detail.data.group) }}
+                  className="btn-ghost">{t(lang, 'edit')}</button>
                 <button data-testid="group-delete" type="button"
                   onClick={() => run(async () => {
                     await apiDelete(`/service-groups/${selectedId}`)
@@ -152,6 +172,61 @@ export function ServiceGroupsPage() {
               </div>
             </>
           )}
+        </Modal>
+      )}
+      {editOpen && selectedId !== null && (
+        <Modal title={t(lang, 'editServiceGroup')} onClose={() => setEditOpen(false)} testId="group-edit-modal">
+          <form
+            data-testid="group-edit-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              run(async () => {
+                await apiPut(`/service-groups/${selectedId}`, {
+                  name: editName, description: editDesc,
+                  default_policy_id: editPolicy ? Number(editPolicy) : null,
+                  action_type: editActionType,
+                })
+                setNotice(t(lang, 'groupCreated'))
+                setEditOpen(false)
+                groups.retry()
+                detail.retry()
+              })
+            }}
+          >
+            <div className="form-group">
+              <label htmlFor="group-edit-name">{t(lang, 'groupName')}</label>
+              <input id="group-edit-name" data-testid="group-edit-name" value={editName}
+                onChange={(event) => setEditName(event.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="group-edit-desc">{t(lang, 'description')}</label>
+              <input id="group-edit-desc" data-testid="group-edit-desc" value={editDesc}
+                onChange={(event) => setEditDesc(event.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="group-edit-policy">{t(lang, 'defaultPolicy')}</label>
+              <input id="group-edit-policy" data-testid="group-edit-policy" value={editPolicy}
+                onChange={(event) => setEditPolicy(event.target.value)}
+                inputMode="numeric" placeholder="policy id" />
+            </div>
+            <div className="form-group">
+              <label htmlFor="group-edit-action">{t(lang, 'serviceGroupActionType')}</label>
+              <select id="group-edit-action" data-testid="group-edit-action" value={editActionType}
+                onChange={(event) => setEditActionType(event.target.value)}>
+                {(['notify', 'throttle', 'suspend', 'resume'] as const).map((a) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost" onClick={() => setEditOpen(false)}>
+                {t(lang, 'cancel')}
+              </button>
+              <button data-testid="group-edit-submit" type="submit" className="btn-primary">
+                {t(lang, 'save')}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
       {createOpen && (
@@ -165,6 +240,7 @@ export function ServiceGroupsPage() {
                 await apiPost('/service-groups/create', {
                   name: groupName, description: groupDesc,
                   default_policy_id: groupPolicy ? Number(groupPolicy) : null,
+                  action_type: groupActionType,
                 })
                 setCreated(true)
                 groups.retry()
@@ -187,6 +263,15 @@ export function ServiceGroupsPage() {
               <input id="group-create-policy" data-testid="group-create-policy" value={groupPolicy}
                 onChange={(event) => setGroupPolicy(event.target.value)}
                 inputMode="numeric" placeholder="policy id" />
+            </div>
+            <div className="form-group">
+              <label htmlFor="group-create-action">{t(lang, 'serviceGroupActionType')}</label>
+              <select id="group-create-action" data-testid="group-create-action" value={groupActionType}
+                onChange={(event) => setGroupActionType(event.target.value)}>
+                {(['notify', 'throttle', 'suspend', 'resume'] as const).map((a) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
             </div>
             <div className="modal-actions">
               <button type="button" className="btn-ghost" onClick={() => setCreateOpen(false)}>

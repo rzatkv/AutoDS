@@ -4,10 +4,11 @@ import { Layout } from './components/Layout'
 import { LoginPage } from './components/LoginPage'
 import { ResetPasswordPage } from './components/ResetPasswordPage'
 import {
-  AdminsPage, ApiDocsPage, AuditLogPage, CustomersPage, DashboardPage, DevicesPage,
-  NfsenPage, NotificationsPage, PoliciesPage, ProfilePage, ReportsPage,
-  ServiceGroupsPage, ServicesPage, SettingsPage,
-  TemplatesPage,
+  AboutPage, ActionLogsPage, AdminsPage, ApiDocsPage, AuditLogPage, ConsumedTrafficPage,
+  CustomerGroupsPage, CustomersPage, DashboardPage, DeviceActionsPage, DevicesPage,
+  DownloadsPage, NfsenPage, NotificationsPage, PoliciesPage, ProfilePage, PurchasedTrafficPage,
+  ReportsPage, SentNotificationsPage, ServiceGroupsPage, ServicesPage, SettingsPage,
+  TemplatesPage, UsageGuidePage,
 } from './pages'
 
 function CurrentPage() {
@@ -23,10 +24,19 @@ function CurrentPage() {
     switch (route) {
       case 'services': return <ServicesPage />
       case 'customers': return <CustomersPage />
+      case 'sent-notifications': return <SentNotificationsPage />
+      case 'purchased-traffic': return <PurchasedTrafficPage />
+      case 'customer-groups': return <CustomerGroupsPage />
       case 'service-groups': return <ServiceGroupsPage />
       case 'reports': return <ReportsPage />
       case 'devices': return <DevicesPage />
+      case 'device-actions': return <DeviceActionsPage />
+      case 'consumed-traffic': return <ConsumedTrafficPage />
+      case 'action-logs': return <ActionLogsPage />
       case 'profile': return <ProfilePage />
+      case 'about': return <AboutPage />
+      case 'downloads': return <DownloadsPage />
+      case 'usage-guide': return <UsageGuidePage />
       case 'nfsen': return <NfsenPage />
       case 'templates': return <TemplatesPage />
       case 'policies': return <PoliciesPage />

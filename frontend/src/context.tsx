@@ -18,6 +18,9 @@ export type Route =
   | 'reports' | 'profile' | 'nfsen' | 'templates' | 'policies'
   | 'customers' | 'service-groups' | 'devices' | 'admins' | 'settings'
   | 'notifications' | 'audit' | 'reset-password' | 'api-docs'
+  | 'sent-notifications' | 'purchased-traffic' | 'customer-groups'
+  | 'device-actions' | 'consumed-traffic' | 'action-logs'
+  | 'about' | 'downloads' | 'usage-guide'
 
 export type LoggedInUser = {
   username: string
@@ -56,6 +59,9 @@ const ALL_ROUTES: Route[] = [
   'reports', 'profile', 'nfsen', 'templates', 'policies',
   'customers', 'service-groups', 'devices', 'admins', 'settings',
   'notifications', 'audit', 'reset-password', 'api-docs',
+  'sent-notifications', 'purchased-traffic', 'customer-groups',
+  'device-actions', 'consumed-traffic', 'action-logs',
+  'about', 'downloads', 'usage-guide',
 ]
 
 function routeFromHash(): Route {

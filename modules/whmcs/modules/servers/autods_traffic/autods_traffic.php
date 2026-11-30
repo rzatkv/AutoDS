@@ -13,6 +13,13 @@
  *  - Every request carries an Idempotency-Key so no action can run twice.
  *  - If AutoDS is unreachable the action fails AND the event is queued in the
  *    local outbox (lib/Outbox.php) for later flush by the daily cron hook.
+ *  - Service records (lib/ServiceRecords.php): every bought service gets an
+ *    ADS-SRV-YYYY-NNNNNN id in mod_autods_service_records; the admin fills
+ *    interface/router/Shape/IP-range/interface-type there. Shape is checked
+ *    on the device and applied when missing (lib/ShapeCheck.php) and is
+ *    NEVER shown to clients. Traffic purchases are wallet-only with an
+ *    explicit confirmation (lib/WalletPurchase.php); packages, 10% VAT and
+ *    the admin-chosen currency live in lib/Packages.php / ModuleSettings.php.
  *  - CREATE IS IDENTIFIER-ONLY (owner rule, 2026-11-29): CreateAccount sends
  *    only whmcs_service_id, whmcs_client_id and the display name. No quota,
  *    interface, VLAN, IP range, NfSen source or hardware data at create time;
@@ -32,6 +39,14 @@ require_once __DIR__ . "/lib/AutodsClient.php";
 require_once __DIR__ . "/lib/Outbox.php";
 require_once __DIR__ . "/lib/Mapper.php";
 require_once __DIR__ . "/lib/Redact.php";
+require_once __DIR__ . "/lib/ServiceRecords.php";
+require_once __DIR__ . "/lib/ModuleLog.php";
+require_once __DIR__ . "/lib/ModuleSettings.php";
+require_once __DIR__ . "/lib/Packages.php";
+require_once __DIR__ . "/lib/TrafficRecords.php";
+require_once __DIR__ . "/lib/ShapeCheck.php";
+require_once __DIR__ . "/lib/WalletPurchase.php";
+require_once __DIR__ . "/lib/StatusLabels.php";
 require_once __DIR__ . "/lib/SsoToken.php";
 
 /**
@@ -186,7 +201,27 @@ function autods_traffic_run_action(string $action, array $params): string
  */
 function autods_traffic_CreateAccount(array $params): string
 {
-    return autods_traffic_run_action("create", $params);
+    $result = autods_traffic_run_action("create", $params);
+    if ($result === "success") {
+        // Brief §9.1: the service record (ADS-SRV-YYYY-NNNNNN) is created
+        // in the SEPARATE mod_autods_service_records table as soon as the
+        // customer buys the service; the admin fills the rest in later.
+        try {
+            $record = AutodsServiceRecords::createForService(
+                (int)($params["serviceid"] ?? 0),
+                (int)($params["userid"] ?? 0),
+                (string)($params["domain"] ?? $params["configoption1"] ?? "")
+            );
+            AutodsModuleLog::log("actions",
+                "Service record created: " . ($record ? $record->autods_service_id : "?"),
+                (int)($params["serviceid"] ?? 0), (int)($params["userid"] ?? 0));
+        } catch (\Throwable $e) {
+            AutodsModuleLog::log("errors", "Service record creation failed",
+                (int)($params["serviceid"] ?? 0), (int)($params["userid"] ?? 0),
+                ["error" => Redact::text($e->getMessage())]);
+        }
+    }
+    return $result;
 }
 
 function autods_traffic_SuspendAccount(array $params): string
@@ -243,6 +278,7 @@ function autods_traffic_AdminCustomButtonArray(): array
         "Reset monthly quota" => "resetMonthlyQuota",
         "Dry-run preview" => "dryRunPreview",
         "Retry queue item" => "retryQueue",
+        "Check & apply Shape" => "shapeCheckApply",
     ];
 }
 
@@ -272,6 +308,32 @@ function autods_traffic_retryQueue(array $params): string
     } catch (\Throwable $e) {
         return Redact::text($e->getMessage());
     }
+}
+
+/**
+ * Admin button "Check & apply Shape" (brief §9.3): reads the Shape box
+ * (shaped bandwidth + type input|output) from the service record, checks
+ * whether the limit is configured on the device and applies it when not.
+ */
+function autods_traffic_shapeCheckApply(array $params): string
+{
+    $serviceId = (int)($params["serviceid"] ?? 0);
+    $record = AutodsServiceRecords::getByWhmcsServiceId($serviceId);
+    if (!$record || $record->shaped_bandwidth_mbps === null || (float)$record->shaped_bandwidth_mbps <= 0) {
+        return "No Shape limit is set for this service — fill the Shape box (bandwidth + type input|output) on the addon Services page first.";
+    }
+    try {
+        $client = autods_traffic_client($params);
+    } catch (\Throwable $e) {
+        $client = null;
+    }
+    $result = AutodsShape::checkAndApply(
+        $client, $serviceId, (int)($params["userid"] ?? 0),
+        (float)$record->shaped_bandwidth_mbps, (string)($record->shape_type ?? "")
+    );
+    return $result["status"] === "failed" || $result["status"] === "invalid"
+        ? $result["message"]
+        : "success";
 }
 
 /**
@@ -331,28 +393,169 @@ function autods_traffic_ClientArea(array $params): array
         ];
     }
 
+    // No SSO/panel URL: the native WHMCS client area (brief §9.4–9.9) —
+    // usage graph with 5 ranges, usage + purchase logs, service status,
+    // wallet-only traffic purchase with confirmation. The Shape value is
+    // NEVER passed to any client template (grep-verified).
+    return autods_traffic_native_client_area($params);
+}
+
+/**
+ * Native client-area view (brief §9.4–9.9). Used as the fallback in this
+ * distributable (when no panel URL/SSO is available) and as the primary
+ * view in the import-source copy. Customer-visible fields only.
+ */
+/**
+ * Customer-visibility flags (brief §9.18): show_usage_graph,
+ * show_usage_log, show_purchase_log (defaults ON). Read from the backend
+ * GET /whmcs/module/settings first; when the API is unreachable the
+ * locally stored module settings are the fallback.
+ */
+function autods_traffic_visibility_flags(?AutodsClient $client): array
+{
+    $flags = [
+        "show_usage_graph" => AutodsModuleSettings::isShowUsageGraph(),
+        "show_usage_log" => AutodsModuleSettings::isShowUsageLog(),
+        "show_purchase_log" => AutodsModuleSettings::isShowPurchaseLog(),
+    ];
+    if ($client !== null) {
+        try {
+            $settings = $client->call("GET", "/whmcs/module/settings", null, null, 10);
+            $remote = isset($settings["settings"]) && is_array($settings["settings"])
+                ? $settings["settings"] : $settings;
+            foreach ($flags as $key => $local) {
+                if (isset($remote[$key])) {
+                    $flags[$key] = autods_traffic_flag_bool($remote[$key], $local);
+                }
+            }
+        } catch (\Throwable $ignored) {
+            // API unreachable: the locally stored settings stand.
+        }
+    }
+    return $flags;
+}
+
+/** Normalise an API flag value (bool | 0/1 | "true"/"false"/"on"/"off"). */
+function autods_traffic_flag_bool($value, bool $default): bool
+{
+    if (is_bool($value)) {
+        return $value;
+    }
+    if (is_int($value) || is_float($value)) {
+        return $value !== 0;
+    }
+    if (is_string($value)) {
+        $v = strtolower(trim($value));
+        if (in_array($v, ["1", "true", "on", "yes"], true)) {
+            return true;
+        }
+        if (in_array($v, ["0", "false", "off", "no"], true)) {
+            return false;
+        }
+    }
+    return $default;
+}
+
+function autods_traffic_native_client_area(array $params): array
+{
+    $serviceId = (int)($params["serviceid"] ?? 0);
+    $userId = (int)($params["userid"] ?? 0);
     try {
         $client = autods_traffic_client($params);
-        $usage = $client->call("GET", "/whmcs/services/{$serviceId}/usage", null, null, 60);
+        $range = AutodsStatusLabels::validRange($_GET["range"] ?? null);
+        $usage = $client->call("GET", "/whmcs/services/{$serviceId}/usage?range={$range}", null, null, 60);
         if (!isset($usage["publicId"]) || (int)($usage["userId"] ?? -1) !== $userId) {
             throw new \RuntimeException("service not found");
         }
-        $daily = $client->call("GET", "/whmcs/services/{$serviceId}/usage/daily", null, null, 60);
+        // Visibility flags (brief §9.18): read once, honoured everywhere
+        // below — a hidden section is never rendered AND never fetched.
+        $visibility = autods_traffic_visibility_flags($client);
+
+        // Chart points: the ranged usage response ("points") when the
+        // backend returns it, else the legacy daily series. Skipped
+        // entirely when the usage-graph toggle is OFF.
+        $points = [];
+        if ($visibility["show_usage_graph"] && isset($usage["points"]) && is_array($usage["points"])) {
+            foreach ($usage["points"] as $point) {
+                $points[] = [
+                    "label" => (string)($point["label"] ?? $point["date"] ?? ""),
+                    "usedGb" => (float)($point["usedGb"] ?? 0),
+                ];
+            }
+        } elseif ($visibility["show_usage_graph"]) {
+            $daily = $client->call("GET", "/whmcs/services/{$serviceId}/usage/daily", null, null, 60);
+            foreach (array_reverse($daily["daily"] ?? []) as $row) {
+                $points[] = ["label" => (string)($row["date"] ?? ""), "usedGb" => (float)($row["usedGb"] ?? 0)];
+            }
+        }
+        $chartMax = 0.0;
+        foreach ($points as $point) {
+            $chartMax = max($chartMax, $point["usedGb"]);
+        }
+        // Bar heights are computed here (Smarty {math} is not guaranteed
+        // in WHMCS themes); the template only renders the numbers.
+        foreach ($points as &$point) {
+            $point["heightPct"] = $chartMax > 0 ? (int)round($point["usedGb"] / $chartMax * 100) : 0;
+        }
+        unset($point);
+
+        // Base URL for the range switcher / purchase links: the current
+        // client-area URL with any previous range/autods_view/package
+        // parameters stripped, so links only ever add one fresh parameter.
+        $baseUrl = (string)($_SERVER["REQUEST_URI"] ?? "");
+        $baseUrl = (string)preg_replace("/([?&])(range|autods_view|package)=[^&]*/", "$1", $baseUrl);
+        $baseUrl = rtrim($baseUrl, "?&");
+        $baseUrl .= (strpos($baseUrl, "?") === false ? "?" : "&");
+
+        $record = AutodsServiceRecords::getByWhmcsServiceId($serviceId);
+        $status = AutodsServiceRecords::statusFromWhmcs(
+            $params["domainstatus"] ?? null,
+            isset($usage["usedPercent"]) ? (float)$usage["usedPercent"] : null,
+            $params["nextduedate"] ?? null
+        );
+        if ($record && $record->status !== $status) {
+            AutodsServiceRecords::setStatus($serviceId, $status);
+        }
+        $usageLog = $visibility["show_usage_log"]
+            ? AutodsTrafficRecords::forService($client, $serviceId, "usage", 50) : [];
+        $purchaseLog = $visibility["show_purchase_log"]
+            ? AutodsTrafficRecords::forService($client, $serviceId, "purchase", 50) : [];
+
+        // Traffic purchase flow (wallet only, explicit confirmation).
+        $view = $_GET["autods_view"] ?? "overview";
+        if ($view === "purchase") {
+            return autods_traffic_purchase_view($client, $serviceId, $userId, $usage);
+        }
+
         return [
             "tabOverviewReplacementTemplate" => "templates/overview.tpl",
             "templateVariables" => [
                 "publicId" => $usage["publicId"],
+                "autodsServiceId" => $record ? $record->autods_service_id : "",
+                "status" => $status,
+                "statusLabelFa" => AutodsStatusLabels::label($status, "fa"),
+                "statusLabelEn" => AutodsStatusLabels::label($status, "en"),
                 "periodStart" => $usage["periodStart"] ?? null,
                 "periodEnd" => $usage["periodEnd"] ?? null,
                 "quotaGb" => $usage["quotaGb"] ?? 0,
                 "usedGb" => $usage["usedGb"] ?? 0,
                 "remainingGb" => $usage["remainingGb"] ?? 0,
                 "usedPercent" => $usage["usedPercent"] ?? 0,
-                "restrictionLabel" => $usage["restrictionLabel"] ?? "Normal",
                 "lastUpdated" => $usage["lastUpdated"] ?? null,
                 "stale" => (bool)($usage["stale"] ?? false),
-                "daily" => $daily["daily"] ?? [],
-                "alerts" => $daily["alerts"] ?? [],
+                "clientAreaUrlBase" => $baseUrl,
+                "ranges" => AutodsStatusLabels::RANGES,
+                "activeRange" => $range,
+                "showUsageGraph" => $visibility["show_usage_graph"],
+                "showUsageLog" => $visibility["show_usage_log"],
+                "showPurchaseLog" => $visibility["show_purchase_log"],
+                "chartPoints" => $points,
+                "chartMax" => $chartMax > 0 ? $chartMax : 1,
+                "usageLog" => $usageLog,
+                "purchaseLog" => $purchaseLog,
+                "walletBalance" => AutodsWalletPurchase::walletBalance($userId),
+                "walletBalanceFormatted" => AutodsModuleSettings::formatAmount(AutodsWalletPurchase::walletBalance($userId)),
+                "currencyLabel" => AutodsModuleSettings::currencyLabel(),
             ],
         ];
     } catch (\Throwable $e) {
@@ -364,6 +567,57 @@ function autods_traffic_ClientArea(array $params): array
             ],
         ];
     }
+}
+
+/**
+ * Traffic-purchase view (brief §9.7–9.12): package list -> summary with
+ * VAT breakdown -> explicit confirmation -> wallet-only charge. GET
+ * ?autods_view=purchase&package=N shows the summary; the confirm POST
+ * (autods_confirm=1) charges the wallet. Insufficient wallet returns the
+ * exact top-up amount (brief §9.9).
+ */
+function autods_traffic_purchase_view(AutodsClient $client, int $serviceId, int $userId, array $usage): array
+{
+    $packages = AutodsPackages::all(true);
+    // VAT line + total per package, computed here (no Smarty arithmetic).
+    foreach ($packages as $pkg) {
+        $bd = AutodsPackages::breakdown($pkg);
+        $pkg->vatAmount = $bd["vat"];
+        $pkg->totalAmount = $bd["total"];
+    }
+    $balance = AutodsWalletPurchase::walletBalance($userId);
+    $baseUrl = (string)($_SERVER["REQUEST_URI"] ?? "");
+    $baseUrl = (string)preg_replace("/([?&])(range|autods_view|package)=[^&]*/", "$1", $baseUrl);
+    $baseUrl = rtrim($baseUrl, "?&");
+    $baseUrl .= (strpos($baseUrl, "?") === false ? "?" : "&");
+    $vars = [
+        "publicId" => $usage["publicId"] ?? "",
+        "clientAreaUrlBase" => $baseUrl,
+        "packages" => $packages,
+        "walletBalance" => $balance,
+        "walletBalanceFormatted" => AutodsModuleSettings::formatAmount($balance),
+        "currencyLabel" => AutodsModuleSettings::currencyLabel(),
+        "vatEnabled" => AutodsModuleSettings::isVatEnabled(),
+        "purchaseResult" => null,
+        "purchaseSummary" => null,
+        "shortfall" => 0,
+    ];
+    $packageId = (int)($_GET["package"] ?? $_POST["autods_package"] ?? 0);
+    if ($packageId > 0) {
+        $confirmed = ($_SERVER["REQUEST_METHOD"] ?? "GET") === "POST"
+            && isset($_POST["autods_confirm"]) && $_POST["autods_confirm"] === "1";
+        $result = AutodsWalletPurchase::purchase($client, $serviceId, $userId, $packageId, $confirmed);
+        if ($result["status"] === "needs_confirmation") {
+            $vars["purchaseSummary"] = $result;
+            $vars["shortfall"] = max(0.0, (float)$result["breakdown"]["total"] - (float)$result["balance"]);
+        } else {
+            $vars["purchaseResult"] = $result;
+        }
+    }
+    return [
+        "tabOverviewReplacementTemplate" => "templates/purchase.tpl",
+        "templateVariables" => $vars,
+    ];
 }
 
 /**
@@ -409,10 +663,22 @@ function autods_traffic_AdminSingleSignOn(array $params): array
 function autods_traffic_AdminServicesTabFields(array $params): array
 {
     $serviceId = (int)($params["serviceid"] ?? 0);
+    $record = AutodsServiceRecords::getByWhmcsServiceId($serviceId);
+    $fields = [
+        "AutoDS service ID" => $record ? $record->autods_service_id : "-",
+        "Service interface" => ($record && $record->interface_name !== "") ? $record->interface_name : "-",
+        "Router device" => ($record && $record->router_device !== "") ? $record->router_device : "-",
+        // Admin-only: the Shape value is shown to staff here, never to clients.
+        "Shaped bandwidth (Mbps)" => ($record && $record->shaped_bandwidth_mbps !== null)
+            ? ((float)$record->shaped_bandwidth_mbps . " Mbps (" . ($record->shape_type ?? "-") . ")") : "-",
+        "IP range" => ($record && $record->ip_range !== "") ? $record->ip_range : "-",
+        "Interface type" => ($record && $record->interface_type !== "") ? $record->interface_type : "-",
+        "Service status" => $record ? $record->status : "-",
+    ];
     try {
         $client = autods_traffic_client($params);
         $u = $client->call("GET", "/whmcs/services/{$serviceId}/usage", null, null, 30);
-        return [
+        $fields += [
             "AutoDS public ID" => $u["publicId"] ?? "-",
             "AutoDS status" => $u["restrictionLabel"] ?? "-",
             "Monthly quota (GB)" => $u["quotaGb"] ?? "-",
@@ -426,14 +692,64 @@ function autods_traffic_AdminServicesTabFields(array $params): array
         ];
     } catch (\Throwable $e) {
         logModuleCall("autods_traffic", "AdminServicesTabFields", ["serviceid" => $serviceId], Redact::text($e->getMessage()));
-        return ["AutoDS" => "unreachable: " . Redact::text($e->getMessage())];
+        $fields["AutoDS"] = "unreachable: " . Redact::text($e->getMessage());
     }
+    return $fields;
 }
 
 /**
  * Admin services tab save (verified contract: void, errors only logged).
+ *
+ * The service-record fields are edited on the addon Services page, but
+ * when the tab posts them (field names below) they are saved here too.
+ * When a Shape value + type are saved, the Shape check runs immediately
+ * (brief §9.3): check the device, apply the limit when missing.
  */
 function autods_traffic_AdminServicesTabFieldsSave(array $params): void
 {
-    // no writable fields are exposed on the tab; nothing to save
+    $serviceId = (int)($params["serviceid"] ?? 0);
+    if ($serviceId <= 0) {
+        return;
+    }
+    try {
+        $input = array_merge($params, $_REQUEST);
+        $record = AutodsServiceRecords::getByWhmcsServiceId($serviceId);
+        if (!$record) {
+            $record = AutodsServiceRecords::createForService($serviceId, (int)($params["userid"] ?? 0));
+        }
+        $updates = [];
+        foreach ([
+            "autods_interface_name" => "interface_name",
+            "autods_router_device" => "router_device",
+            "autods_ip_range" => "ip_range",
+            "autods_interface_type" => "interface_type",
+            "autods_shaped_bandwidth_mbps" => "shaped_bandwidth_mbps",
+            "autods_shape_type" => "shape_type",
+            "autods_status" => "status",
+        ] as $requestKey => $field) {
+            if (isset($input[$requestKey]) && $input[$requestKey] !== "") {
+                $updates[$field] = $input[$requestKey];
+            }
+        }
+        if ($updates === []) {
+            return;
+        }
+        $shapeChanged = isset($updates["shaped_bandwidth_mbps"]) || isset($updates["shape_type"]);
+        $updated = AutodsServiceRecords::updateFields($serviceId, $updates);
+        AutodsModuleLog::log("actions", "Service record updated by admin",
+            $serviceId, (int)($params["userid"] ?? 0),
+            ["fields" => array_keys($updates)]);
+        if ($shapeChanged && $updated && $updated->shaped_bandwidth_mbps !== null
+            && (float)$updated->shaped_bandwidth_mbps > 0 && !empty($updated->shape_type)) {
+            try {
+                $client = autods_traffic_client($params);
+            } catch (\Throwable $e) {
+                $client = null;
+            }
+            AutodsShape::checkAndApply($client, $serviceId, (int)($params["userid"] ?? 0),
+                (float)$updated->shaped_bandwidth_mbps, (string)$updated->shape_type);
+        }
+    } catch (\Throwable $e) {
+        logModuleCall("autods_traffic", "AdminServicesTabFieldsSave", ["serviceid" => $serviceId], Redact::text($e->getMessage()));
+    }
 }

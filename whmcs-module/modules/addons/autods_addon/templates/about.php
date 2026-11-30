@@ -5,7 +5,7 @@
         provision، همگام‌سازی مصرف، مدیریت سهمیه و وضعیت سرویس.
     </p>
     <table class="table">
-        <tr><th>نسخه ماژول</th><td>1.0</td></tr>
+        <tr><th>نسخه ماژول</th><td>1.1.0</td></tr>
         <tr><th>سازگاری WHMCS</th><td>8.13.1</td></tr>
         <tr><th>سازنده</th><td>داده پرداز فرهنگ ایلیا — واحد شبکه و دیتاسنتر</td></tr>
         <tr><th>ارتباط با AutoDS</th><td>HTTPS + HMAC-SHA256 + Idempotency-Key + IP Whitelist</td></tr>

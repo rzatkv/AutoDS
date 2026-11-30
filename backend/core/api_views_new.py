@@ -119,6 +119,8 @@ def notifications_sent(request):
         "service_id": values.get("service_id"),
         "channel": values.get("channel"),
         "status": values.get("status"),
+        "type": values.get("type"),
+        "customer": values.get("customer"),
         "date_from": values.get("from_"),
         "date_to": values.get("to_"),
     }

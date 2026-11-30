@@ -59,22 +59,19 @@ describe('widget rows (user, 2026-11-30): capped lists + Widget Settings', () =>
     expect(mockGet('/settings/widgets/update', { rows_visible: 0 })).toEqual({ rows_visible: 1 })
   })
 
-  it('dashboard lists carry the capped-scroll class and reports renders all rows', async () => {
+  it('dashboard lists carry the capped-scroll class', async () => {
     renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('alerts-widget')).toBeInTheDocument())
-    for (const id of ['usage-widget', 'alerts-widget', 'service-status-widget', 'reports-widget']) {
+    await waitFor(() => expect(screen.getByTestId('service-status-widget')).toBeInTheDocument())
+    for (const id of ['service-status-widget', 'recent-customers-widget', 'high-usage-widget', 'active-devices-widget', 'last-packages-widget']) {
       const card = screen.getByTestId(id)
       const list = card.querySelector('.widget-list-scroll')
       expect(list, `${id} has a capped list`).not.toBeNull()
     }
-    // Reports no longer slices to 5: every mock row renders, the cap
-    // (not the slice) limits what is visible. jsdom has no layout, so
-    // no max-height is set here — the pixel proof lives in the
-    // Playwright probe, not in this suite.
-    const reportRows = screen.getByTestId('reports-widget').querySelectorAll('li')
-    expect(reportRows.length).toBeGreaterThan(5)
-    const seriesRows = screen.getByTestId('series-list').querySelectorAll('li')
-    expect(seriesRows.length).toBe(14)
-    expect(screen.getByTestId('series-list').classList.contains('widget-list-scroll')).toBe(true)
+    // The high-usage table renders all 6 mock services; the cap (not
+    // a slice) limits what is visible. jsdom has no layout, so no
+    // max-height is set here — the pixel proof lives in the Playwright
+    // probe, not in this suite.
+    const rows = screen.getByTestId('high-usage-table').querySelectorAll('tbody tr')
+    expect(rows.length).toBe(6)
   })
 })

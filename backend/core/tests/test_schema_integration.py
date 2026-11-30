@@ -1,11 +1,15 @@
 """Schema-level integration tests: Django models vs the reference DDL / live schema.
 
 These tests are read-only against the isolated autods_dev database. They assert:
-  * 64 Django models exist in the core app (55 DDL tables + 9
+  * 75 Django models exist in the core app (55 DDL tables + 9
     migration-managed tables added by the 2026-11-30 combined round:
     notification_deliveries, admin_preferences, connected_accounts,
     stored_languages, telegram_settings, sms_settings, webhook_settings,
-    social_login_settings, captcha_settings)
+    social_login_settings, captcha_settings) + 1 WidgetSettings + 10
+    tables added by the 2026-11-30 round 3 (dashboard_layouts,
+    device_action_shells, traffic_packages, whmcs_module_settings,
+    module_logs, traffic_records, customer_wallets, action_logs,
+    sync_settings, webhook_deliveries)
   * Django models match information_schema column-by-column
   * traffic_raw_usage RANGE partitioning (p2026_10 .. p_future)
   * generated columns bytes_total / active_key with the exact DDL expressions
@@ -131,8 +135,12 @@ class ModelCountTests(TestCase):
     def test_core_has_46_models(self):
         models = [m for m in apps.get_app_config("core").get_models()]
         # 64 at the v3.0.14/NfSen baseline; +1 for WidgetSettings
-        # (user, 2026-11-30 — dashboard widget row cap).
-        self.assertEqual(len(models), 65)
+        # (user, 2026-11-30 — dashboard widget row cap); +10 for the
+        # 2026-11-30 round 3 (dashboard_layouts, device_action_shells,
+        # traffic_packages, whmcs_module_settings, module_logs,
+        # traffic_records, customer_wallets, action_logs, sync_settings,
+        # webhook_deliveries).
+        self.assertEqual(len(models), 75)
 
     def test_admin_is_single_auth_model(self):
         model = apps.get_model("core", "Admin")
@@ -165,6 +173,12 @@ class SchemaDiffTests(TestCase):
             "connected_accounts", "stored_languages", "telegram_settings",
             "sms_settings", "webhook_settings", "social_login_settings",
             "captcha_settings", "widget_settings",
+            # Round 3 (2026-11-30): new tables, verified by the migration
+            # chain itself, not by the reference DDL.
+            "dashboard_layouts", "device_action_shells", "traffic_packages",
+            "whmcs_module_settings", "module_logs", "traffic_records",
+            "customer_wallets", "action_logs", "sync_settings",
+            "webhook_deliveries",
         }
         for model in apps.get_app_config("core").get_models():
             t = model._meta.db_table

@@ -79,6 +79,7 @@ from core.services_common import (  # noqa: F401  (re-exported for existing impo
     OP_RE,
     ServicesError,
     _parse_dt,
+    api_service_status,
     ip_str,
     parse_dt,
     parse_uuid,
@@ -185,6 +186,27 @@ def get_operation(op_id):
 # Serialisation helpers
 # ---------------------------------------------------------------------------
 
+def _used_bytes_for(svc):
+    """Bytes consumed in the service's current period (same source as
+    services_round.service_used_bytes, kept local to avoid a circular
+    import: services_round imports this module)."""
+    from django.db.models import Sum as _Sum
+    period = (
+        TrafficPeriodUsage.objects.filter(
+            service_id=svc.id, closed_at__isnull=True
+        )
+        .order_by("-period_end")
+        .first()
+    )
+    if period is not None:
+        return max(0, int(period.used_bytes or 0) + int(period.adjust_bytes or 0))
+    total = (
+        TrafficMonthlyUsage.objects.filter(service_id=svc.id)
+        .aggregate(total=_Sum("bytes_total"))["total"]
+    )
+    return int(total or 0)
+
+
 def service_to_dict(svc):
     interfaces = []
     for row in NetworkInterfaces.objects.filter(service_id=svc).select_related("device_id"):
@@ -205,6 +227,13 @@ def service_to_dict(svc):
         "whmcs_service_id": int(svc.whmcs_service_id),
         "client_id": int(svc.customer_id.whmcs_client_id) if svc.customer_id_id else None,
         "status": svc.status,
+        # Round 3 (§5): the API status values (suspended -> inactive,
+        # pending -> activating, terminated -> expired/deleted, usage at
+        # quota -> limited, past due date -> not_renewed). The raw DB
+        # "status" above is kept for backwards compatibility.
+        "api_status": api_service_status(
+            svc.status, _used_bytes_for(svc), int(svc.monthly_quota_bytes or 0),
+            svc.next_due_date, svc.archived_at),
         "package": svc.package,
         "monthly_quota_bytes": int(svc.monthly_quota_bytes),
         "billing_cycle": svc.billing_cycle,
@@ -217,6 +246,18 @@ def service_to_dict(svc):
         "nfsen_source_id": (
             uuid_str(svc.nfsen_source_id.uuid) if svc.nfsen_source_id_id else None
         ),
+        # Round 3 (§5): admin-filled service record fields. The Shape
+        # value (shaped_bandwidth_mbps) is admin-only: customer-facing
+        # endpoints use whmcs_service_out, which omits all of these.
+        "interface_on_device": svc.interface_on_device or "",
+        "router_device": svc.router_device or "",
+        "router_device_id": (
+            uuid_str(svc.router_device_ref.uuid)
+            if getattr(svc, "router_device_ref_id", None) and svc.router_device_ref
+            else None),
+        "shaped_bandwidth_mbps": svc.shaped_bandwidth_mbps,
+        "ip_range": svc.ip_range or "",
+        "interface_type": svc.interface_type,
         "interfaces": interfaces,
         "ip_ranges": ip_ranges,
         "created_at": svc.created_at,
@@ -531,6 +572,30 @@ def patch_service(svc, data, admin=None):
         svc.period_end = data["period_end"]
     if "service_profile_id" in data:
         svc.service_profile_id = _resolve_profile(data["service_profile_id"])
+    # Round 3 (§5): admin-filled service record fields.
+    if "interface_on_device" in data:
+        svc.interface_on_device = (data["interface_on_device"] or "")[:64]
+    if "router_device" in data:
+        svc.router_device = (data["router_device"] or "")[:100]
+    if "router_device_id" in data:
+        ref = data["router_device_id"]
+        if ref in (None, ""):
+            svc.router_device_ref = None
+        else:
+            device = get_device_by_uuid(ref)
+            if device is None:
+                raise ServicesError("router_device_id not found", 400)
+            svc.router_device_ref = device
+            svc.router_device = device.name
+    if "shaped_bandwidth_mbps" in data:
+        value = data["shaped_bandwidth_mbps"]
+        if value is not None and int(value) < 0:
+            raise ServicesError("shaped_bandwidth_mbps must be >= 0", 400)
+        svc.shaped_bandwidth_mbps = value
+    if "ip_range" in data:
+        svc.ip_range = (data["ip_range"] or "")[:43]
+    if "interface_type" in data:
+        svc.interface_type = data["interface_type"]
     svc.save()
     if "interfaces" in data:
         NetworkInterfaces.objects.filter(service_id=svc).delete()

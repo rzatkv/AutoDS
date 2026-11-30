@@ -93,6 +93,20 @@ def sent_notifications(filters=None):
         qs = qs.filter(channel=filters["channel"])
     if filters.get("status"):
         qs = qs.filter(status=filters["status"])
+    # Round 3 (§3): filter by type and by customer. "type" is the
+    # notification channel when it is email/sms, else a title substring;
+    # "customer" is a customer id, else a name substring.
+    if filters.get("type"):
+        if filters["type"] in ("email", "sms"):
+            qs = qs.filter(channel=filters["type"])
+        else:
+            qs = qs.filter(title__icontains=filters["type"])
+    if filters.get("customer"):
+        raw = str(filters["customer"]).strip()
+        if raw.isdigit():
+            qs = qs.filter(customer_id=int(raw))
+        else:
+            qs = qs.filter(customer__display_name__icontains=raw)
     if filters.get("date_from"):
         qs = qs.filter(sent_at__gte=filters["date_from"])
     if filters.get("date_to"):

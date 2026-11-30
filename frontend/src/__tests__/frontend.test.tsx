@@ -60,12 +60,18 @@ describe('rendering all pages', () => {
     expect(screen.queryByTestId('register-page')).not.toBeInTheDocument()
   })
 
-  it('renders dashboard with all four widgets', async () => {
+  it('renders dashboard with exactly the six widgets (widgets round)', async () => {
     renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
-    expect(screen.getByTestId('alerts-widget')).toBeInTheDocument()
-    expect(screen.getByTestId('service-status-widget')).toBeInTheDocument()
-    expect(screen.getByTestId('reports-widget')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('service-status-widget')).toBeInTheDocument())
+    for (const id of ['recent-customers-widget', 'high-usage-widget', 'active-devices-widget', 'last-packages-widget', 'hourly-traffic-widget']) {
+      expect(screen.getByTestId(id)).toBeInTheDocument()
+    }
+    // The old usage-chart, alerts and news widgets are gone entirely.
+    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('alerts-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('reports-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-chart')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('analyzer-table')).not.toBeInTheDocument()
   })
 
   it('renders services page', async () => {
@@ -84,13 +90,13 @@ describe('rendering all pages', () => {
     expect(wrapper!.closest('.page-grid')).not.toBeNull()
   })
 
-  it('renders the usage series on the dashboard, with the dashboard widgets', async () => {
-    // Dedup-ux round (B): the standalone Usage page is gone — the
-    // series + granularity live on the dashboard with the widgets.
+  it('renders the hourly traffic chart on the dashboard, with the dashboard widgets', async () => {
+    // Widgets round: the hourly chart (00:00 -> now) replaces the old
+    // usage series + analyzer on the dashboard.
     renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('usage-chart')).toBeInTheDocument())
-    expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
-    expect(screen.getByTestId('alerts-widget')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('hourly-traffic-chart')).toBeInTheDocument())
+    expect(screen.getByTestId('service-status-widget')).toBeInTheDocument()
+    expect(screen.getByTestId('high-usage-widget')).toBeInTheDocument()
   })
 
   it('renders reports page', async () => {
@@ -126,7 +132,7 @@ describe('user interaction', () => {
     fireEvent.change(screen.getByTestId('login-username'), { target: { value: 'admin' } })
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'secret' } })
     fireEvent.click(screen.getByTestId('login-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
   })
 
@@ -169,11 +175,13 @@ describe('user interaction', () => {
     expect(screen.getByTestId('services-table-empty')).toBeInTheDocument()
   })
 
-  it('switches usage granularity on the dashboard', () => {
+  it('shows the hourly traffic chart from 00:00 through the current hour', async () => {
+    // Widgets round: granularity switching is gone with the analyzer;
+    // the dashboard chart is the hourly bar chart for today.
     renderAuthed('dashboard')
-    fireEvent.click(screen.getByTestId('granularity-weekly'))
-    expect(screen.getByTestId('granularity-weekly')).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByTestId('granularity-daily')).toHaveAttribute('aria-pressed', 'false')
+    await waitFor(() => expect(screen.getByTestId('hourly-traffic-chart')).toBeInTheDocument())
+    const expected = new Date().getHours() + 1
+    expect(within(screen.getByTestId('hourly-traffic-chart')).getAllByTestId('chart-point')).toHaveLength(expected)
   })
 
   it('exports json report', async () => {
@@ -251,9 +259,11 @@ describe('language and direction', () => {
 
   it('translates widget titles on language change', async () => {
     renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('widget-service-status')).toBeInTheDocument())
     chooseLanguage('en')
-    expect(screen.getByTestId('usage-widget')).toHaveTextContent('Usage')
+    // The single title lives on the WidgetShell, not the inner Card.
+    expect(screen.getByTestId('widget-service-status')).toHaveTextContent('Service status')
+    expect(screen.getByTestId('service-status-widget').querySelector('.chart-title')).toBeNull()
   })
 
   it('dirFor maps languages correctly', () => {
@@ -410,9 +420,10 @@ describe('auth token and guard', () => {
     fireEvent.change(screen.getByTestId('login-username'), { target: { value: 'admin' } })
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'secret' } })
     fireEvent.click(screen.getByTestId('login-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
-    fireEvent.click(screen.getByTestId('nav-profile'))
+    fireEvent.click(screen.getByTestId('profile-menu-button'))
+    fireEvent.click(screen.getByTestId('profile-menu-profile'))
     expect(screen.getByTestId('profile-card')).toHaveTextContent('admin')
     expect(screen.getByTestId('profile-card')).not.toHaveTextContent('super_admin')
   })
@@ -420,7 +431,7 @@ describe('auth token and guard', () => {
   it('redirects unauthenticated users from the dashboard to login', () => {
     renderRoute('dashboard')
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
-    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-summary')).not.toBeInTheDocument()
   })
 
   it('redirects unauthenticated users from the reports page to login', () => {
@@ -455,35 +466,13 @@ describe('auth token and guard', () => {
   })
 })
 
-describe('usage granularity and chart', () => {
-  it('shows different series data for weekly than for daily', async () => {
+describe('hourly traffic chart', () => {
+  it('renders an SVG hourly chart with one bar per hour so far today', async () => {
     renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11-18'))
-    fireEvent.click(screen.getByTestId('granularity-weekly'))
-    await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-W47'))
-    expect(screen.getByTestId('series-list')).not.toHaveTextContent('2026-11-18')
-  })
-
-  it('shows different series data for monthly than for daily', async () => {
-    renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11-18'))
-    fireEvent.click(screen.getByTestId('granularity-monthly'))
-    await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11'))
-    expect(screen.getByTestId('series-list')).not.toHaveTextContent('2026-11-18')
-  })
-
-  it('renders an SVG usage chart', async () => {
-    renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('usage-chart')).toBeInTheDocument())
-    expect(screen.getByTestId('usage-chart').querySelector('svg')).not.toBeNull()
-  })
-
-  it('exposes the usage progress bar with ARIA values', async () => {
-    renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
-    const bar = screen.getByRole('progressbar')
-    expect(bar).toHaveAttribute('aria-valuenow', '30')
-    expect(bar).toHaveAttribute('aria-valuemax', '100')
+    await waitFor(() => expect(screen.getByTestId('hourly-traffic-chart')).toBeInTheDocument())
+    expect(screen.getByTestId('hourly-traffic-chart').querySelector('svg')).not.toBeNull()
+    const expected = new Date().getHours() + 1
+    expect(within(screen.getByTestId('hourly-traffic-chart')).getAllByTestId('chart-point')).toHaveLength(expected)
   })
 })
 
@@ -507,10 +496,11 @@ describe('new wireframe pages', () => {
     expect(screen.queryByTestId('service-usage-chart')).not.toBeInTheDocument()
   })
 
-  it('renders the analyzer table on the dashboard', async () => {
-    // Analyzer moved from Reports to the dashboard (dedup-ux round §2).
-    await renderWithTable('dashboard', 'analyzer-table')
-    expect(screen.getByTestId('reports-peak')).toBeInTheDocument()
+  it('renders the high-usage services table on the dashboard', async () => {
+    // Widgets round: the analyzer table is gone; the high-usage table
+    // replaces it on the dashboard.
+    await renderWithTable('dashboard', 'high-usage-table')
+    expect(screen.getByTestId('high-usage-table')).toHaveTextContent('ADS-SRV-2026-000003')
   })
 
   it('renders the devices page', async () => {
@@ -565,14 +555,14 @@ describe('demo mode', () => {
     vi.stubEnv('VITE_DEMO_MODE', 'true')
     renderRoute('login')
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
-    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-summary')).not.toBeInTheDocument()
     expect(screen.queryByTestId('demo-login')).not.toBeInTheDocument()
     expect(screen.getByTestId('demo-credentials')).toHaveTextContent('demo@autods.local')
     expect(screen.getByTestId('demo-credentials')).toHaveTextContent('demo1234')
     // Credentials are pre-filled like LMP's demo login: submit as-is.
     fireEvent.click(screen.getByTestId('login-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
-    expect(screen.getByTestId('dashboard-chart')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
+    expect(screen.getByTestId('hourly-traffic-chart')).toBeInTheDocument()
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
     expect(screen.getByTestId('demo-badge')).toBeInTheDocument()
     expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
@@ -583,18 +573,18 @@ describe('demo mode', () => {
     window.location.hash = ''
     render(<App />)
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
-    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-summary')).not.toBeInTheDocument()
   })
 
   it('sign-out in demo mode returns to the login page', async () => {
     vi.stubEnv('VITE_DEMO_MODE', 'true')
     renderRoute('login')
     fireEvent.click(screen.getByTestId('login-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     openProfileMenu()
     fireEvent.click(screen.getByTestId('logout'))
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
-    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-summary')).not.toBeInTheDocument()
     expect(window.localStorage.getItem('autods.token')).toBeNull()
   })
 
@@ -602,8 +592,9 @@ describe('demo mode', () => {
     vi.stubEnv('VITE_DEMO_MODE', 'true')
     renderRoute('login')
     fireEvent.click(screen.getByTestId('login-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
-    fireEvent.click(screen.getByTestId('nav-profile'))
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('profile-menu-button'))
+    fireEvent.click(screen.getByTestId('profile-menu-profile'))
     expect(screen.getByTestId('profile-card')).toHaveTextContent('demo')
     expect(screen.getByTestId('profile-card')).toHaveTextContent('demo@autods.local')
     expect(screen.getByTestId('profile-card')).toHaveTextContent('super_admin')
@@ -734,12 +725,11 @@ describe('SVG chart', () => {
     expect(screen.getByTestId('test-empty')).toHaveTextContent('—')
   })
 
-  it('plots the real daily series on the dashboard', () => {
+  it('plots the hourly series on the dashboard', () => {
     renderAuthed('dashboard')
-    expect(screen.getByTestId('dashboard-chart')).toBeInTheDocument()
-    // The dashboard now also carries the analyzer chart — scope the
-    // point count to the main trend chart.
-    expect(within(screen.getByTestId('dashboard-chart')).getAllByTestId('chart-point')).toHaveLength(14)
+    expect(screen.getByTestId('hourly-traffic-chart')).toBeInTheDocument()
+    const expected = new Date().getHours() + 1
+    expect(within(screen.getByTestId('hourly-traffic-chart')).getAllByTestId('chart-point')).toHaveLength(expected)
   })
 })
 

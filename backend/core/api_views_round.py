@@ -29,6 +29,7 @@ from core.api_serializers_round import (
 from core.auth_permissions import SessionAuthentication, with_perm
 from core.models import PolicyStep
 from core.phase3_services import policy_get
+from core.services_new import admin_has_perm
 from core.services_round import (
     RoundError,
     customer_get,
@@ -439,18 +440,42 @@ def policy_step_delete(request, policy_id, step_id):
 
 # ---------------------------------------------------------------- customers --
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @authentication_classes([SessionAuthentication])
 @permission_classes([with_perm("services.read")])
 def customers_list(request):
-    """Read-only: WHMCS is the source of truth — no create/update/delete
-    endpoints exist for customers."""
+    """Round 3 (§3): manual add + full search (?q= over name/email/mobile/
+    WHMCS id) + filters. The read shape is unchanged (customer_out)."""
     if _need_auth(request) is None:
         return _unauthorized()
+    if request.method == "POST":
+        if not admin_has_perm(_admin(request), "services.write"):
+            return Response({"detail": "permission denied"},
+                            status=status.HTTP_403_FORBIDDEN)
+        from core.api_serializers_round3 import CustomerCreateSerializer
+        from core.services_round3 import customer_create
+        ser = CustomerCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            customer = customer_create(ser.validated_data, _admin(request))
+        except (RoundError, ServicesError) as exc:
+            return _err(exc)
+        return Response(customer_out(customer), status=status.HTTP_201_CREATED)
+    q = request.query_params.get("q")
+    filters = {
+        "customer_type": request.query_params.get("type"),
+        "customer_group_id": request.query_params.get("group"),
+        "whmcs_user_id": request.query_params.get("whmcs_user_id"),
+    }
+    filters = {k: v for k, v in filters.items() if v is not None}
+    if q or filters:
+        from core.services_round3 import customer_search
+        return Response({"customers": [
+            customer_out(c) for c in customer_search(q, filters)]})
     return Response({"customers": customer_list()})
 
 
-@api_view(["GET"])
+@api_view(["GET", "PUT", "DELETE"])
 @authentication_classes([SessionAuthentication])
 @permission_classes([with_perm("services.read")])
 def customer_detail(request, customer_id):
@@ -459,9 +484,31 @@ def customer_detail(request, customer_id):
     customer = customer_get(customer_id)
     if customer is None:
         return _not_found("customer")
-    # Wrapped like the list endpoint ({"customers": [...]}) and like the
-    # demo mock: the panel reads detail.data.customer.
-    return Response({"customer": customer_out(customer, with_services=True)})
+    if request.method == "GET":
+        # Wrapped like the list endpoint ({"customers": [...]}) and like the
+        # demo mock: the panel reads detail.data.customer.
+        return Response({"customer": customer_out(customer, with_services=True)})
+    if not admin_has_perm(_admin(request), "services.write"):
+        return Response({"detail": "permission denied"},
+                        status=status.HTTP_403_FORBIDDEN)
+    if request.method == "DELETE":
+        # Round 3 (§3): real delete (frontend confirms via popup). Fails
+        # with 409 while the customer still has services (RESTRICT).
+        from core.services_round3 import customer_delete
+        try:
+            customer_delete(customer)
+        except (RoundError, ServicesError) as exc:
+            return _err(exc)
+        return Response({"status": "deleted"})
+    from core.api_serializers_round3 import CustomerUpdateSerializer
+    from core.services_round3 import customer_update
+    ser = CustomerUpdateSerializer(data=request.data, partial=True)
+    ser.is_valid(raise_exception=True)
+    try:
+        customer = customer_update(customer, ser.validated_data)
+    except (RoundError, ServicesError) as exc:
+        return _err(exc)
+    return Response(customer_out(customer))
 
 
 # ------------------------------------------------------- effective action --

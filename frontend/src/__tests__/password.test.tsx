@@ -33,7 +33,7 @@ function goTo(route: string) {
 async function loginDemo() {
   renderDemo('login')
   fireEvent.click(screen.getByTestId('login-submit'))
-  await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
 }
 
 async function fillChange(current: string, next: string, confirm: string) {
@@ -79,7 +79,7 @@ describe('change password (demo)', () => {
     await waitFor(() => expect(screen.getByTestId('login-error')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'New-Password-99' } })
     fireEvent.click(screen.getByTestId('login-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
   })
 })
 
@@ -110,7 +110,7 @@ describe('forgot / reset password (demo)', () => {
     await waitFor(() => expect(screen.getByTestId('login-form')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'Reset-Password-99' } })
     fireEvent.click(screen.getByTestId('login-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
   })
 
   it('reset page without a token shows the invalid message', async () => {

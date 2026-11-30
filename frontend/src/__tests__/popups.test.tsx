@@ -65,17 +65,19 @@ describe('service edit popup', () => {
     expect(screen.queryByTestId('service-edit-modal')).not.toBeInTheDocument()
   })
 
-  it('opens from the dashboard service-status widget', async () => {
+  it('opens the services page from the dashboard service-status widget group', async () => {
+    // Widgets round: the widget groups services by status; a group row
+    // navigates to the services page (no per-service detail modal).
     renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('service-status-widget')).toBeInTheDocument())
-    fireEvent.click(screen.getByTestId('service-status-1'))
-    expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000001')
+    fireEvent.click(screen.getByTestId('service-status-group-active'))
+    await waitFor(() => expect(screen.getByTestId('services-table')).toBeInTheDocument())
   })
 
-  it('opens from the dashboard analyzer top-consumers row', async () => {
-    await renderWithTable('dashboard', 'analyzer-table')
-    clickRowWith('ADS-SRV-2026-000001', screen.getByTestId('analyzer-table'))
-    expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000001')
+  it('opens the services page from the dashboard high-usage row', async () => {
+    await renderWithTable('dashboard', 'high-usage-table')
+    clickRowWith('ADS-SRV-2026-000001', screen.getByTestId('high-usage-table'))
+    await waitFor(() => expect(screen.getByTestId('services-table')).toBeInTheDocument())
   })
 
   it('offers no link to the removed service-detail page from the popup', async () => {
@@ -86,24 +88,17 @@ describe('service edit popup', () => {
 })
 
 describe('alert popups', () => {
-  it('opens an alert detail popup from the dashboard alerts widget', async () => {
-    renderAuthed('dashboard')
-    await waitFor(() => expect(screen.getByTestId('alerts-widget')).toBeInTheDocument())
-    fireEvent.click(screen.getAllByTestId('alert-50')[0])
-    const modal = screen.getByTestId('alert-detail-modal')
-    expect(modal).toHaveTextContent('ADS-SRV-2026-000003')
-    expect(modal).toHaveTextContent('50%')
-    fireEvent.click(screen.getByTestId('modal-close'))
-    expect(screen.queryByTestId('alert-detail-modal')).not.toBeInTheDocument()
-  })
-
-  it('opens the alerts list from the dashboard summary card, then a detail', async () => {
+  it('opens an alert detail popup from the topbar bell panel', async () => {
+    // Widgets round: the dashboard alerts widget and the summary alerts
+    // card are gone; alerts live in the topbar bell.
     renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
-    fireEvent.click(screen.getByTestId('summary-alerts'))
-    expect(screen.getByTestId('alerts-list-modal')).toBeInTheDocument()
-    fireEvent.click(screen.getByTestId('alert-list-1'))
+    fireEvent.click(screen.getByTestId('notifications-bell'))
+    await waitFor(() => expect(screen.getByTestId('notif-panel')).toBeInTheDocument())
+    fireEvent.click(screen.getAllByTestId('notif-item')[0])
     expect(screen.getByTestId('alert-detail-modal')).toHaveTextContent('ADS-SRV-2026-000003')
+    fireEvent.click(screen.getByTestId('modal-close'))
+    expect(screen.queryByTestId('alert-detail-modal')).not.toBeInTheDocument()
   })
 
   it('opens an alert detail popup from the topbar bell', async () => {

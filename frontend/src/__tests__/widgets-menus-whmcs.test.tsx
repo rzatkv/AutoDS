@@ -1,0 +1,393 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import App from '../App'
+import { mockGet, resetMockRound, resetMockWidgetsRound } from '../mockData'
+
+// Same live stub as the other suites: mock data served synchronously.
+vi.mock('../live/useLiveData', () => import('./live-stub'))
+
+beforeEach(() => {
+  resetMockRound()
+  resetMockWidgetsRound()
+})
+
+function renderAuthed(route: string) {
+  window.localStorage.setItem('autods.token', 'test-token')
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }))
+  window.location.hash = '#/' + route
+  return render(<App />)
+}
+
+async function renderWithTable(route: string, testId: string) {
+  renderAuthed(route)
+  await waitFor(() => expect(screen.getByTestId(testId)).toBeInTheDocument())
+}
+
+function widgetOrder(): string[] {
+  const shells = screen.getByTestId('dashboard-widgets').querySelectorAll('.widget-shell')
+  return Array.from(shells).map((el) => el.getAttribute('data-testid') || '')
+}
+
+describe('widgets round: dashboard — exactly 4 cards, exactly 6 widgets', () => {
+  it('has exactly the 4 stat cards with the mock counts', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
+    const boxes = screen.getByTestId('dashboard-summary').querySelectorAll('.summary-box')
+    expect(boxes).toHaveLength(4)
+    const numbers = Array.from(screen.getByTestId('dashboard-summary').querySelectorAll('.summary-text p')).map((el) => el.textContent)
+    expect(numbers).toEqual(['4', '2', '4', '2'])
+    // Card 1/2 navigate to services, 3/4 to customers.
+    fireEvent.click(screen.getByTestId('summary-active-services'))
+    await waitFor(() => expect(screen.getByTestId('services-table')).toBeInTheDocument())
+  })
+
+  it('has exactly the 6 widgets and no old widgets', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('dashboard-widgets')).toBeInTheDocument())
+    expect(widgetOrder()).toEqual([
+      'widget-service-status', 'widget-recent-customers', 'widget-high-usage',
+      'widget-active-devices', 'widget-last-packages', 'widget-hourly-traffic',
+    ])
+    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('alerts-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('reports-widget')).not.toBeInTheDocument()
+  })
+
+  it('groups services by status with a count per status', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('service-status-widget')).toBeInTheDocument())
+    // Mock: 4 active, 0 activating, 0 exhausted, 2 not-renewed.
+    expect(screen.getByTestId('service-status-count-active')).toHaveTextContent('4')
+    expect(screen.getByTestId('service-status-count-activating')).toHaveTextContent('0')
+    expect(screen.getByTestId('service-status-count-exhausted')).toHaveTextContent('0')
+    expect(screen.getByTestId('service-status-count-not-renewed')).toHaveTextContent('2')
+    fireEvent.click(screen.getByTestId('service-status-group-active'))
+    await waitFor(() => expect(screen.getByTestId('services-table')).toBeInTheDocument())
+  })
+
+  it('drags a widget to reorder it (measured DOM order)', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('dashboard-widgets')).toBeInTheDocument())
+    expect(widgetOrder()[0]).toBe('widget-service-status')
+    fireEvent.dragStart(screen.getByTestId('widget-drag-service-status'))
+    fireEvent.drop(screen.getByTestId('widget-last-packages'))
+    expect(widgetOrder()[0]).toBe('widget-recent-customers')
+    expect(widgetOrder()[3]).toBe('widget-service-status')
+  })
+
+  it('resizes a widget with the mouse (measured geometry)', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('dashboard-widgets')).toBeInTheDocument())
+    const shell = screen.getByTestId('widget-service-status')
+    expect(shell.style.width).toBe('')
+    fireEvent.mouseDown(screen.getByTestId('widget-resize-service-status'), { clientX: 0, clientY: 0 })
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 100, clientY: 50 }))
+    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 100, clientY: 50 }))
+    // Default start size 400x300 + the 100x50 mouse delta. The resize
+    // listeners live on window, so the state flush lands async.
+    await waitFor(() => expect(screen.getByTestId('widget-service-status').style.width).toBe('500px'))
+    expect(screen.getByTestId('widget-service-status').style.height).toBe('350px')
+  })
+
+  it('collapses and expands a widget', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('service-status-widget')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('widget-collapse-service-status'))
+    expect(screen.queryByTestId('service-status-group-active')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('widget-collapse-service-status'))
+    expect(screen.getByTestId('service-status-group-active')).toBeInTheDocument()
+  })
+})
+
+describe('widgets round: menu groups + Profile from the avatar', () => {
+  it('has no Profile button in the sidebar; groups expand/collapse', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('main-nav')).toBeInTheDocument())
+    expect(screen.queryByTestId('nav-profile')).not.toBeInTheDocument()
+    for (const route of ['customers', 'sent-notifications', 'purchased-traffic', 'customer-groups', 'devices', 'device-actions', 'nfsen', 'consumed-traffic', 'action-logs', 'services', 'service-groups', 'about', 'downloads', 'usage-guide']) {
+      expect(screen.getByTestId(`nav-${route}`)).toBeInTheDocument()
+    }
+    const groupBtns = document.querySelectorAll('.layout-nav-group-btn')
+    expect(groupBtns.length).toBe(5)
+    const customersSubmenu = screen.getByTestId('nav-sent-notifications').closest('.layout-nav-submenu')
+    expect(customersSubmenu?.classList.contains('open')).toBe(false)
+    fireEvent.click(groupBtns[0])
+    expect(screen.getByTestId('nav-sent-notifications').closest('.layout-nav-submenu')?.classList.contains('open')).toBe(true)
+    fireEvent.click(groupBtns[0])
+    expect(screen.getByTestId('nav-sent-notifications').closest('.layout-nav-submenu')?.classList.contains('open')).toBe(false)
+  })
+
+  it('Profile page still loads from the header avatar dropdown', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('profile-menu-button')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('profile-menu-button'))
+    fireEvent.click(screen.getByTestId('profile-menu-profile'))
+    expect(screen.getByTestId('profile-card')).toBeInTheDocument()
+  })
+
+  it('global search finds the new pages', async () => {
+    renderAuthed('dashboard')
+    fireEvent.change(screen.getByTestId('global-search-input'), { target: { value: 'دانلودها' } })
+    await waitFor(() => expect(screen.getAllByTestId('global-search-item')[0]).toHaveTextContent('دانلودها'))
+  })
+})
+
+describe('widgets round: customers CRUD + popup delete', () => {
+  it('creates, edits and deletes a customer (delete via popup)', async () => {
+    await renderWithTable('customers', 'customers-table')
+    expect(screen.getByTestId('customers-table')).toHaveTextContent('Demo Customer 01')
+    fireEvent.click(screen.getByTestId('customer-create'))
+    fireEvent.change(screen.getByTestId('customer-form-name'), { target: { value: 'Test Customer' } })
+    fireEvent.change(screen.getByTestId('customer-form-email'), { target: { value: 'test@example.test' } })
+    fireEvent.change(screen.getByTestId('customer-form-mobile'), { target: { value: '09120000099' } })
+    fireEvent.change(screen.getByTestId('customer-form-whmcs'), { target: { value: '810099' } })
+    fireEvent.click(screen.getByTestId('customer-form-submit'))
+    await waitFor(() => expect(screen.getByTestId('customer-notice')).toHaveTextContent('مشتری ایجاد شد'))
+    expect(screen.getByTestId('customers-table')).toHaveTextContent('Test Customer')
+    // Edit the new row (id 7).
+    fireEvent.click(screen.getByTestId('customer-edit-7'))
+    fireEvent.change(screen.getByTestId('customer-form-name'), { target: { value: 'Test Customer 2' } })
+    fireEvent.click(screen.getByTestId('customer-form-submit'))
+    await waitFor(() => expect(screen.getByTestId('customer-notice')).toHaveTextContent('مشتری به‌روز شد'))
+    expect(screen.getByTestId('customers-table')).toHaveTextContent('Test Customer 2')
+    // Delete via the portaled confirm popup.
+    fireEvent.click(screen.getByTestId('customer-delete-7'))
+    expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('confirm-dialog-confirm'))
+    await waitFor(() => expect(screen.getByTestId('customer-notice')).toHaveTextContent('مشتری حذف شد'))
+    expect(screen.getByTestId('customers-table')).not.toHaveTextContent('Test Customer 2')
+  })
+
+  it('assigns an action to a customer', async () => {
+    await renderWithTable('customers', 'customers-table')
+    fireEvent.click(screen.getByTestId('customer-assign-1'))
+    fireEvent.change(screen.getByTestId('customer-assign-action'), { target: { value: 'suspend' } })
+    fireEvent.click(screen.getByTestId('customer-assign-submit'))
+    await waitFor(() => expect(screen.getByTestId('customer-assign-done')).toBeInTheDocument())
+  })
+})
+
+describe('widgets round: service form fields', () => {
+  it('shows all §5 fields in the edit form and the auto ID on create', async () => {
+    await renderWithTable('services', 'services-table')
+    fireEvent.click(screen.getByTestId('service-edit-1'))
+    await waitFor(() => expect(screen.getByTestId('service-edit-modal')).toBeInTheDocument())
+    expect(screen.getByTestId('service-edit-id')).toHaveValue('ADS-SRV-2026-000001')
+    expect(screen.getByTestId('service-edit-id')).toBeDisabled()
+    expect(screen.getByTestId('service-edit-interface')).toHaveValue('Port-channel1')
+    expect(screen.getByTestId('service-edit-router')).toHaveValue('rtr-edge-01')
+    expect(screen.getByTestId('service-edit-shaped')).toHaveValue('100')
+    expect(screen.getByTestId('service-edit-iprange')).toHaveValue('10.200.1.0/24')
+    expect(screen.getByTestId('service-edit-iftype')).toHaveValue('port-channel')
+    fireEvent.click(screen.getByTestId('modal-close'))
+    fireEvent.click(screen.getByTestId('service-manual-create'))
+    await waitFor(() => expect(screen.getByTestId('service-manual-modal')).toBeInTheDocument())
+    expect(screen.getByTestId('service-id-auto')).toHaveValue(`ADS-SRV-${new Date().getFullYear()}-NNNNNN`)
+    expect(screen.getByTestId('service-id-auto')).toBeDisabled()
+  })
+})
+
+describe('widgets round: new pages render', () => {
+  it.each([
+    ['sent-notifications', 'sent-notifications-list'],
+    ['purchased-traffic', 'purchased-traffic-table'],
+    ['customer-groups', 'customer-groups-table'],
+    ['device-actions', 'device-actions-table'],
+    ['consumed-traffic', 'consumed-traffic-table'],
+    ['action-logs', 'action-logs-table'],
+    ['about', 'about-hero'],
+    ['downloads', 'downloads-card'],
+    ['usage-guide', 'usage-guide-panel'],
+  ])('renders %s', async (route, testId) => {
+    await renderWithTable(route, testId)
+  })
+
+  it('consumed traffic filters by interface and by IP range', async () => {
+    await renderWithTable('consumed-traffic', 'consumed-traffic-table')
+    expect(screen.getByTestId('consumed-traffic-table')).toHaveTextContent('10.200.1.10')
+    fireEvent.change(screen.getByTestId('consumed-filter-interface'), { target: { value: 'Vlan100' } })
+    await waitFor(() => expect(screen.getByTestId('consumed-traffic-table')).toHaveTextContent('10.200.3.30'))
+    expect(screen.getByTestId('consumed-traffic-table')).not.toHaveTextContent('10.200.1.10')
+    fireEvent.change(screen.getByTestId('consumed-filter-interface'), { target: { value: '' } })
+    fireEvent.change(screen.getByTestId('consumed-filter-ip-start'), { target: { value: '10.200.3.0' } })
+    fireEvent.change(screen.getByTestId('consumed-filter-ip-end'), { target: { value: '10.200.4.255' } })
+    await waitFor(() => expect(screen.getByTestId('consumed-traffic-table')).toHaveTextContent('10.200.4.40'))
+    expect(screen.getByTestId('consumed-traffic-table')).not.toHaveTextContent('10.200.1.10')
+  })
+
+  it('customer groups popup create works', async () => {
+    await renderWithTable('customer-groups', 'customer-groups-table')
+    fireEvent.click(screen.getByTestId('customer-group-create'))
+    fireEvent.change(screen.getByTestId('customer-group-name'), { target: { value: 'Test Group' } })
+    fireEvent.click(screen.getByTestId('customer-group-submit'))
+    await waitFor(() => expect(screen.getByTestId('customer-group-notice')).toHaveTextContent('گروه مشتری ایجاد شد'))
+    expect(screen.getByTestId('customer-groups-table')).toHaveTextContent('Test Group')
+  })
+
+  it('about shows the version and links, with no amounts', async () => {
+    renderAuthed('about')
+    await waitFor(() => expect(screen.getByTestId('about-version')).toBeInTheDocument())
+    expect(screen.getByTestId('about-version')).toHaveTextContent('1.1.0')
+    fireEvent.click(screen.getByTestId('about-tab-links'))
+    expect(screen.getByTestId('about-github-link')).toHaveAttribute('href', 'https://github.com/rzatkv/AutoDS')
+  })
+
+  it('downloads shows the module version and the zip link', async () => {
+    renderAuthed('downloads')
+    await waitFor(() => expect(screen.getByTestId('downloads-module-version')).toBeInTheDocument())
+    expect(screen.getByTestId('downloads-module-version')).toHaveTextContent('1.1.0')
+    expect(screen.getByTestId('downloads-module-link')).toHaveAttribute('href', expect.stringContaining('autods-whmcs-module-1.1.0.zip'))
+  })
+
+  it('module logs show the webhook category', async () => {
+    renderAuthed('downloads')
+    await waitFor(() => expect(screen.getByTestId('module-logs-table')).toBeInTheDocument())
+    fireEvent.change(screen.getByTestId('module-logs-filter'), { target: { value: 'webhook' } })
+    await waitFor(() => expect(screen.getAllByTestId('module-log-category-webhook')).toHaveLength(2))
+    expect(screen.getAllByTestId('module-log-row')).toHaveLength(2)
+  })
+
+  it('usage guide switches tabs', async () => {
+    renderAuthed('usage-guide')
+    await waitFor(() => expect(screen.getByTestId('usage-guide-panel')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('guide-tab-nfsen'))
+    expect(screen.getByTestId('guide-step-1')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('guide-tab-general'))
+    expect(screen.getByTestId('guide-step-4')).toBeInTheDocument()
+  })
+
+  it('api docs show sample code per group', async () => {
+    renderAuthed('api-docs')
+    await waitFor(() => expect(screen.getByTestId('api-docs-count')).toBeInTheDocument())
+    const samples = document.querySelectorAll('details.api-docs-sample')
+    expect(samples.length).toBeGreaterThan(0)
+    expect(samples[0].textContent).toMatch(/curl/)
+    expect(samples[0].querySelectorAll('pre.code-block').length).toBe(3)
+  })
+})
+
+describe('widgets round: settings — API keys, sync interval, webhooks', () => {
+  function openSettingsTab(tab: string, sectionId: string) {
+    renderAuthed('settings')
+    fireEvent.click(screen.getByTestId(`settings-tab-${tab}`))
+    return waitFor(() => expect(screen.getByTestId(sectionId)).toBeInTheDocument())
+  }
+
+  it('creates an API key and shows the secret once', async () => {
+    await openSettingsTab('api-keys', 'api-keys-section')
+    expect(screen.getByTestId('api-keys-table')).toHaveTextContent('WHMCS production')
+    fireEvent.change(screen.getByTestId('api-key-name'), { target: { value: 'Test key' } })
+    fireEvent.click(screen.getByTestId('api-key-create-submit'))
+    await waitFor(() => expect(screen.getByTestId('api-key-secret')).toBeInTheDocument())
+    expect(screen.getByTestId('api-key-secret')).toHaveTextContent('autods_live_')
+    expect(screen.getByTestId('api-keys-table')).toHaveTextContent('Test key')
+  })
+
+  it('sync interval renders with default 5 and persists a change', async () => {
+    await openSettingsTab('sync', 'sync-interval-section')
+    expect(screen.getByTestId('sync-interval-minutes')).toHaveValue(5)
+    fireEvent.change(screen.getByTestId('sync-interval-minutes'), { target: { value: '10' } })
+    fireEvent.click(screen.getByTestId('sync-interval-save'))
+    await waitFor(() => expect(screen.getByTestId('sync-interval-saved')).toBeInTheDocument())
+    expect(mockGet('/settings/sync-interval')).toEqual({ interval_minutes: 10 })
+    expect(window.localStorage.getItem('autods.sync.interval')).toBe('10')
+  })
+
+  it('webhooks tab renders both directions + the delivery log with a direction filter', async () => {
+    await openSettingsTab('webhooks', 'webhooks-settings-section')
+    expect(screen.getByTestId('webhooks-outbound')).toBeInTheDocument()
+    expect(screen.getByTestId('webhooks-inbound')).toBeInTheDocument()
+    expect(screen.getByTestId('webhook-outbound-url')).toHaveValue('https://mrwhmcs.ir/hooks/autods')
+    expect((screen.getByTestId('webhook-inbound-url') as HTMLInputElement).value).toContain('/api/v1/webhooks/inbound')
+    expect(screen.getByTestId('webhook-outbound-event-usage.push')).toBeChecked()
+    // Inbound events are the backend's INBOUND set, not the outbound one.
+    expect(screen.getByTestId('webhook-inbound-event-service.purchased')).toBeChecked()
+    expect(screen.queryByTestId('webhook-inbound-event-service.created')).not.toBeInTheDocument()
+    // Test-send shows an ok result and appends a delivery row.
+    fireEvent.click(screen.getByTestId('webhook-test-send'))
+    await waitFor(() => expect(screen.getByTestId('webhook-test-result')).toBeInTheDocument())
+    expect(screen.getByTestId('webhook-test-result')).toHaveTextContent('موفق')
+    // Delivery log: 8 seeded rows + the test-send row; inbound filter leaves 4.
+    await waitFor(() => expect(screen.getAllByTestId('webhook-delivery-row')).toHaveLength(9))
+    fireEvent.change(screen.getByTestId('webhook-deliveries-direction'), { target: { value: 'inbound' } })
+    await waitFor(() => expect(screen.getAllByTestId('webhook-delivery-row')).toHaveLength(4))
+    fireEvent.change(screen.getByTestId('webhook-deliveries-direction'), { target: { value: 'outbound' } })
+    await waitFor(() => expect(screen.getAllByTestId('webhook-delivery-row')).toHaveLength(5))
+  })
+
+  it('webhook secret regenerates and is shown once', async () => {
+    // No server-side regenerate exists: the frontend generates the new
+    // secret, PUTs it as `secret`, and shows it once from local state.
+    await openSettingsTab('webhooks', 'webhooks-settings-section')
+    fireEvent.click(screen.getByTestId('webhook-outbound-regenerate'))
+    await waitFor(() => expect(screen.getByTestId('webhook-outbound-secret-new')).toBeInTheDocument())
+    expect(screen.getByTestId('webhook-outbound-secret-new')).toHaveTextContent('whsec_')
+    // The mock never returns a secret in the PUT response (backend parity).
+    const after = mockGet('/settings/webhooks') as { outbound: { secret: unknown; secret_configured: boolean } }
+    expect(after.outbound.secret).toBeNull()
+    expect(after.outbound.secret_configured).toBe(true)
+  })
+
+  it('settings links to the admins list', async () => {
+    renderAuthed('settings')
+    await waitFor(() => expect(screen.getByTestId('settings-admins-link')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('settings-admins-link'))
+    await waitFor(() => expect(screen.getByTestId('admins-table')).toBeInTheDocument())
+  })
+})
+
+describe('widgets round: mock contracts', () => {
+  it('dashboard endpoints return the contract shapes', () => {
+    expect(mockGet('/dashboard/stats')).toEqual({
+      active_services: 4, inactive_services: 2,
+      active_customers_with_active_service: 4, customers_with_expired_or_deleted_service: 2,
+    })
+    const hourly = mockGet('/dashboard/hourly-traffic') as { hours: Array<{ hour: string }> }
+    expect(hourly.hours[0].hour).toBe('00')
+    expect(hourly.hours[hourly.hours.length - 1].hour).toBe(String(new Date().getHours()).padStart(2, '0'))
+    const layout = mockGet('/dashboard/layout') as { order: string[] }
+    expect(layout.order).toHaveLength(6)
+  })
+
+  it('WHMCS module settings carry the customer-visibility flags (defaults true) and a null currency', () => {
+    const settings = mockGet('/whmcs/module/settings') as Record<string, unknown>
+    expect(settings.show_usage_graph).toBe(true)
+    expect(settings.show_usage_log).toBe(true)
+    expect(settings.show_purchase_log).toBe(true)
+    // Backend default: no hardcoded currency (null until the admin chooses).
+    expect(settings.currency).toBeNull()
+  })
+
+  it('sync interval defaults to 5 with no stored value (probe-caught: Number(null) is 0, not NaN)', async () => {
+    window.localStorage.removeItem('autods.sync.interval')
+    vi.resetModules()
+    const fresh = await import('../mockData')
+    expect(fresh.mockGet('/settings/sync-interval')).toEqual({ interval_minutes: 5 })
+    // A stored 0/negative still clamps to the minimum 1, not the default.
+    window.localStorage.setItem('autods.sync.interval', '0')
+    vi.resetModules()
+    const freshZero = await import('../mockData')
+    expect(freshZero.mockGet('/settings/sync-interval')).toEqual({ interval_minutes: 1 })
+    window.localStorage.removeItem('autods.sync.interval')
+    vi.resetModules()
+    await import('../mockData')
+  })
+
+  it('webhook settings + deliveries return the backend shapes', () => {
+    const settings = mockGet('/settings/webhooks') as {
+      outbound: { secret: unknown; secret_configured: boolean; events: string[] }
+      inbound: { secret: unknown; accepted_events: string[]; endpoint_url: string }
+    }
+    expect(Object.keys(settings).sort()).toEqual(['inbound', 'outbound'])
+    expect(settings.outbound.secret).toBeNull()
+    expect(settings.inbound.secret).toBeNull()
+    expect(settings.inbound.accepted_events).toContain('service.purchased')
+    expect(settings.inbound.endpoint_url).toContain('/api/v1/webhooks/inbound')
+    const deliveries = mockGet('/settings/webhooks/deliveries') as {
+      items: Array<{ target_or_source: string; direction: string }>
+    }
+    expect(deliveries.items.length).toBeGreaterThan(0)
+    expect(deliveries.items[0].target_or_source).toBeTruthy()
+    expect('deliveries' in (deliveries as unknown as Record<string, unknown>)).toBe(false)
+  })
+})

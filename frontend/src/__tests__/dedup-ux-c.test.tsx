@@ -59,7 +59,7 @@ describe('dedup-ux (C): settings integrations', () => {
     expect(screen.getByTestId('sms-api-key')).toHaveValue('')
     fireEvent.click(screen.getByTestId('settings-tab-webhooks'))
     await waitFor(() => expect(screen.getByTestId('webhooks-settings-section')).toBeInTheDocument())
-    expect(screen.getByTestId('webhook-secret')).toHaveValue('')
+    expect(screen.getByTestId('webhook-outbound-secret')).toHaveValue('')
   })
 
   it('captcha: custom provider shows LMP models, reCAPTCHA v2 shows site key', async () => {

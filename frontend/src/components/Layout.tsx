@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Bell, ChevronDown, ClipboardList, Cpu, FileText,
-  Globe, KeyRound, Layers, LayoutDashboard, LogOut, Moon, Radio, ScrollText, Server,
-  Settings, ShieldCheck, SlidersHorizontal, Sun,
-  User, Users,
+  Bell, BookOpen, ChevronDown, ClipboardList, Cpu, Download, FileText,
+  Globe, History, Info, KeyRound, Layers, LayoutDashboard, LogOut, Mail,
+  Moon, Radio, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal,
+  Sun, User, Users, Wallet,
 } from 'lucide-react'
 import { useApp, type Route } from '../context'
 import { isDemoMode } from '../config'
@@ -71,30 +71,56 @@ const ROUTE_ICONS: Record<Route, ReactNode> = {
   'api-docs': <FileText size={18} />,
   notifications: <Bell size={18} />,
   audit: <ScrollText size={18} />,
+  'sent-notifications': <Mail size={18} />,
+  'purchased-traffic': <Wallet size={18} />,
+  'customer-groups': <Users size={18} />,
+  'device-actions': <ClipboardList size={18} />,
+  'consumed-traffic': <History size={18} />,
+  'action-logs': <ScrollText size={18} />,
+  about: <Info size={18} />,
+  downloads: <Download size={18} />,
+  'usage-guide': <BookOpen size={18} />,
   // Public route, never in the nav — the Record still needs the key.
   'reset-password': <KeyRound size={18} />,
 }
 
 const GROUPS: NavGroup[] = [
   {
-    id: 'overview', labelKey: 'navOverview', icon: <LayoutDashboard size={18} />,
-    routes: ['dashboard', 'reports', 'notifications', 'audit'],
+    id: 'customers', labelKey: 'navCustomers', icon: <Users size={18} />,
+    routes: ['customers', 'sent-notifications', 'purchased-traffic', 'customer-groups'],
     items: [
-      { route: 'dashboard', labelKey: 'dashboard' },
-      { route: 'reports', labelKey: 'reports' },
-      { route: 'notifications', labelKey: 'notifications' },
-      { route: 'audit', labelKey: 'activityHistory' },
+      { route: 'customers', labelKey: 'customers' },
+      { route: 'sent-notifications', labelKey: 'sentNotifications' },
+      { route: 'purchased-traffic', labelKey: 'purchasedTraffic' },
+      { route: 'customer-groups', labelKey: 'customerGroups' },
+    ],
+  },
+  {
+    id: 'devices', labelKey: 'navDevices', icon: <Cpu size={18} />,
+    routes: ['devices', 'device-actions', 'nfsen', 'consumed-traffic', 'action-logs'],
+    items: [
+      { route: 'devices', labelKey: 'devices' },
+      { route: 'device-actions', labelKey: 'deviceActions' },
+      { route: 'nfsen', labelKey: 'sources' },
+      { route: 'consumed-traffic', labelKey: 'consumedTraffic' },
+      { route: 'action-logs', labelKey: 'actionLogs' },
     ],
   },
   {
     id: 'services', labelKey: 'navServicesGroup', icon: <Server size={18} />,
-    routes: ['services', 'customers', 'service-groups', 'devices', 'nfsen'],
+    routes: ['services', 'service-groups'],
     items: [
       { route: 'services', labelKey: 'services' },
-      { route: 'customers', labelKey: 'customers' },
       { route: 'service-groups', labelKey: 'serviceGroups' },
-      { route: 'devices', labelKey: 'devices' },
-      { route: 'nfsen', labelKey: 'sources' },
+    ],
+  },
+  {
+    id: 'overview', labelKey: 'navOverview', icon: <LayoutDashboard size={18} />,
+    routes: ['reports', 'notifications', 'audit'],
+    items: [
+      { route: 'reports', labelKey: 'reports' },
+      { route: 'notifications', labelKey: 'notifications' },
+      { route: 'audit', labelKey: 'activityHistory' },
     ],
   },
   {
@@ -108,10 +134,15 @@ const GROUPS: NavGroup[] = [
   },
 ]
 
+// Profile is NOT in the sidebar any more (widgets round): the page
+// and route stay, reachable from the header avatar dropdown.
 const TOP_LEVEL: NavItem[] = [
+  { route: 'dashboard', labelKey: 'dashboard' },
   { route: 'settings', labelKey: 'settings' },
   { route: 'api-docs', labelKey: 'apiDocs' },
-  { route: 'profile', labelKey: 'profile' },
+  { route: 'about', labelKey: 'about' },
+  { route: 'downloads', labelKey: 'downloads' },
+  { route: 'usage-guide', labelKey: 'usageGuide' },
 ]
 
 /** Mobile bottom nav (LMP v2.3, ≤1024px only): the five most-used sections. */
@@ -618,7 +649,22 @@ export function Layout({ children }: { children: ReactNode }) {
   const { lang, route, navigate } = useApp()
   const { lastUpdated, live } = useLive()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
+  const NAV_GROUPS_KEY = 'autods.nav.groups'
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem(NAV_GROUPS_KEY)
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {}
+    } catch {
+      return {}
+    }
+  })
+  const toggleGroup = (id: string, open: boolean) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [id]: open }
+      try { window.localStorage.setItem(NAV_GROUPS_KEY, JSON.stringify(next)) } catch { /* non-browser */ }
+      return next
+    })
+  }
 
   const activeGroup = GROUPS.find((group) => group.routes.includes(route))
   const isGroupOpen = (id: string) =>
@@ -706,9 +752,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   type="button"
                   className={`layout-nav-group-btn${open ? ' open' : ''}${active ? ' active-group' : ''}`}
                   aria-expanded={open}
-                  onClick={() =>
-                    setOpenGroups((prev) => ({ ...prev, [group.id]: !open }))
-                  }
+                  onClick={() => toggleGroup(group.id, !open)}
                 >
                   <span className="layout-nav-icon">{group.icon}</span>
                   <span>{t(lang, group.labelKey)}</span>

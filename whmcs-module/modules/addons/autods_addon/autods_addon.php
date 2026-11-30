@@ -1,7 +1,25 @@
 <?php
 /**
- * AutoDS Admin Area addon module: configuration, queue viewer, help, about.
- * Uses the standard WHMCS addon-module contract (WHMCS 8.x).
+ * AutoDS Admin Area addon module: configuration, queue viewer, service
+ * records, traffic packages (+ VAT + currency), categorized logs, help,
+ * about. Uses the standard WHMCS addon-module contract (WHMCS 8.x).
+ *
+ * New in 1.1.0 (round: dashboard/widgets/menus/WHMCS, brief §9):
+ *  - Services page: the SEPARATE service-records table
+ *    (mod_autods_service_records, ADS-SRV-YYYY-NNNNNN) with the admin
+ *    fields interface / router device / shaped bandwidth + Shape type
+ *    (input|output) / IP range / interface type — saving a Shape value
+ *    runs the device check and applies the limit when missing.
+ *  - Packages page: admin-defined traffic packages, the 10% VAT toggle,
+ *    and the admin-selectable currency (تومان | ریال — no default; the
+ *    page forces a choice before packages can be used).
+ *  - Logs page: ALL module logs, categorized (purchases, usage, shape,
+ *    wallet, actions, errors, webhook), each category filterable, in the
+ *    AutoDS panel's design language (glass cards, gradient header, status pills).
+ *  - Webhooks page: both directions (brief §9.16–17) — incoming AutoDS ->
+ *    WHMCS usage pushes (receiver URL, signing, sync interval) and
+ *    outgoing WHMCS -> AutoDS event pushes (endpoint, secret, per-event
+ *    toggles, test send), plus the delivery log for both directions.
  */
 
 if (!defined("WHMCS")) {
@@ -14,8 +32,8 @@ function autods_addon_config()
 {
     return [
         "name" => "AutoDS Traffic Addon",
-        "description" => "AutoDS operational panel: queue viewer, help and about",
-        "version" => "1.0",
+        "description" => "AutoDS operational panel: queue viewer, service records, traffic packages, categorized logs, help and about",
+        "version" => "1.1.0",
         "author" => "Data Pardaz Farhang Ilia",
         "language" => "english",
         "fields" => [],
@@ -24,8 +42,27 @@ function autods_addon_config()
 
 function autods_addon_activate()
 {
-    require_once __DIR__ . "/../servers/autods_traffic/lib/Outbox.php";
+    // NOTE: the import source used "/../servers/..." here, which resolves
+    // to modules/addons/servers/ and does not exist — activation would
+    // fatal. The server module lives at modules/servers/, i.e. two levels
+    // up from modules/addons/autods_addon/.
+    $lib = __DIR__ . "/../../servers/autods_traffic/lib/";
+    require_once $lib . "Outbox.php";
+    require_once $lib . "ServiceRecords.php";
+    require_once $lib . "ModuleLog.php";
+    require_once $lib . "ModuleSettings.php";
+    require_once $lib . "Packages.php";
+    require_once $lib . "TrafficRecords.php";
+    require_once $lib . "WebhookDeliveries.php";
+    require_once $lib . "WebhookReceiver.php";
     AutodsOutbox::ensureTable();
+    AutodsWebhookDeliveries::ensureTable();
+    AutodsWebhookReceiver::ensureTables();
+    AutodsServiceRecords::ensureTable();
+    AutodsModuleLog::ensureTable();
+    AutodsModuleSettings::ensureTable();
+    AutodsPackages::ensureTable();
+    AutodsTrafficRecords::ensureTable();
     return ["status" => "success", "description" => "AutoDS addon activated"];
 }
 
@@ -35,13 +72,185 @@ function autods_addon_deactivate()
     return ["status" => "success", "description" => "AutoDS addon deactivated; outbox preserved"];
 }
 
+/**
+ * Build an API client from the first active AutoDS server record (same
+ * pattern as the DailyCronJob hook). Returns null when no server is
+ * configured — callers then run in mock/local mode and say so in the log.
+ */
+function autods_addon_client(): ?AutodsClient
+{
+    try {
+        $server = Capsule::table("tblservers")->where("type", "autods_traffic")->where("active", 1)->first();
+        if (!$server) {
+            return null;
+        }
+        return new AutodsClient(
+            $server->secure ? "https" : "http",
+            (string)$server->hostname,
+            (int)($server->port ?: 443),
+            (string)$server->username,
+            (string)decrypt($server->password),
+            (string)$server->accesshash
+        );
+    } catch (\Throwable $ignored) {
+        return null;
+    }
+}
+
+/** Handle addon POSTs (service save, package CRUD, currency/VAT settings). */
+function autods_addon_handle_post(string $action): string
+{
+    $notice = "";
+    try {
+        if ($action === "services" && ($_POST["autods_save_service"] ?? "") !== "") {
+            $serviceId = (int)($_POST["whmcs_service_id"] ?? 0);
+            $clientId = (int)($_POST["whmcs_client_id"] ?? 0);
+            if (isset($_POST["autods_create_record"]) && $serviceId > 0) {
+                AutodsServiceRecords::createForService($serviceId, $clientId,
+                    (string)($_POST["package"] ?? ""));
+                $notice = "Service record created.";
+            } elseif ($serviceId > 0) {
+                $updated = AutodsServiceRecords::updateFields($serviceId, [
+                    "interface_name" => $_POST["interface_name"] ?? "",
+                    "router_device" => $_POST["router_device"] ?? "",
+                    "ip_range" => $_POST["ip_range"] ?? "",
+                    "interface_type" => $_POST["interface_type"] ?? "",
+                    "status" => $_POST["status"] ?? "",
+                    "shaped_bandwidth_mbps" => $_POST["shaped_bandwidth_mbps"] ?? "",
+                    "shape_type" => $_POST["shape_type"] ?? "",
+                ]);
+                AutodsModuleLog::log("actions", "Service record updated by admin",
+                    $serviceId, $clientId > 0 ? $clientId : null);
+                $notice = "Service record saved.";
+                // Shape box filled? Check the device and apply when missing.
+                if ($updated && $updated->shaped_bandwidth_mbps !== null
+                    && (float)$updated->shaped_bandwidth_mbps > 0 && !empty($updated->shape_type)) {
+                    $result = AutodsShape::checkAndApply(
+                        autods_addon_client(), $serviceId,
+                        $clientId > 0 ? $clientId : null,
+                        (float)$updated->shaped_bandwidth_mbps, (string)$updated->shape_type
+                    );
+                    $notice .= " Shape: " . $result["message"];
+                }
+            }
+        } elseif ($action === "packages") {
+            if (isset($_POST["autods_save_settings"])) {
+                $currency = (string)($_POST["currency"] ?? "");
+                if (!AutodsModuleSettings::setCurrency($currency)) {
+                    $notice = "Please choose a currency (تومان or ریال).";
+                } else {
+                    AutodsModuleSettings::setVatEnabled(isset($_POST["vat_enabled"]));
+                    AutodsModuleLog::log("actions",
+                        "Currency/VAT settings saved: {$currency}, VAT " . (AutodsModuleSettings::isVatEnabled() ? "on" : "off"));
+                    $notice = "Currency and VAT settings saved.";
+                }
+            } elseif (isset($_POST["autods_save_package"])) {
+                if (AutodsModuleSettings::getCurrency() === null) {
+                    $notice = "Choose a currency first — packages cannot be saved until the currency is set.";
+                } else {
+                    $packageId = (int)($_POST["package_id"] ?? 0);
+                    $ok = $packageId > 0
+                        ? AutodsPackages::update($packageId, (string)$_POST["name"], (float)$_POST["traffic_gb"], (float)$_POST["price"], isset($_POST["active"]))
+                        : AutodsPackages::create((string)$_POST["name"], (float)$_POST["traffic_gb"], (float)$_POST["price"], isset($_POST["active"])) > 0;
+                    $notice = $ok ? "Package saved." : "Package could not be saved — check the name, traffic amount (> 0) and price (>= 0).";
+                    if ($ok) {
+                        AutodsModuleLog::log("actions", "Traffic package saved: " . (string)$_POST["name"]);
+                    }
+                }
+            } elseif (isset($_POST["autods_delete_package"])) {
+                $deleted = AutodsPackages::delete((int)($_POST["package_id"] ?? 0));
+                $notice = $deleted ? "Package deleted." : "Package not found.";
+            } elseif (isset($_POST["autods_save_visibility"])) {
+                foreach (["show_usage_graph", "show_usage_log", "show_purchase_log"] as $key) {
+                    AutodsModuleSettings::setVisibility($key, isset($_POST[$key]));
+                }
+                AutodsModuleLog::log("actions", "Customer visibility settings saved",
+                    null, null, [
+                        "show_usage_graph" => AutodsModuleSettings::isShowUsageGraph(),
+                        "show_usage_log" => AutodsModuleSettings::isShowUsageLog(),
+                        "show_purchase_log" => AutodsModuleSettings::isShowPurchaseLog(),
+                    ]);
+                $notice = "Customer visibility settings saved.";
+            }
+        } elseif ($action === "webhooks") {
+            if (isset($_POST["autods_save_webhooks_incoming"])) {
+                AutodsModuleSettings::setInboundWebhookEnabled(isset($_POST["inbound_enabled"]));
+                $interval = (int)($_POST["sync_interval_minutes"] ?? AutodsModuleSettings::SYNC_INTERVAL_DEFAULT);
+                if (!AutodsModuleSettings::setSyncIntervalMinutes($interval)) {
+                    $notice = "Sync interval must be between 1 and 60 minutes.";
+                } else {
+                    $notice = "Incoming webhook settings saved.";
+                }
+                AutodsModuleLog::log("actions", "Incoming webhook settings saved",
+                    null, null, ["enabled" => AutodsModuleSettings::isInboundWebhookEnabled(), "interval" => AutodsModuleSettings::getSyncIntervalMinutes()]);
+            } elseif (isset($_POST["autods_save_webhooks_outgoing"])) {
+                AutodsModuleSettings::setOutboundWebhookEnabled(isset($_POST["outbound_enabled"]));
+                AutodsModuleSettings::setOutboundUrl((string)($_POST["outbound_url"] ?? ""));
+                if (isset($_POST["clear_secret_override"])) {
+                    AutodsModuleSettings::setOutboundSecretOverride("");
+                } elseif (trim((string)($_POST["outbound_secret"] ?? "")) !== "") {
+                    AutodsModuleSettings::setOutboundSecretOverride((string)$_POST["outbound_secret"]);
+                }
+                foreach (AutodsModuleSettings::OUTBOUND_EVENTS as $ev) {
+                    AutodsModuleSettings::setOutboundEventEnabled($ev, isset($_POST["event_" . $ev]));
+                }
+                AutodsModuleLog::log("actions", "Outgoing webhook settings saved");
+                $notice = "Outgoing webhook settings saved.";
+            } elseif (isset($_POST["autods_test_webhook"])) {
+                $result = AutodsWebhookSender::testSend();
+                $notice = $result["sent"]
+                    ? "Test send succeeded."
+                    : "Test send failed: " . $result["error"];
+            }
+        }
+    } catch (\Throwable $e) {
+        $notice = "Error: " . Redact::text($e->getMessage());
+        AutodsModuleLog::log("errors", "Addon admin action failed", null, null,
+            ["error" => Redact::text($e->getMessage())]);
+    }
+    return $notice;
+}
+
 function autods_addon_output($vars)
 {
+    $lib = __DIR__ . "/../../servers/autods_traffic/lib/";
+    require_once $lib . "Outbox.php";
+    require_once $lib . "ServiceRecords.php";
+    require_once $lib . "ModuleLog.php";
+    require_once $lib . "ModuleSettings.php";
+    require_once $lib . "Packages.php";
+    require_once $lib . "TrafficRecords.php";
+    require_once $lib . "ShapeCheck.php";
+    require_once $lib . "StatusLabels.php";
+    require_once $lib . "WebhookDeliveries.php";
+    require_once $lib . "WebhookReceiver.php";
+    require_once $lib . "WebhookSender.php";
+    require_once $lib . "Redact.php";
+    if (!class_exists("AutodsClient")) {
+        require_once $lib . "AutodsClient.php";
+    }
+
     $action = $_GET["action"] ?? "queue";
+    $notice = "";
+    if (($_SERVER["REQUEST_METHOD"] ?? "GET") === "POST") {
+        $notice = autods_addon_handle_post($action);
+    }
+    // $autods_notice is read by the templates.
+    $autods_notice = $notice;
+
     echo '<div class="autods-addon">';
     echo "<h2>AutoDS Traffic</h2>";
+    include __DIR__ . "/templates/nav.php";
 
-    if ($action === "help") {
+    if ($action === "services") {
+        include __DIR__ . "/templates/services.php";
+    } elseif ($action === "packages") {
+        include __DIR__ . "/templates/packages.php";
+    } elseif ($action === "logs") {
+        include __DIR__ . "/templates/logs.php";
+    } elseif ($action === "webhooks") {
+        include __DIR__ . "/templates/webhooks.php";
+    } elseif ($action === "help") {
         include __DIR__ . "/templates/help.php";
     } elseif ($action === "about") {
         include __DIR__ . "/templates/about.php";

@@ -1,6 +1,6 @@
 # AutoDS Traffic — WHMCS Module
 
-Version 1.0.0 — for WHMCS 8.13.1 and AutoDS.
+Version 1.1.0 — for WHMCS 8.13.1 and AutoDS.
 
 Connects WHMCS to AutoDS for dedicated-server traffic provisioning: when a
 customer orders (and pays for) a product that uses this module, WHMCS
@@ -138,6 +138,93 @@ kept on deactivation). Every request carries a deterministic
 Idempotency-Key (action + service id + payload hash), so no action can
 run twice — a retried event is deduplicated by AutoDS.
 
+## Service records + Shape (new in 1.1.0)
+
+- **Service records (brief §9.1–9.2, §5):** as soon as a customer buys a service, a record is created in the SEPARATE table `mod_autods_service_records` (never a WHMCS core table), mapped to its WHMCS service (`whmcs_service_id`) and client (`whmcs_client_id`). The AutoDS service ID is auto-generated as `ADS-SRV-YYYY-NNNNNN` (one sequence per year). The admin then fills in the rest on the addon **Services** page (or the admin services tab): interface on device, router device, shaped bandwidth + Shape type, IP range, interface type (`port-channel` | `vlan` | `ethernet`). Last-received usage (`last_usage_gb`, `last_usage_at`) is updated by incoming usage webhooks.
+- **Shape (brief §9.3):** the admin enters a Shape value (bandwidth, Mbps) in the Shape box and sets its type to `input` or `output`. On save (addon Services page, admin services tab save, or the **“Check & apply Shape”** admin button) the module CHECKS whether the limit is configured on the Cisco router/switch via `POST /whmcs/services/<id>/shape-check`; if it is NOT configured, it APPLIES the limit via `POST /whmcs/services/<id>/shape-apply` and logs it (category `shape`). If the shape-check endpoint is unreachable in the test environment, a clearly-marked mockable device check runs instead (`AutodsShape::mockDeviceCheck()` / `setDeviceCheckCallback()`), logs the outcome as mock, and touches no real device.
+
+## Traffic packages, VAT, currency (new in 1.1.0)
+
+- **Packages (brief §9.10–11):** traffic purchases are based on traffic packages. The admin defines them on the addon **Packages** page: name, traffic amount (GB), price, active. Only active packages are offered to customers.
+- **VAT (brief §9.12):** a toggle “add 10% VAT to package amounts”. When on, displayed and charged amounts include 10% VAT and the breakdown shows the VAT line (base + 10% + total).
+- **Currency (brief §9.13, user decision 2026-11-30):** ADMIN-SELECTABLE — تومان or ریال. There is **no hardcoded default**: if unset, the Packages page forces a choice (packages cannot be saved and purchases stay blocked). Every amount in the module — packages, purchase flows, logs, wallet messages — displays in the chosen currency consistently.
+
+## Client area: usage graph, logs, status, wallet-only purchase (new in 1.1.0)
+
+The native client-area view (`templates/overview.tpl`, used whenever the panel iframe/SSO is unavailable) shows:
+
+- **Usage graph for FIVE ranges (brief §9.4):** 6 hours, daily, 2 days, 1 month, 3 months — a range switcher fetches `GET /whmcs/services/<id>/usage?range=6h|daily|2d|1m|3m`.
+- **Usage log + purchase log (brief §9.5)** for the customer, from `GET /whmcs/services/<id>/traffic-records` (local `mod_autods_traffic_records` fallback).
+- **Service status (brief §9.6):** غیرفعال (inactive) / در حال فعال‌سازی (activating) / اتمام ترافیک (محدود شده) (limited — traffic exhausted) / تمدید نشده (not renewed) / فعال (active), fa + en.
+- **Traffic purchase ONLY with explicit confirmation AND ONLY via wallet (brief §9.7):** the customer picks a package, sees the summary with the VAT breakdown and wallet balance, and only the confirm POST charges the wallet (WHMCS client credit). No other payment path exists in this flow.
+- **Shape is NEVER shown to the customer (brief §9.8):** no Shape value is passed to any client template (grep-verified — no `shape` string in `templates/overview.tpl` / `templates/purchase.tpl`); only admin views show it.
+- **Insufficient wallet (brief §9.9):** the customer is told the EXACT amount to top up, e.g. «برای خرید این بسته باید X تومان شارژ کنید», so they can charge the wallet and come back to buy.
+
+## Customer-visibility toggles (new in 1.1.0, brief §9.18)
+
+Three separate on/off switches in the addon admin area (Packages page → “Customer visibility”): **show usage graph**, **show usage log**, **show purchase log** — defaults ON. The admin approves whether customers can see each item.
+
+- When a toggle is OFF, that item is **not rendered for the customer at all** — the template skips the block entirely (no hidden-with-CSS, no empty shell), and the client-area builder does not even fetch or pass that item's data to the template.
+- The flags are read from the backend first — `GET /whmcs/module/settings` (`show_usage_graph` / `show_usage_log` / `show_purchase_log`) — and fall back to the locally stored module settings when the API is unreachable. The backend also enforces the flags in its own responses.
+
+## All traffic recorded (brief §9.14)
+
+Every purchase and every usage event is recorded — preferred path: the Django API `POST /traffic/records`; fallback: the local table `mod_autods_traffic_records` (used automatically when the API is unreachable, so the record is never lost).
+
+## Categorized logs (brief §9.15 / rule 15)
+
+All module logs are viewable by the admin on the addon **Logs** page, CATEGORIZED — `purchases`, `usage`, `shape`, `wallet`, `actions`, `errors`, `webhook` — each category filterable via chips (with counts), plus free-text search, per-row detail and timestamps. The viewer is built in the AutoDS panel's design language (glass cards, magenta → violet gradient header, status pills).
+
+## Webhooks — both directions (new in 1.1.0, brief §9.16–17)
+
+Direction naming: the brief labels the directions from the **AutoDS** side (AutoDS → WHMCS is its “outbound”, WHMCS → AutoDS its “inbound”); this module labels them from the **WHMCS** side, so the same flows are “incoming” and “outgoing” here. Both namings are given below so nothing is misconfigured.
+
+### Incoming — AutoDS → WHMCS usage push (brief §9.16a, §9.17a)
+
+- AutoDS POSTs per-service/per-customer usage every N minutes (default **5**, changeable in Settings, 1–60 — the interval is set on the addon **Webhooks** page and must match the AutoDS-side setting) to the receiver URL — copy it from the Webhooks page:
+  `{whmcs_url}/modules/addons/autods_addon/webhook.php`
+- **Signing — exactly like the existing WHMCS API** (`whmcs_verify.py`, `lib/AutodsClient.php`): headers `X-AutoDS-Timestamp`, `X-AutoDS-Nonce`, `X-AutoDS-Signature` (lowercase hex HMAC-SHA256); signature = `HMAC-SHA256(secret, "POST|<path>|<timestamp>|<nonce>|<sha256(body)>")` where `<path>` is the request path (e.g. `/modules/addons/autods_addon/webhook.php`, no query string). Timestamp within ±300 s, nonce ≥ 16 chars and never seen in the last 10 minutes (replay rejected), optional `Idempotency-Key` (same key + same body returns the original 200; same key + different body is a 409). The secret is the module API secret from the AutoDS server record.
+- **Fail closed:** any verification failure rejects the payload (401/403/409) and stores nothing; the failure is logged under category `webhook` as an error. Incoming pushes can be disabled altogether on the Webhooks page (then the endpoint answers 503).
+- **Accepted payload (JSON body):**
+  ```
+  {
+    "service_public_id": "ADS-SRV-2026-000001",   // or whmcs_service_id
+    "whmcs_service_id": 123,                       // at least one id is required
+    "whmcs_client_id": 45,
+    "bytes_total": 123456789,      // REQUIRED, bytes used in this window
+    "bytes_in": 60000000,          // optional
+    "bytes_out": 63456789,         // optional
+    "window_start": "2026-11-30T15:55:00Z",
+    "window_end": "2026-11-30T16:00:00Z",
+    "period_start": "2026-11-01",  // optional, billing period
+    "period_end": "2026-12-01"
+  }
+  ```
+  Accepted usage is stored as a usage record (`mod_autods_traffic_records`, kind `usage`, GB = bytes / 1024³) and the service record's `last_usage_gb` / `last_usage_at` are updated. Success responses are `200 {"ok": true, "service_public_id", "whmcs_service_id", "usage_gb", "window_end"}`.
+
+### Outgoing — WHMCS → AutoDS event push (brief §9.17b)
+
+- On these WHMCS events the module POSTs to the AutoDS inbound endpoint `POST /api/v1/webhooks/inbound` (full URL configured on the addon **Webhooks** page; empty = derived from the first active AutoDS server record as `{scheme}://{host}[:port]/api/v1/webhooks/inbound`):
+  `service_purchased` (AfterModuleCreate), `service_cancelled` (AfterModuleTerminate), `service_suspended` (AfterModuleSuspend), `client_updated` (ClientEdit).
+- **Signing — same scheme as the existing WHMCS API signing:** `X-AutoDS-Timestamp` / `X-AutoDS-Nonce` / `X-AutoDS-Signature` over `POST|<path>|<timestamp>|<nonce>|<sha256(body)>`, plus `X-API-Key` (server username) and an `Idempotency-Key`. The secret is the module API secret from the server record, unless the admin sets an override on the Webhooks page (empty = use the server secret, recommended — WHMCS stores it encrypted).
+- **Settings (addon Webhooks page):** overall enable/disable (default off), endpoint URL, secret override, per-event enable toggles, and a **test-send** button (sends `webhook.test`).
+- **Delivery:** up to 3 attempts with 1 s / 2 s backoff. A failed send never breaks the hook that triggered it.
+- **Event payload (JSON body):**
+  ```
+  {
+    "event": "service_purchased",
+    "sent_at": "2026-11-30T16:10:00+00:00",
+    "whmcs_service_id": 123,
+    "whmcs_client_id": 45,
+    "service_public_id": "ADS-SRV-2026-000001",
+    "data": { ...event-specific fields... }
+  }
+  ```
+
+### Delivery log (both directions)
+
+Every delivery — incoming and outgoing — is recorded in `mod_autods_webhook_deliveries` (direction, event, target/source, status, attempts, timestamp) and as a categorized log row (category `webhook`). The Webhooks page shows the delivery log with a direction filter; the Logs page shows the same events under the `webhook` category chip.
+
 ## SSO / iframe UI
 
 The beautiful UI is the AutoDS panel itself, embedded in an iframe. The
@@ -210,11 +297,24 @@ part of the body or the URL. All log output goes through `lib/Redact.php`
 | Model | `lib/Outbox.php` | Durable local queue (`tblautods_outbox`) + flush with backoff |
 | Model | `lib/Redact.php` | Masking for logs / errors / UI |
 | Model | `lib/SsoToken.php` | SSO token minting + panel-URL resolution |
+| Model | `lib/ServiceRecords.php` | Service records (`mod_autods_service_records`, ADS-SRV-YYYY-NNNNNN) |
+| Model | `lib/ModuleLog.php` | Categorized module logs (`mod_autods_logs`) |
+| Model | `lib/ModuleSettings.php` | Currency, VAT, webhook + sync-interval settings (`mod_autods_settings`) |
+| Model | `lib/Packages.php` | Traffic packages (`mod_autods_packages`) |
+| Model | `lib/TrafficRecords.php` | Traffic records — API preferred, local fallback table |
+| Model | `lib/ShapeCheck.php` | Shape check + apply (device check, mockable) |
+| Model | `lib/WalletPurchase.php` | Wallet-only purchase with explicit confirmation |
+| Model | `lib/StatusLabels.php` | Customer-facing statuses (fa+en) + usage ranges |
+| Model | `lib/WebhookReceiver.php` | Incoming AutoDS → WHMCS usage webhooks (HMAC verify, fail closed) |
+| Model | `lib/WebhookSender.php` | Outgoing WHMCS → AutoDS event webhooks (HMAC sign, retry) |
+| Model | `lib/WebhookDeliveries.php` | Webhook delivery log, both directions |
 | Hooks | `hooks.php` | React-only hooks: enqueue outbox events, daily cron flush |
 | View | `templates/panel.tpl` | Client-area iframe wrapper (Smarty) |
-| View | `templates/overview.tpl` | Legacy native usage table (fallback) |
+| View | `templates/overview.tpl` | Native usage view: status pill, 5-range graph, usage + purchase logs |
+| View | `templates/purchase.tpl` | Wallet-only traffic purchase (confirm step, VAT breakdown) |
 | View | `templates/error.tpl` | Client-area error fallback |
-| Addon | `modules/addons/autods_addon/` | Admin addon: queue viewer, admin iframe panel page, help, about |
+| Addon | `modules/addons/autods_addon/` | Admin addon: queue viewer, service records, packages, categorized logs, webhooks, admin iframe panel page, help, about |
+| Endpoint | `modules/addons/autods_addon/webhook.php` | Incoming usage webhook receiver (AutoDS → WHMCS) |
 
 ## Requirements
 
@@ -234,7 +334,25 @@ part of the body or the URL. All log output goes through `lib/Redact.php`
 - `modules/servers/autods_traffic/lib/Redact.php` — log masking.
 - `modules/servers/autods_traffic/lib/SsoToken.php` — SSO tokens.
 - `modules/servers/autods_traffic/templates/panel.tpl` — client iframe.
-- `modules/servers/autods_traffic/templates/overview.tpl` — fallback table.
+- `modules/servers/autods_traffic/templates/overview.tpl` — native usage view (status, 5-range graph, usage + purchase logs).
+- `modules/servers/autods_traffic/templates/purchase.tpl` — wallet-only purchase flow.
+- `modules/servers/autods_traffic/lib/ServiceRecords.php` — service records.
+- `modules/servers/autods_traffic/lib/ModuleLog.php` — categorized logs.
+- `modules/servers/autods_traffic/lib/ModuleSettings.php` — currency / VAT / webhook settings.
+- `modules/servers/autods_traffic/lib/Packages.php` — traffic packages.
+- `modules/servers/autods_traffic/lib/TrafficRecords.php` — traffic records.
+- `modules/servers/autods_traffic/lib/ShapeCheck.php` — Shape check + apply.
+- `modules/servers/autods_traffic/lib/WalletPurchase.php` — wallet-only purchase.
+- `modules/servers/autods_traffic/lib/StatusLabels.php` — statuses + ranges.
+- `modules/servers/autods_traffic/lib/WebhookReceiver.php` — incoming webhooks.
+- `modules/servers/autods_traffic/lib/WebhookSender.php` — outgoing webhooks.
+- `modules/servers/autods_traffic/lib/WebhookDeliveries.php` — webhook delivery log.
+- `modules/addons/autods_addon/webhook.php` — incoming webhook endpoint.
+- `modules/addons/autods_addon/templates/services.php` — service records admin page.
+- `modules/addons/autods_addon/templates/packages.php` — packages / VAT / currency admin page.
+- `modules/addons/autods_addon/templates/logs.php` — categorized log viewer.
+- `modules/addons/autods_addon/templates/webhooks.php` — webhook settings, both directions + delivery log.
+- `modules/addons/autods_addon/templates/nav.php` — addon navigation.
 - `modules/servers/autods_traffic/templates/error.tpl` — error fallback.
 - `modules/addons/autods_addon/autods_addon.php` — admin addon.
 - `modules/addons/autods_addon/templates/queue.php` — outbox viewer.
@@ -263,6 +381,7 @@ import source, left untouched) with these deliberate changes:
 4. **Help text** — `templates/help.php`: documents the identifier-only
    rule and SSO; one garbled bullet in the source (" wpływ امنیتی") was
    corrected to "نکته امنیتی".
+6. **Round 1.1.0 (2026-11-30)** — service records, Shape check/apply, packages + VAT + currency, wallet-only purchase with confirmation, native 5-range usage view, categorized logs incl. `webhook`, and webhooks in both directions (incoming receiver + outgoing event pushes). These were implemented in the import source (`whmcs-module/`) first and mirrored into this distributable, so the two trees now agree on all of the above (the pre-existing SSO/panel differences in items 2–5 still apply: the import source has no iframe/SSO UI).
 5. **Bug fix** — `autods_addon.php`: the import source's `activate()`
    required `__DIR__ . "/../servers/..."`, which resolves to the
    nonexistent `modules/addons/servers/` (activation would fatal). Fixed
@@ -295,6 +414,13 @@ file was verified with a manual brace/paren/bracket balance check instead
 — same caveat as the LicenseManagerPro modules.
 
 ## Updates
+
+### 2026-11-30 WHMCS module round (1.1.0)
+- Service records (`mod_autods_service_records`, `ADS-SRV-YYYY-NNNNNN`), admin-fillable fields, Shape check + apply (`POST /whmcs/services/<id>/shape-check` / `shape-apply`; mockable device check while the backend endpoint lands), packages + 10% VAT + admin-chosen currency (تومان/ریال, no default), wallet-only purchase with explicit confirmation and exact top-up message, native client view with 5-range usage graph + usage/purchase logs + fa/en status, Shape never rendered client-side (grep-verified).
+- Categorized logs (purchases, usage, shape, wallet, actions, errors, webhook) in the addon Logs page, AutoDS glass design.
+- Customer-visibility toggles (show usage graph / usage log / purchase log, defaults ON) in the addon settings; when OFF the section is absent from the client page and its data is not sent (flags read from `GET /whmcs/module/settings`, local settings fallback).
+- Webhooks both directions: incoming AutoDS → WHMCS usage push receiver (`modules/addons/autods_addon/webhook.php`, HMAC verified exactly like the WHMCS API, fail closed, 5-min default interval changeable 1–60) and outgoing WHMCS → AutoDS event pushes (`POST /api/v1/webhooks/inbound`: service_purchased / service_cancelled / service_suspended / client_updated, HMAC-signed, 3 attempts, per-event toggles, test send), with a delivery log for both directions.
+- Still not tested against a real WHMCS (none in the VM); PHP files balance-checked only (no PHP binary in the VM, so `php -l` was not run).
 
 ### 2026-11-30 combined round (backend)
 - No WHMCS-facing endpoint contract changed: the module only calls

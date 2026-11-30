@@ -320,6 +320,9 @@ def group_out(group):
         "description": group.description,
         "default_policy_id": group.default_policy_id,
         "default_policy_name": policy.name if policy else None,
+        # Round 3 (§5): the action assigned to the group, as id + type.
+        "action_id": policy.id if policy else None,
+        "action_type": policy.action if policy else None,
         "is_active": bool(group.is_active),
         "members": _group_members(group),
         "member_count": ServiceGroupMember.objects.filter(group_id=group.id).count(),
@@ -843,11 +846,22 @@ def customer_out(customer, with_services=False):
     services = _services_for_customer(customer)
     quota = sum(int(s.monthly_quota_bytes or 0) for s in services)
     used = sum(service_used_bytes(s.id) for s in services)
+    # Round 3 (§3/§5): the panel's customer record fields — full_name,
+    # mobile (decrypted) and the WHMCS user id — alongside the legacy keys.
+    mobile = None
+    if customer.mobile_enc:
+        try:
+            mobile = decrypt(bytes(customer.mobile_enc)).decode("utf-8")
+        except Exception:
+            mobile = None
     row = {
         "id": customer.id,
         "whmcs_client_id": int(customer.whmcs_client_id),
+        "whmcs_user_id": customer.whmcs_user_id,
         "display_name": customer.display_name,
+        "full_name": customer.display_name,
         "email": customer.email,
+        "mobile": mobile,
         "customer_type": customer.customer_type,
         "whmcs_status": customer.whmcs_status,
         "synced_at": customer.synced_at,

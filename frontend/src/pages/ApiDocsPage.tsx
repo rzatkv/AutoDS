@@ -70,6 +70,22 @@ export function ApiDocsPage() {
       : routes),
     [routes, q],
   )
+  /** Sample code for a group (LMP pattern): cURL + one client-language
+   * example per group, generated from the live OpenAPI schema rows. */
+  function sampleFor(row: RouteRow): { curl: string; python: string; js: string } {
+    const url = `https://mrwhmcs.ir/api/v1${row.path}`
+    const curl = row.method === 'GET'
+      ? `curl -H "Authorization: Bearer <token>" "${url}"`
+      : `curl -X ${row.method} -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -d '{}' "${url}"`
+    const python = row.method === 'GET'
+      ? `import requests\n\nresp = requests.get("${url}", headers={"Authorization": "Bearer <token>"})\nprint(resp.json())`
+      : `import requests\n\nresp = requests.${row.method.toLowerCase()}("${url}", json={}, headers={"Authorization": "Bearer <token>"})\nprint(resp.json())`
+    const js = row.method === 'GET'
+      ? `const res = await fetch("${url}", { headers: { Authorization: "Bearer <token>" } });\nconst data = await res.json();`
+      : `const res = await fetch("${url}", { method: "${row.method}", headers: { Authorization: "Bearer <token>", "Content-Type": "application/json" }, body: JSON.stringify({}) });\nconst data = await res.json();`
+    return { curl, python, js }
+  }
+
   const grouped = useMemo(() => {
     const groups = new Map<string, RouteRow[]>()
     for (const row of filtered) {
@@ -102,20 +118,32 @@ export function ApiDocsPage() {
         {filtered.length === 0 ? (
           <p data-testid="api-docs-empty" className="dashboard-empty">{t(lang, 'apiDocsNoRoutes')}</p>
         ) : (
-          grouped.map(([tag, rows]) => (
-            <div key={tag} className="api-docs-group" data-testid={`api-docs-group-${tag}`}>
-              <h3 className="api-docs-group-title">{tag}</h3>
-              <ul className="api-route-list">
-                {rows.map((row) => (
-                  <li key={`${row.method} ${row.path}`} className="api-route" data-testid="api-docs-route">
-                    <span className={`api-method api-method-${row.method}`}>{row.method}</span>
-                    <span className="api-route-path">{row.path}</span>
-                    {row.summary && <span className="api-route-summary">{row.summary}</span>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))
+          grouped.map(([tag, rows]) => {
+            const sample = sampleFor(rows[0])
+            return (
+              <div key={tag} className="api-docs-group" data-testid={`api-docs-group-${tag}`}>
+                <h3 className="api-docs-group-title">{tag}</h3>
+                <ul className="api-route-list">
+                  {rows.map((row) => (
+                    <li key={`${row.method} ${row.path}`} className="api-route" data-testid="api-docs-route">
+                      <span className={`api-method api-method-${row.method}`}>{row.method}</span>
+                      <span className="api-route-path">{row.path}</span>
+                      {row.summary && <span className="api-route-summary">{row.summary}</span>}
+                    </li>
+                  ))}
+                </ul>
+                <details data-testid={`api-docs-sample-${tag}`} className="api-docs-sample">
+                  <summary>{t(lang, 'apiSampleCode')} — {rows[0].method} {rows[0].path}</summary>
+                  <h4>{t(lang, 'sampleCurl')}</h4>
+                  <pre data-testid={`api-docs-sample-curl-${tag}`} className="code-block">{sample.curl}</pre>
+                  <h4>{t(lang, 'samplePython')}</h4>
+                  <pre data-testid={`api-docs-sample-python-${tag}`} className="code-block">{sample.python}</pre>
+                  <h4>{t(lang, 'sampleJavascript')}</h4>
+                  <pre data-testid={`api-docs-sample-js-${tag}`} className="code-block">{sample.js}</pre>
+                </details>
+              </div>
+            )
+          })
         )}
       </div>
     </>

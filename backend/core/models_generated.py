@@ -63,6 +63,8 @@ class ApiKeys(models.Model):
     ip_allowlist = models.JSONField()
     is_active = models.BooleanField(default=True)
     last_used_at = models.DateTimeField(null=True)
+    # Added 2026-11-30 round 3: scoped, time-limited keys expire here.
+    expires_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey('core.Admin', on_delete=models.SET_NULL, related_name='api_keys_created_by_set', db_column='created_by', db_constraint=True, null=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
     revoked_at = models.DateTimeField(null=True)
@@ -310,6 +312,10 @@ class Customers(models.Model):
     id = UnsignedBigAutoField(primary_key=True)
     uuid = RawField('binary(16)')
     whmcs_client_id = RawField('int(10) unsigned')
+    # Added 2026-11-30 round 3 (§3/§5): the WHMCS user id as shown in the
+    # panel (string; nullable, unique when set). Distinct from the numeric
+    # whmcs_client_id above, which stays the DDL join key.
+    whmcs_user_id = models.CharField(max_length=64, null=True, unique=True)
     customer_type = RawField("enum('individual','legal_entity','unknown')", default='unknown', choices=[('individual', 'individual'), ('legal_entity', 'legal_entity'), ('unknown', 'unknown')], max_length=12)
     customer_group_id = models.ForeignKey('CustomerGroups', on_delete=models.SET_NULL, related_name='customers_customer_group_id_set', db_column='customer_group_id', db_constraint=True, null=True)
     display_name = models.CharField(max_length=190, help_text='person full name or organisation name; masked in logs')
@@ -350,6 +356,9 @@ class CustomerGroups(models.Model):
 
     id = UnsignedBigAutoField(primary_key=True)
     name = models.CharField(max_length=100)
+    # Added 2026-11-30 round 3: free-text description (panel parity with
+    # service groups, which already had one).
+    description = models.CharField(max_length=500, default="")
     default_policy_id = models.ForeignKey('NetworkPolicies', on_delete=models.SET_NULL, related_name='customer_groups_default_policy_id_set', db_column='default_policy_id', db_constraint=True, null=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
     updated_at = models.DateTimeField(db_default=CurrentTimestamp6())
@@ -764,6 +773,21 @@ class Services(models.Model):
     quota_direction = RawField("enum('in','out','total')", default='total', choices=[('in', 'in'), ('out', 'out'), ('total', 'total')], max_length=5)
     # Added 2026-11-30 combined round (§6): 'whmcs' for services created
     # through WHMCS, 'manual' for services an admin creates in the panel.
+    # Added 2026-11-30 round 3 (§5): admin-filled service record fields.
+    # router_device is the router NAME string; router_device_ref is the
+    # optional FK to the device row. shaped_bandwidth_mbps is the Shape
+    # value — NEVER exposed to customers (admin-only fields).
+    interface_on_device = models.CharField(max_length=64, default="")
+    router_device = models.CharField(max_length=100, default="")
+    router_device_ref = models.ForeignKey(
+        'Devices', on_delete=models.SET_NULL, null=True, blank=True,
+        db_column='router_device_id', related_name='services_router_ref')
+    shaped_bandwidth_mbps = models.IntegerField(null=True, blank=True)
+    ip_range = models.CharField(max_length=43, default="")
+    interface_type = models.CharField(
+        max_length=20, null=True, blank=True,
+        choices=[('port-channel', 'port-channel'), ('vlan', 'vlan'),
+                 ('ethernet', 'ethernet')])
     origin = models.CharField(max_length=10, default='whmcs')
     monthly_quota_bytes = RawField('bigint(20) unsigned')
     billing_cycle = models.CharField(max_length=20)

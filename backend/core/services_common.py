@@ -78,3 +78,32 @@ def parse_dt(value):
 
 # Backwards-compatible alias: services_services imported it as ``_parse_dt``.
 _parse_dt = parse_dt
+
+
+def api_service_status(db_status, used_bytes=0, quota_bytes=0,
+                       next_due_date=None, archived_at=None):
+    """Map the DB service status enum to the API status values (round 3,
+    brief §5/§9.6): active | inactive | activating | limited
+    (traffic exhausted) | not_renewed | expired | deleted. The DB
+    'suspended' maps to 'inactive'; 'terminated' maps to 'deleted' when
+    archived, else 'expired'. 'limited' wins over 'active' when usage has
+    reached the quota; 'not_renewed' when the due date has passed."""
+    if db_status == "terminated":
+        return "deleted" if archived_at is not None else "expired"
+    if db_status == "suspended":
+        return "inactive"
+    if db_status == "pending":
+        return "activating"
+    if db_status == "action_failed":
+        return "inactive"
+    if db_status == "active":
+        quota = int(quota_bytes or 0)
+        if quota > 0 and int(used_bytes or 0) >= quota:
+            return "limited"
+        if next_due_date is not None:
+            from datetime import date as _date
+            today = timezone.now().date()
+            if isinstance(next_due_date, _date) and next_due_date < today:
+                return "not_renewed"
+        return "active"
+    return "inactive"

@@ -392,6 +392,12 @@ class WebhookSettings(_SecretSingleton):
     events = models.JSONField(default=list, db_column="events")
     secret_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="secret_enc")
     enabled = models.BooleanField(default=False, db_column="enabled")
+    # Added 2026-11-30 round 3 (§9 item 17): inbound direction — a secret
+    # (encrypted, never returned) + the accepted event list. The inbound
+    # receiving endpoint is POST /api/v1/webhooks/inbound.
+    inbound_enabled = models.BooleanField(default=False, db_column="inbound_enabled")
+    inbound_secret_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="inbound_secret_enc")
+    inbound_events = models.JSONField(default=list, db_column="inbound_events")
 
     class Meta:
         db_table = "webhook_settings"
@@ -440,6 +446,278 @@ class WidgetSettings(_SecretSingleton):
     class Meta:
         db_table = "widget_settings"
         managed = True
+
+
+# ---------------------------------------------------------------------------
+# Round 3 (2026-11-30): dashboard/widgets/menus/WHMCS module rework (§9)
+# + webhook/NfSen sync cycles (§9 items 16–17).
+# ---------------------------------------------------------------------------
+
+# Widget ids on the dashboard (brief §2: exactly these six).
+DASHBOARD_WIDGET_IDS = (
+    "service-status", "recent-customers", "high-usage",
+    "active-devices", "last-packages", "hourly-traffic",
+)
+
+# Outbound webhook events (brief §9 item 17).
+OUTBOUND_WEBHOOK_EVENTS = (
+    "usage.push", "service.created", "service.suspended",
+    "service.terminated", "traffic.purchased",
+)
+
+# Inbound webhook events accepted from WHMCS (brief §9 item 17).
+INBOUND_WEBHOOK_EVENTS = (
+    "service.purchased", "service.cancelled", "service.suspended",
+    "client.updated",
+)
+
+# Module-log categories (brief §9.15 + item 16: "webhook" added).
+MODULE_LOG_CATEGORIES = (
+    "purchases", "usage", "shape", "wallet", "actions", "errors", "webhook",
+)
+
+# Service status values exposed across the API (brief §5/§9.6). The DB
+# enum (pending/active/suspended/terminated/action_failed) is mapped by
+# core.services_round3.api_service_status; 'suspended' -> 'inactive'.
+API_SERVICE_STATUSES = (
+    "active", "inactive", "activating", "limited", "not_renewed",
+    "expired", "deleted",
+)
+
+
+class DashboardLayout(models.Model):
+    """Per-admin dashboard widget layout (brief §2): drag order, sizes
+    and collapsed state, persisted server-side keyed by admin."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    admin = models.OneToOneField(
+        Admin, on_delete=models.CASCADE,
+        db_column="admin_id", related_name="dashboard_layout",
+    )
+    order = models.JSONField(default=list, db_column="order_json")
+    sizes = models.JSONField(default=dict, db_column="sizes_json")
+    collapsed = models.JSONField(default=dict, db_column="collapsed_json")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+
+    class Meta:
+        db_table = "dashboard_layouts"
+        managed = True
+
+
+class DeviceActionShell(models.Model):
+    """The shell (command) for one action on one device (brief §4): each
+    device's per-action shell is viewable, editable, deletable, addable."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    device = models.ForeignKey(
+        "Devices", on_delete=models.CASCADE,
+        db_column="device_id", related_name="action_shells",
+    )
+    action = models.CharField(max_length=40, db_column="action")
+    action_type = models.CharField(max_length=40, db_column="action_type")
+    shell = models.TextField(db_column="shell")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+
+    class Meta:
+        db_table = "device_action_shells"
+        managed = True
+        constraints = [
+            models.UniqueConstraint(
+                fields=["device", "action"], name="uq_device_shell_action"),
+        ]
+        indexes = [models.Index(fields=["device"], name="ix_devshell_device")]
+
+
+class TrafficPackage(models.Model):
+    """A traffic package defined by the admin on the WHMCS module admin
+    page (brief §9.10–12). Amounts are integer units of the module
+    currency (toman/rial, see WhmcsModuleSettings); VAT is applied at
+    purchase time unless vat_included."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    name = models.CharField(max_length=120, db_column="name")
+    traffic_bytes = models.BigIntegerField(db_column="traffic_bytes")
+    amount = models.BigIntegerField(db_column="amount")
+    currency = models.CharField(max_length=10, null=True, blank=True, db_column="currency")
+    vat_included = models.BooleanField(default=False, db_column="vat_included")
+    active = models.BooleanField(default=True, db_column="active")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+
+    class Meta:
+        db_table = "traffic_packages"
+        managed = True
+
+
+class WhmcsModuleSettings(models.Model):
+    """Singleton row (id=1): the WHMCS addon admin page settings (brief
+    §9.12–13 + currency note). currency is admin-selectable (toman/rial)
+    with NO hardcoded default — NULL means unset and the admin UI must
+    force a choice."""
+
+    id = models.SmallIntegerField(primary_key=True, db_column="id")
+    currency = models.CharField(max_length=10, null=True, blank=True, db_column="currency")
+    vat_enabled = models.BooleanField(default=False, db_column="vat_enabled")
+    vat_percent = models.SmallIntegerField(default=10, db_column="vat_percent")
+    # Added 2026-11-30 round 3 (§9 item 18): customer-visibility toggles.
+    # All default ON; the admin toggles them off to hide the matching
+    # customer-facing section (enforced server-side, not just in the UI).
+    show_usage_graph = models.BooleanField(default=True, db_column="show_usage_graph")
+    show_usage_log = models.BooleanField(default=True, db_column="show_usage_log")
+    show_purchase_log = models.BooleanField(default=True, db_column="show_purchase_log")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+    updated_by_id = models.BigIntegerField(null=True, blank=True, db_column="updated_by_id")
+
+    class Meta:
+        db_table = "whmcs_module_settings"
+        managed = True
+
+
+class ModuleLog(models.Model):
+    """One WHMCS module event (brief §9.15 + item 16): every module event
+    is logged with a category, filterable by the admin."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    category = models.CharField(max_length=20, db_column="category")
+    message = models.CharField(max_length=500, db_column="message")
+    service = models.ForeignKey(
+        "Services", on_delete=models.SET_NULL, null=True, blank=True,
+        db_column="service_id", related_name="module_logs",
+    )
+    service_public_id = models.CharField(max_length=24, default="", db_column="service_public_id")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+
+    class Meta:
+        db_table = "module_logs"
+        managed = True
+        indexes = [
+            models.Index(fields=["category", "created_at"], name="ix_modlog_cat"),
+            models.Index(fields=["service"], name="ix_modlog_svc"),
+        ]
+
+
+class TrafficRecord(models.Model):
+    """EVERY traffic movement is recorded (brief §9.14): every purchase
+    and every usage ingestion creates a row."""
+
+    KIND_CHOICES = (("purchase", "purchase"), ("usage", "usage"))
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    service = models.ForeignKey(
+        "Services", on_delete=models.CASCADE,
+        db_column="service_id", related_name="traffic_records",
+    )
+    package = models.ForeignKey(
+        TrafficPackage, on_delete=models.SET_NULL, null=True, blank=True,
+        db_column="package_id", related_name="traffic_records",
+    )
+    bytes = models.BigIntegerField(default=0, db_column="bytes")
+    amount = models.BigIntegerField(null=True, blank=True, db_column="amount")
+    currency = models.CharField(max_length=10, null=True, blank=True, db_column="currency")
+    kind = models.CharField(max_length=10, db_column="kind")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+
+    class Meta:
+        db_table = "traffic_records"
+        managed = True
+        indexes = [
+            models.Index(fields=["service", "created_at"], name="ix_trafrec_svc"),
+            models.Index(fields=["kind", "created_at"], name="ix_trafrec_kind"),
+        ]
+
+
+class CustomerWallet(models.Model):
+    """Wallet balance per customer (brief §9.7–9): traffic purchases are
+    charged ONLY against the wallet. Amounts are integer units of the
+    module currency."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    customer = models.OneToOneField(
+        "Customers", on_delete=models.CASCADE,
+        db_column="customer_id", related_name="wallet",
+    )
+    balance = models.BigIntegerField(default=0, db_column="balance")
+    currency = models.CharField(max_length=10, null=True, blank=True, db_column="currency")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+
+    class Meta:
+        db_table = "customer_wallets"
+        managed = True
+
+
+class ActionLog(models.Model):
+    """Log of executed actions (brief §4): one row per action run, incl.
+    Shape applications from the WHMCS shape-check."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    action = models.CharField(max_length=40, db_column="action")
+    device = models.CharField(max_length=100, default="", db_column="device")
+    service = models.ForeignKey(
+        "Services", on_delete=models.SET_NULL, null=True, blank=True,
+        db_column="service_id", related_name="action_logs",
+    )
+    service_public_id = models.CharField(max_length=24, default="", db_column="service_public_id")
+    status = models.CharField(max_length=20, default="succeeded", db_column="status")
+    detail = models.CharField(max_length=500, default="", db_column="detail")
+    executed_at = models.DateTimeField(auto_now_add=True, db_column="executed_at")
+
+    class Meta:
+        db_table = "action_logs"
+        managed = True
+        indexes = [
+            models.Index(fields=["service", "executed_at"], name="ix_actlog_svc"),
+            models.Index(fields=["action", "executed_at"], name="ix_actlog_action"),
+        ]
+
+
+class SyncSettings(models.Model):
+    """Singleton row (id=1): the sync-interval setting (brief §9 item 16)
+    + the last-run timestamps the 1-minute beat ticker uses to decide
+    whether a cycle is due. interval_minutes is 1..60, default 5."""
+
+    id = models.SmallIntegerField(primary_key=True, db_column="id")
+    interval_minutes = models.SmallIntegerField(default=5, db_column="interval_minutes")
+    last_webhook_at = models.DateTimeField(null=True, blank=True, db_column="last_webhook_at")
+    last_pull_at = models.DateTimeField(null=True, blank=True, db_column="last_pull_at")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+    updated_by_id = models.BigIntegerField(null=True, blank=True, db_column="updated_by_id")
+
+    class Meta:
+        db_table = "sync_settings"
+        managed = True
+
+
+class WebhookDelivery(models.Model):
+    """Delivery log for webhooks in BOTH directions (brief §9 item 17d):
+    every outbound dispatch (incl. the 5-minute usage push) and every
+    inbound receipt writes a row."""
+
+    DIRECTION_CHOICES = (("outbound", "outbound"), ("inbound", "inbound"))
+    STATUS_CHOICES = (
+        ("delivered", "delivered"), ("failed", "failed"),
+        ("pending", "pending"),
+    )
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    direction = models.CharField(max_length=10, db_column="direction")
+    event = models.CharField(max_length=60, db_column="event")
+    target_or_source = models.CharField(max_length=500, default="", db_column="target_or_source")
+    status = models.CharField(max_length=10, default="pending", db_column="status")
+    attempts = models.SmallIntegerField(default=0, db_column="attempts")
+    response_status = models.IntegerField(null=True, blank=True, db_column="response_status")
+    error = models.CharField(max_length=500, null=True, blank=True, db_column="error")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+    delivered_at = models.DateTimeField(null=True, blank=True, db_column="delivered_at")
+
+    class Meta:
+        db_table = "webhook_deliveries"
+        managed = True
+        indexes = [
+            models.Index(fields=["direction", "created_at"], name="ix_whdeliv_dir"),
+            models.Index(fields=["event", "created_at"], name="ix_whdeliv_event"),
+            models.Index(fields=["status", "created_at"], name="ix_whdeliv_status"),
+        ]
 
 
 # Register every generated table model with the core app, so migrations see all 46 tables.

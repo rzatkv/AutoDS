@@ -33,7 +33,7 @@ function goTo(route: string) {
 async function loginDemo() {
   renderDemo('login')
   fireEvent.click(screen.getByTestId('login-submit'))
-  await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
 }
 
 async function enableTwoFaDemo() {
@@ -126,7 +126,7 @@ describe('login second step (demo, 2FA on)', () => {
     await waitFor(() => expect(screen.getByTestId('login-2fa-step')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('login-2fa-code'), { target: { value: '123456' } })
     fireEvent.click(screen.getByTestId('login-2fa-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
   })
 
   it('accepts a backup code from the 2FA step', async () => {
@@ -148,6 +148,6 @@ describe('login second step (demo, 2FA on)', () => {
     fireEvent.click(screen.getByTestId('login-2fa-toggle'))
     fireEvent.change(screen.getByTestId('login-2fa-code'), { target: { value: firstCode } })
     fireEvent.click(screen.getByTestId('login-2fa-submit'))
-    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
   })
 })

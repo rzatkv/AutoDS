@@ -82,6 +82,43 @@ export function DevicesPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeviceRow | null>(null)
   const [shellsFor, setShellsFor] = useState<DeviceRow | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // Per-device action shells (widgets round): view / edit / delete /
+  // add a shell per action per device — CRUD /devices/<id>/action-shells.
+  type ActionShellRow = { id: number; device_id: number; action: string; name: string; content: string; enabled: boolean }
+  const actionShells = useLiveQuery<{ shells: ActionShellRow[] }>(
+    shellsFor === null ? '' : `/devices/${shellsFor.id}/action-shells`, { shells: [] },
+  )
+  const [shellFormOpen, setShellFormOpen] = useState(false)
+  const [editingShell, setEditingShell] = useState<ActionShellRow | null>(null)
+  const [shellForm, setShellForm] = useState({ action: 'notify', name: '', content: '' })
+  const [deleteShell, setDeleteShell] = useState<ActionShellRow | null>(null)
+  async function saveShell() {
+    if (!shellsFor) return
+    try {
+      if (editingShell) {
+        await apiPut(`/devices/${shellsFor.id}/action-shells/${editingShell.id}`, shellForm)
+        setNotice(t(lang, 'shellUpdated'))
+      } else {
+        await apiPost(`/devices/${shellsFor.id}/action-shells`, shellForm)
+        setNotice(t(lang, 'shellCreated'))
+      }
+      setShellFormOpen(false)
+      actionShells.retry()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
+  async function removeShell(row: ActionShellRow) {
+    if (!shellsFor) return
+    try {
+      await apiDelete(`/devices/${shellsFor.id}/action-shells/${row.id}`)
+      setNotice(t(lang, 'shellDeleted'))
+      setDeleteShell(null)
+      actionShells.retry()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
   const shells = useLiveQuery<{ shells?: ShellRow[]; templates?: BackendShellRow[] }>(
     shellsFor === null ? '' : `/devices/${shellsFor.id}/shells`, { shells: [] },
   )
@@ -288,6 +325,71 @@ export function DevicesPage() {
             <pre data-testid="device-shells-content" className="code-block">
               {shellsList.map(shellPreview).join('\n\n')}
             </pre>
+          )}
+          <h4 className="chart-title">{t(lang, 'actionShells')}</h4>
+          <LoadState loading={actionShells.loading} error={actionShells.error} onRetry={actionShells.retry} />
+          {!actionShells.loading && !actionShells.error && (
+            actionShells.data.shells.length === 0 ? (
+              <EmptyState testId="device-action-shells-empty" label={t(lang, 'noActionShells')} />
+            ) : (
+              <ul data-testid="device-action-shells-list" className="stat-list">
+                {actionShells.data.shells.map((row) => (
+                  <li key={row.id} className="stat-row">
+                    <span>{row.name} · {row.action}</span>
+                    <span>
+                      <button type="button" data-testid={`action-shell-edit-${row.id}`}
+                        onClick={() => { setEditingShell(row); setShellForm({ action: row.action, name: row.name, content: row.content }); setShellFormOpen(true) }}
+                        className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
+                      <button type="button" data-testid={`action-shell-delete-${row.id}`}
+                        onClick={() => setDeleteShell(row)}
+                        className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+          <div className="toolbar">
+            <button type="button" data-testid="action-shell-add"
+              onClick={() => { setEditingShell(null); setShellForm({ action: 'notify', name: '', content: '' }); setShellFormOpen(true) }}
+              className="btn-primary">{t(lang, 'addShell')}</button>
+          </div>
+          {shellFormOpen && (
+            <form data-testid="action-shell-form"
+              onSubmit={(event) => { event.preventDefault(); saveShell() }}>
+              <div className="form-group">
+                <label htmlFor="action-shell-action">{t(lang, 'shellAction')}</label>
+                <select id="action-shell-action" data-testid="action-shell-action" value={shellForm.action}
+                  onChange={(event) => setShellForm({ ...shellForm, action: event.target.value })}>
+                  {(['notify', 'throttle', 'suspend', 'resume'] as const).map((a) => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label htmlFor="action-shell-name">{t(lang, 'shellName')}</label>
+                <input id="action-shell-name" data-testid="action-shell-name" value={shellForm.name}
+                  onChange={(event) => setShellForm({ ...shellForm, name: event.target.value })} required />
+              </div>
+              <div className="form-group">
+                <label htmlFor="action-shell-content">{t(lang, 'shellContent')}</label>
+                <textarea id="action-shell-content" data-testid="action-shell-content" value={shellForm.content}
+                  onChange={(event) => setShellForm({ ...shellForm, content: event.target.value })} rows={4} />
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn-ghost" onClick={() => setShellFormOpen(false)}>{t(lang, 'cancel')}</button>
+                <button data-testid="action-shell-submit" type="submit" className="btn-primary">{t(lang, 'save')}</button>
+              </div>
+            </form>
+          )}
+          {deleteShell && (
+            <ConfirmDialog
+              title={t(lang, 'delete')}
+              message={t(lang, 'confirmDeleteShell')}
+              confirmLabel={t(lang, 'delete')}
+              onCancel={() => setDeleteShell(null)}
+              onConfirm={() => removeShell(deleteShell)}
+            />
           )}
         </Modal>
       )}
