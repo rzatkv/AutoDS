@@ -73,7 +73,7 @@ export function ApiDocsPage() {
   /** Sample code for a group (LMP pattern): cURL + one client-language
    * example per group, generated from the live OpenAPI schema rows. */
   function sampleFor(row: RouteRow): { curl: string; python: string; js: string } {
-    const url = `https://mrwhmcs.ir/api/v1${row.path}`
+    const url = `https://autods.example.com/api/v1${row.path}`
     const curl = row.method === 'GET'
       ? `curl -H "Authorization: Bearer <token>" "${url}"`
       : `curl -X ${row.method} -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -d '{}' "${url}"`

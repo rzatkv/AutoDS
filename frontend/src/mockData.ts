@@ -538,10 +538,10 @@ export const INBOUND_WEBHOOK_EVENTS = ['service.purchased', 'service.cancelled',
 // The inbound receiving URL is server-derived (panel domain +
 // /api/v1/webhooks/inbound) and is computed on read, never stored.
 let mockWebhooksSettings = {
-  enabled: true, url: 'https://mrwhmcs.ir/hooks/autods',
+  enabled: true, url: 'https://whmcs.example.com/hooks/autods',
   events: ['usage.push', 'traffic.purchased'], secret_configured: true,
   outbound: {
-    enabled: true, url: 'https://mrwhmcs.ir/hooks/autods',
+    enabled: true, url: 'https://whmcs.example.com/hooks/autods',
     secret_configured: true, events: ['usage.push', 'traffic.purchased'],
   },
   inbound: {
@@ -566,10 +566,10 @@ export type MockWebhookDelivery = {
   created_at: string; target_or_source: string
 }
 let mockWebhookDeliveries: MockWebhookDelivery[] = [
-  { id: 1, direction: 'outbound', event: 'usage.push', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:00:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
-  { id: 2, direction: 'outbound', event: 'traffic.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T09:30:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
-  { id: 3, direction: 'outbound', event: 'service.suspended', status: 'failed', attempts: 3, created_at: '2026-11-30T08:15:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
-  { id: 4, direction: 'outbound', event: 'service.terminated', status: 'pending', attempts: 1, created_at: '2026-11-30T07:00:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+  { id: 1, direction: 'outbound', event: 'usage.push', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:00:00Z', target_or_source: 'https://whmcs.example.com/hooks/autods' },
+  { id: 2, direction: 'outbound', event: 'traffic.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T09:30:00Z', target_or_source: 'https://whmcs.example.com/hooks/autods' },
+  { id: 3, direction: 'outbound', event: 'service.suspended', status: 'failed', attempts: 3, created_at: '2026-11-30T08:15:00Z', target_or_source: 'https://whmcs.example.com/hooks/autods' },
+  { id: 4, direction: 'outbound', event: 'service.terminated', status: 'pending', attempts: 1, created_at: '2026-11-30T07:00:00Z', target_or_source: 'https://whmcs.example.com/hooks/autods' },
   { id: 5, direction: 'inbound', event: 'service.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:05:00Z', target_or_source: '/api/v1/webhooks/inbound' },
   { id: 6, direction: 'inbound', event: 'service.cancelled', status: 'delivered', attempts: 2, created_at: '2026-11-30T09:45:00Z', target_or_source: '/api/v1/webhooks/inbound' },
   { id: 7, direction: 'inbound', event: 'client.updated', status: 'failed', attempts: 3, created_at: '2026-11-30T09:00:00Z', target_or_source: '/api/v1/webhooks/inbound' },
@@ -642,10 +642,10 @@ function resetMockSystemState(): void {
   mockTelegramSettings = { enabled: false, chat_id: '', bot_token_configured: false }
   mockSmsSettings = { enabled: false, provider: '', sender: '', api_key_configured: false }
   mockWebhooksSettings = {
-    enabled: true, url: 'https://mrwhmcs.ir/hooks/autods',
+    enabled: true, url: 'https://whmcs.example.com/hooks/autods',
     events: ['usage.push', 'traffic.purchased'], secret_configured: true,
     outbound: {
-      enabled: true, url: 'https://mrwhmcs.ir/hooks/autods',
+      enabled: true, url: 'https://whmcs.example.com/hooks/autods',
       secret_configured: true, events: ['usage.push', 'traffic.purchased'],
     },
     inbound: {
@@ -654,10 +654,10 @@ function resetMockSystemState(): void {
     },
   }
   mockWebhookDeliveries = [
-    { id: 1, direction: 'outbound', event: 'usage.push', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:00:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
-    { id: 2, direction: 'outbound', event: 'traffic.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T09:30:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
-    { id: 3, direction: 'outbound', event: 'service.suspended', status: 'failed', attempts: 3, created_at: '2026-11-30T08:15:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
-    { id: 4, direction: 'outbound', event: 'service.terminated', status: 'pending', attempts: 1, created_at: '2026-11-30T07:00:00Z', target_or_source: 'https://mrwhmcs.ir/hooks/autods' },
+    { id: 1, direction: 'outbound', event: 'usage.push', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:00:00Z', target_or_source: 'https://whmcs.example.com/hooks/autods' },
+    { id: 2, direction: 'outbound', event: 'traffic.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T09:30:00Z', target_or_source: 'https://whmcs.example.com/hooks/autods' },
+    { id: 3, direction: 'outbound', event: 'service.suspended', status: 'failed', attempts: 3, created_at: '2026-11-30T08:15:00Z', target_or_source: 'https://whmcs.example.com/hooks/autods' },
+    { id: 4, direction: 'outbound', event: 'service.terminated', status: 'pending', attempts: 1, created_at: '2026-11-30T07:00:00Z', target_or_source: 'https://whmcs.example.com/hooks/autods' },
     { id: 5, direction: 'inbound', event: 'service.purchased', status: 'delivered', attempts: 1, created_at: '2026-11-30T10:05:00Z', target_or_source: '/api/v1/webhooks/inbound' },
     { id: 6, direction: 'inbound', event: 'service.cancelled', status: 'delivered', attempts: 2, created_at: '2026-11-30T09:45:00Z', target_or_source: '/api/v1/webhooks/inbound' },
     { id: 7, direction: 'inbound', event: 'client.updated', status: 'failed', attempts: 3, created_at: '2026-11-30T09:00:00Z', target_or_source: '/api/v1/webhooks/inbound' },

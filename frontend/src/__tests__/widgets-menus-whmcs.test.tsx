@@ -297,7 +297,7 @@ describe('widgets round: settings — API keys, sync interval, webhooks', () => 
     await openSettingsTab('webhooks', 'webhooks-settings-section')
     expect(screen.getByTestId('webhooks-outbound')).toBeInTheDocument()
     expect(screen.getByTestId('webhooks-inbound')).toBeInTheDocument()
-    expect(screen.getByTestId('webhook-outbound-url')).toHaveValue('https://mrwhmcs.ir/hooks/autods')
+    expect(screen.getByTestId('webhook-outbound-url')).toHaveValue('https://whmcs.example.com/hooks/autods')
     expect((screen.getByTestId('webhook-inbound-url') as HTMLInputElement).value).toContain('/api/v1/webhooks/inbound')
     expect(screen.getByTestId('webhook-outbound-event-usage.push')).toBeChecked()
     // Inbound events are the backend's INBOUND set, not the outbound one.
