@@ -65,7 +65,10 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
   // One poll step: mock mode only READS the shared simulation (the central
   // ticker owns advancing); real mode re-fetches via apiGet.
   // Silent on failure by design — old data is kept, next tick retries.
+  // An empty path means "nothing selected yet" (detail queries): skip
+  // entirely instead of requesting a bogus id-0 URL.
   const fetchTick = useCallback(async () => {
+    if (!path) return
     try {
       if (sourceRef.current === 'mock') {
         setData(getLiveMock(path) as T)
@@ -90,6 +93,7 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
 
   // Initial fetch via apiGet (the fixed contract), on mount / path change.
   useEffect(() => {
+    if (!path) return undefined
     let active = true
     apiGet<T>(path)
       .then((result) => {
@@ -112,7 +116,9 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
 
   // Polling: mock mode subscribes to the single shared ticker and only
   // re-reads on notification; real mode polls apiGet on its own 30s timer.
+  // An empty path (nothing selected) subscribes to nothing.
   useEffect(() => {
+    if (!path) return undefined
     if (source === 'mock') {
       const onTick = () => {
         setData(getLiveMock(path) as T)

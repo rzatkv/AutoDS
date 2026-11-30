@@ -3389,3 +3389,536 @@ paths:
       responses:
         '200':
           description: OK
+  /sources:
+    get:
+      tags:
+      - Sources
+      operationId: listSourcesRound
+      summary: NfSen sources and Cisco routers in one list
+      responses:
+        '200':
+          description: OK
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /devices/create:
+    post:
+      tags:
+      - Sources
+      operationId: createRouterRound
+      summary: Create a Cisco router device (+ optional profile, references only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                mgmt_ip:
+                  type: string
+                mgmt_port:
+                  type: integer
+                model:
+                  type: string
+                netflow_version:
+                  type: string
+                  enum: [v5, v9, ipfix]
+                export_destination:
+                  type: string
+                sampling_rate:
+                  type: integer
+                ssh_username_ref:
+                  type: string
+                ssh_key_ref:
+                  type: string
+      responses:
+        '201':
+          description: Created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /devices/{id}/router-profile:
+    put:
+      tags:
+      - Sources
+      operationId: upsertRouterProfileRound
+      summary: Create or replace a router's NetFlow/SSH reference profile
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model:
+                  type: string
+                netflow_version:
+                  type: string
+                  enum: [v5, v9, ipfix]
+                export_destination:
+                  type: string
+                sampling_rate:
+                  type: integer
+                ssh_username_ref:
+                  type: string
+                ssh_key_ref:
+                  type: string
+                notes:
+                  type: string
+      responses:
+        '200':
+          description: OK
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /service-groups:
+    get:
+      tags:
+      - ServiceGroups
+      operationId: listServiceGroupsRound
+      summary: List service groups
+      responses:
+        '200':
+          description: OK
+  /service-groups/create:
+    post:
+      tags:
+      - ServiceGroups
+      operationId: createServiceGroupRound
+      summary: Create a service group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                default_policy_id:
+                  type: integer
+                  nullable: true
+      responses:
+        '201':
+          description: Created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /service-groups/{id}:
+    get:
+      tags:
+      - ServiceGroups
+      operationId: getServiceGroupRound
+      summary: Service group detail with members
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - ServiceGroups
+      operationId: updateServiceGroupRound
+      summary: Update a service group
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - ServiceGroups
+      operationId: deleteServiceGroupRound
+      summary: Delete a service group (members keep their services)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /service-groups/{id}/members:
+    post:
+      tags:
+      - ServiceGroups
+      operationId: addServiceGroupMemberRound
+      summary: Add a service to a group (one group per service)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                service_id:
+                  type: integer
+      responses:
+        '201':
+          description: Created
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: Terminated service cannot join a group
+  /service-groups/{id}/members/{service_id}:
+    delete:
+      tags:
+      - ServiceGroups
+      operationId: removeServiceGroupMemberRound
+      summary: Remove a service from a group
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: service_id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /services/{id}/effective-action:
+    get:
+      tags:
+      - Services
+      operationId: getEffectiveActionRound
+      summary: Resolved exhaustion action for a service (service > group > inherited)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /services/identifier:
+    post:
+      tags:
+      - Services
+      operationId: createServiceIdentifierRound
+      summary: Create only the service identifier (no auto-provisioning)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                whmcs_service_id:
+                  type: integer
+                whmcs_client_id:
+                  type: integer
+      responses:
+        '201':
+          description: Created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /policies/{id}/steps:
+    get:
+      tags:
+      - Policies
+      operationId: listPolicyStepsRound
+      summary: Ordered exhaustion steps of a policy
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+  /policies/{id}/steps/create:
+    post:
+      tags:
+      - Policies
+      operationId: createPolicyStepRound
+      summary: Add an exhaustion step (notify/throttle/shell/suspend)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum: [notify, throttle, shell, suspend]
+                channel:
+                  type: string
+                  enum: [email, sms, telegram, webhook]
+                template_version_id:
+                  type: integer
+                  nullable: true
+                step_order:
+                  type: integer
+      responses:
+        '201':
+          description: Created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /policies/{id}/steps/{step_id}:
+    patch:
+      tags:
+      - Policies
+      operationId: updatePolicyStepRound
+      summary: Update an exhaustion step
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: step_id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - Policies
+      operationId: deletePolicyStepRound
+      summary: Delete an exhaustion step
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: step_id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /customers:
+    get:
+      tags:
+      - Customers
+      operationId: listCustomersRound
+      summary: Customers from WHMCS with service/quota aggregates
+      responses:
+        '200':
+          description: OK
+  /customers/{id}:
+    get:
+      tags:
+      - Customers
+      operationId: getCustomerRound
+      summary: Customer detail with services
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /settings/email:
+    get:
+      tags:
+      - Settings
+      operationId: getEmailSettingsRound
+      summary: Email (SMTP) settings; password is never returned
+      responses:
+        '200':
+          description: OK
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /settings/email/update:
+    put:
+      tags:
+      - Settings
+      operationId: updateEmailSettingsRound
+      summary: Update email (SMTP) settings (admin-only, settings.manage)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                smtp_host:
+                  type: string
+                smtp_port:
+                  type: integer
+                smtp_username:
+                  type: string
+                smtp_password:
+                  type: string
+                from_address:
+                  type: string
+                from_name:
+                  type: string
+                use_tls:
+                  type: boolean
+                use_ssl:
+                  type: boolean
+                timeout_seconds:
+                  type: integer
+      responses:
+        '200':
+          description: OK
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /settings/email/test:
+    post:
+      tags:
+      - Settings
+      operationId: testEmailSettingsRound
+      summary: Send a test email (admin-only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to:
+                  type: string
+      responses:
+        '200':
+          description: Sent
+        '400':
+          description: SMTP not configured
+        '502':
+          description: SMTP delivery failed
+  /settings/site:
+    get:
+      tags:
+      - Settings
+      operationId: getSiteSettingsRound
+      summary: Site settings (panel domain)
+      responses:
+        '200':
+          description: OK
+  /settings/site/update:
+    put:
+      tags:
+      - Settings
+      operationId: updateSiteSettingsRound
+      summary: Update the panel domain (admin-only, settings.manage)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                panel_domain:
+                  type: string
+      responses:
+        '200':
+          description: OK
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /whmcs/services/{public_id}:
+    get:
+      tags:
+      - WHMCS
+      operationId: getWhmcsServiceRound
+      summary: Customer-safe single-service view (SSO bearer opens only its own service)
+      parameters:
+      - name: public_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /whmcs/sso:
+    post:
+      tags:
+      - WHMCS
+      operationId: exchangeWhmcsSsoRound
+      summary: Exchange a signed WHMCS SSO token for a scoped bearer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: OK
+        '401':
+          $ref: '#/components/responses/Unauthorized'

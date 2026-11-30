@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
 
 // Same live stub as the other suites (see ./live-stub.ts).
@@ -72,8 +72,8 @@ describe('service details popup', () => {
     expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000001')
   })
 
-  it('opens from the analyzer top-consumers row', async () => {
-    await renderWithTable('analyzer', 'analyzer-table')
+  it('opens from the reports top-consumers row', async () => {
+    await renderWithTable('reports', 'analyzer-table')
     clickRowWith('ADS-SRV-2026-000001')
     expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000001')
   })
@@ -198,7 +198,11 @@ describe('row detail popups', () => {
 
   it('opens a template detail popup', async () => {
     await renderWithTable('templates', 'templates-table')
-    clickRowWith('AUTODS-THROTTLE')
+    // Template names also appear in the execution log below — scope the
+    // click to the templates table.
+    const table = screen.getByTestId('templates-table')
+    const cell = within(table).getByText('AUTODS-THROTTLE')
+    fireEvent.click(cell.closest('tr') as HTMLElement)
     expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('quota throttle')
   })
 

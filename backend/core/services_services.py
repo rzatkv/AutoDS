@@ -46,7 +46,7 @@ import secrets
 import socket
 import string
 import uuid
-from datetime import datetime, time as dt_time, timezone as dt_timezone
+from datetime import datetime, time as dt_time, timedelta, timezone as dt_timezone
 
 from django.db import transaction
 from django.utils import timezone
@@ -151,6 +151,19 @@ def get_service_by_uuid(value):
     if raw is None:
         return None
     return Services.objects.filter(uuid=raw).first()
+
+
+def get_service_by_uuid_or_id(value):
+    """Resolve a service reference: UUID first (the API convention),
+    then the numeric DB id (what the panel's group-member input sends
+    and what group members carry as `id`)."""
+    service = get_service_by_uuid(value)
+    if service is not None:
+        return service
+    text = str(value or "").strip()
+    if text.isdigit():
+        return Services.objects.filter(id=int(text)).first()
+    return None
 
 
 def get_device_by_uuid(value):
@@ -372,6 +385,66 @@ def create_service(data, admin=None):
         after={"public_id": svc.public_id, "status": "pending"},
     )
     log_system("info", "api", "service created", {
+        "service_id": int(svc.id), "public_id": svc.public_id,
+    })
+    return svc
+
+
+def create_service_identifier(data, admin=None):
+    """Create a service by identifier ONLY (user rule 2026-11-29: creation
+    is not automatic — only the service identifier is generated; the admin
+    fills in router/source, quota, actions and group afterwards via PATCH).
+
+    Only whmcs_service_id + client_id are taken from the caller. The row
+    is created pending with package "unassigned" and a 1-byte placeholder
+    quota (the DDL CHECK requires monthly_quota_bytes > 0 — 1 byte means
+    "unset"), a 30-day placeholder period, and the shared lab-default
+    NfSen source as an unassigned placeholder (nfsen_source_id is NOT
+    NULL in the DDL). Nothing is provisioned on any device.
+    """
+    if Services.objects.filter(whmcs_service_id=data["whmcs_service_id"]).exists():
+        raise ServicesError("whmcs_service_id already exists", 409)
+    customer, _ = Customers.objects.get_or_create(
+        whmcs_client_id=data["whmcs_client_id"],
+        defaults={
+            "uuid": uuid.uuid4().bytes,
+            "customer_type": "unknown",
+            "display_name": "WHMCS client %d" % data["whmcs_client_id"],
+        },
+    )
+    source, _ = NfsenSources.objects.get_or_create(
+        name="lab-default",
+        defaults={
+            "uuid": uuid.uuid4().bytes,
+            "collector_host": "127.0.0.1",
+            "flow_version": "v9",
+            "data_root": "/var/nfsen",
+        },
+    )
+    now = timezone.now()
+    svc = Services.objects.create(
+        uuid=uuid.uuid4().bytes,
+        public_id=next_public_id(now),
+        whmcs_service_id=data["whmcs_service_id"],
+        customer_id=customer,
+        nfsen_source_id=source,
+        package="unassigned",
+        status="pending",
+        monthly_quota_bytes=1,
+        billing_cycle="monthly",
+        period_start=now,
+        period_end=now + timedelta(days=30),
+        next_due_date=(now + timedelta(days=30)).date(),
+    )
+    ensure_period(svc)
+    Audit(
+        actor_type="admin" if getattr(admin, "id", None) else "system",
+        actor_id=getattr(admin, "id", None), action="service.created",
+        object_type="service", object_id=str(svc.id),
+        after={"public_id": svc.public_id, "status": "pending",
+               "identifier_only": True},
+    )
+    log_system("info", "api", "service identifier created", {
         "service_id": int(svc.id), "public_id": svc.public_id,
     })
     return svc

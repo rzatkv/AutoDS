@@ -658,7 +658,7 @@ table th {
 .chart-bar { fill: var(--accent); }
 
 /* ------------------------------------------------------------------ layout shell (LMP Layout.css) */
-.layout { display: flex; height: 100dvh; overflow: hidden; background: var(--bg); color: var(--text); }
+.layout { display: flex; height: 100dvh; overflow: hidden; background: transparent; color: var(--text); position: relative; z-index: 1; }
 .layout-sidebar {
   width: 280px; flex-shrink: 0;
   background: var(--glass-menu);
@@ -1494,3 +1494,65 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 }
 .empty-state svg { margin-bottom: 12px; opacity: 0.9; }
 .empty-state p { margin: 0; line-height: 1.6; }
+
+/* ------------------------------------------------------------------ app-wide animated background
+ * Slow-drifting gradient aurora blobs (navy + magenta→violet brand
+ * palette) behind the glass UI, shared by every page. CSS-only
+ * (transform/opacity, GPU-friendly); no JS loop, no canvas.
+ * The layer is fixed, pointer-events:none and aria-hidden, so it
+ * never adds scrolling, shifts content or changes any page height.
+ * Opacity is deliberately low and dimmer in dark mode, so text stays
+ * crisp above it on the existing glass surfaces + backdrop blur.
+ * The login page keeps its own drifting orbs (login.css) on top of
+ * this layer; the reset page uses the login styles too. */
+.app-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.app-bg-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+  will-change: transform, opacity;
+}
+.app-bg-blob-1 {
+  width: 44vw; height: 44vw; min-width: 320px; min-height: 320px;
+  background: #c1165e; opacity: 0.20;
+  top: -12%; inset-inline-start: -8%;
+  animation: app-bg-drift-a 32s ease-in-out infinite alternate;
+}
+.app-bg-blob-2 {
+  width: 38vw; height: 38vw; min-width: 300px; min-height: 300px;
+  background: #6d5df6; opacity: 0.18;
+  bottom: -18%; inset-inline-end: -6%;
+  animation: app-bg-drift-b 38s ease-in-out infinite alternate-reverse;
+}
+.app-bg-blob-3 {
+  width: 26vw; height: 26vw; min-width: 220px; min-height: 220px;
+  background: #8ed8ff; opacity: 0.14;
+  top: 45%; inset-inline-start: 55%;
+  animation: app-bg-drift-c 28s ease-in-out infinite alternate;
+}
+@keyframes app-bg-drift-a {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(6vw, -4vh, 0) scale(1.15); }
+}
+@keyframes app-bg-drift-b {
+  from { transform: translate3d(0, 0, 0) scale(1.05); }
+  to { transform: translate3d(-5vw, 5vh, 0) scale(0.95); }
+}
+@keyframes app-bg-drift-c {
+  from { transform: translate3d(0, 0, 0) scale(1); opacity: 0.14; }
+  to { transform: translate3d(-4vw, -6vh, 0) scale(1.2); opacity: 0.2; }
+}
+/* Dark mode: dimmer blobs — the dark base (#111827) needs less. */
+[data-theme='dark'] .app-bg-blob-1 { opacity: 0.14; }
+[data-theme='dark'] .app-bg-blob-2 { opacity: 0.12; }
+[data-theme='dark'] .app-bg-blob-3 { opacity: 0.09; }
+/* Reduced motion: still frame, no drift. */
+@media (prefers-reduced-motion: reduce) {
+  .app-bg-blob { animation: none; }
+}

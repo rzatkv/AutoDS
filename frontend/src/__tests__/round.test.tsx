@@ -1,0 +1,257 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import App from '../App'
+import { strings } from '../i18n'
+import { resetMockRound } from '../mockData'
+
+// Same live stub as the other suites: mock data served synchronously.
+vi.mock('../live/useLiveData', () => import('./live-stub'))
+
+beforeEach(() => {
+  resetMockRound()
+})
+
+function renderRoute(route: string) {
+  window.location.hash = '#/' + route
+  return render(<App />)
+}
+
+/** Render a protected route as an authenticated user (token in storage). */
+function renderAuthed(route: string) {
+  window.localStorage.setItem('autods.token', 'test-token')
+  return renderRoute(route)
+}
+
+async function renderWithTable(route: string, testId: string) {
+  renderAuthed(route)
+  await waitFor(() => expect(screen.getByTestId(testId)).toBeInTheDocument())
+}
+
+describe('round: sources (NfSen + routers)', () => {
+  it('shows NfSen sources and Cisco routers on one page', async () => {
+    await renderWithTable('nfsen', 'nfsen-table')
+    expect(screen.getByTestId('routers-table')).toBeInTheDocument()
+    expect(screen.getByTestId('routers-table')).toHaveTextContent('rtr-edge-01')
+    expect(screen.getByTestId('routers-table')).toHaveTextContent('ISR 4331')
+    expect(screen.getByTestId('routers-table')).toHaveTextContent('10.200.0.20:2055')
+  })
+
+  it('adds a router from the sources page', async () => {
+    await renderWithTable('nfsen', 'routers-table')
+    fireEvent.click(screen.getByTestId('router-add'))
+    expect(screen.getByTestId('router-add-modal')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('router-add-name'), { target: { value: 'rtr-test-01' } })
+    fireEvent.change(screen.getByTestId('router-add-ip'), { target: { value: '10.200.0.99' } })
+    fireEvent.click(screen.getByTestId('router-add-submit'))
+    await waitFor(() => expect(screen.getByTestId('router-created')).toBeInTheDocument())
+    expect(screen.getByTestId('routers-table')).toHaveTextContent('rtr-test-01')
+  })
+})
+
+describe('round: customers (WHMCS source)', () => {
+  it('lists customers with quota usage and drills into services', async () => {
+    await renderWithTable('customers', 'customers-table')
+    expect(screen.getByTestId('customers-table')).toHaveTextContent('Demo Customer 01')
+    expect(screen.getByTestId('customers-table')).toHaveTextContent('810001')
+    fireEvent.click(screen.getByText('Demo Customer 01'))
+    await waitFor(() => expect(screen.getByTestId('customer-services-table')).toBeInTheDocument())
+    expect(screen.getByTestId('customer-services-table')).toHaveTextContent('ADS-SRV-2026-000001')
+  })
+})
+
+describe('round: service groups', () => {
+  it('lists groups, shows members and the effective action', async () => {
+    await renderWithTable('service-groups', 'groups-table')
+    expect(screen.getByTestId('groups-table')).toHaveTextContent('Group-A')
+    fireEvent.click(screen.getByText('Group-A'))
+    await waitFor(() => expect(screen.getByTestId('group-members-table')).toBeInTheDocument())
+    expect(screen.getByTestId('group-members-table')).toHaveTextContent('ADS-SRV-2026-000001')
+    // First member's effective action: Group-A's default policy Quota-100.
+    expect(screen.getByTestId('effective-action')).toHaveTextContent('Quota-100')
+  })
+
+  it('creates a group and adds + removes a member', async () => {
+    await renderWithTable('service-groups', 'groups-table')
+    fireEvent.click(screen.getByTestId('group-create'))
+    fireEvent.change(screen.getByTestId('group-create-name'), { target: { value: 'Group-Test' } })
+    fireEvent.click(screen.getByTestId('group-create-submit'))
+    await waitFor(() => expect(screen.getByTestId('group-created')).toBeInTheDocument())
+    expect(screen.getByTestId('groups-table')).toHaveTextContent('Group-Test')
+
+    fireEvent.click(screen.getByText('Group-A'))
+    await waitFor(() => expect(screen.getByTestId('group-members-table')).toBeInTheDocument())
+    fireEvent.change(screen.getByTestId('member-service-id'), { target: { value: '4' } })
+    fireEvent.click(screen.getByTestId('member-add'))
+    await waitFor(() => expect(screen.getByTestId('group-members-table')).toHaveTextContent('ADS-SRV-2026-000004'))
+    fireEvent.click(screen.getByTestId('member-remove-4'))
+    await waitFor(() => expect(screen.getByTestId('group-members-table')).not.toHaveTextContent('ADS-SRV-2026-000004'))
+  })
+})
+
+describe('round: exhaustion actions (policy steps)', () => {
+  it('shows ordered steps for a policy and adds + deletes one', async () => {
+    await renderWithTable('policies', 'policies-table')
+    fireEvent.click(screen.getByText('Quota-100'))
+    await waitFor(() => expect(screen.getByTestId('policy-steps-table')).toBeInTheDocument())
+    const table = screen.getByTestId('policy-steps-table')
+    expect(table).toHaveTextContent('notify')
+    expect(table).toHaveTextContent('shell')
+    expect(table).toHaveTextContent('suspend')
+    // Add a throttle step at the end.
+    fireEvent.change(screen.getByTestId('step-kind'), { target: { value: 'throttle' } })
+    fireEvent.click(screen.getByTestId('step-add'))
+    await waitFor(() => expect(screen.getByTestId('policy-steps-table')).toHaveTextContent('throttle'))
+    // Delete the suspend step.
+    fireEvent.click(screen.getByTestId('step-delete-7'))
+    await waitFor(() => expect(screen.getByTestId('policy-steps-table')).not.toHaveTextContent('suspend'))
+  })
+})
+
+describe('round: shells library', () => {
+  it('shows templates with target device and the execution log', async () => {
+    await renderWithTable('templates', 'templates-table')
+    expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-THROTTLE')
+    expect(screen.getByTestId('templates-table')).toHaveTextContent('cisco_ios')
+    expect(screen.getByTestId('shell-executions-table')).toBeInTheDocument()
+    expect(screen.getByTestId('shell-executions-table')).toHaveTextContent('rtr-edge-01')
+  })
+})
+
+describe('round: identifier-only service create', () => {
+  it('creates only the identifier and reports it', async () => {
+    await renderWithTable('services', 'services-table')
+    fireEvent.click(screen.getByTestId('service-create'))
+    expect(screen.getByTestId('service-create-modal')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('service-create-whmcs-service'), { target: { value: '810401' } })
+    fireEvent.change(screen.getByTestId('service-create-whmcs-client'), { target: { value: '810001' } })
+    fireEvent.click(screen.getByTestId('service-create-submit'))
+    await waitFor(() => expect(screen.getByTestId('service-created')).toBeInTheDocument())
+    expect(screen.getByTestId('service-created')).toHaveTextContent('ADS-SRV-2026-000007')
+  })
+})
+
+describe('round: email + site settings', () => {
+  it('saves SMTP settings and sends a test email', async () => {
+    renderAuthed('settings')
+    await waitFor(() => expect(screen.getByTestId('email-settings-form')).toBeInTheDocument())
+    fireEvent.change(screen.getByTestId('email-smtp-host'), { target: { value: 'smtp.example.test' } })
+    fireEvent.change(screen.getByTestId('email-from-address'), { target: { value: 'noreply@example.test' } })
+    fireEvent.click(screen.getByTestId('email-settings-save'))
+    await waitFor(() => expect(screen.getByTestId('email-settings-saved')).toBeInTheDocument())
+    fireEvent.change(screen.getByTestId('email-test-to'), { target: { value: 'admin@example.test' } })
+    fireEvent.click(screen.getByTestId('email-test-send'))
+    await waitFor(() => expect(screen.getByTestId('email-test-result')).toHaveTextContent('ایمیل آزمایشی فرستاده شد'))
+  })
+
+  it('saves the panel domain and shows what it affects', async () => {
+    renderAuthed('settings')
+    await waitFor(() => expect(screen.getByTestId('site-settings-form')).toBeInTheDocument())
+    expect(screen.getByTestId('site-domain-example')).toHaveTextContent('https://rzatkv.github.io/AutoDS/')
+    fireEvent.change(screen.getByTestId('site-domain-input'), { target: { value: 'https://panel.example.com' } })
+    fireEvent.click(screen.getByTestId('site-domain-save'))
+    await waitFor(() => expect(screen.getByTestId('site-domain-saved')).toBeInTheDocument())
+    expect(screen.getByTestId('site-domain-example')).toHaveTextContent('https://panel.example.com/#/reset-password?token=')
+  })
+})
+
+describe('round: WHMCS SSO', () => {
+  it('exchanges a valid sso token and scopes the services list', async () => {
+    window.location.hash = '#/services?sso=demo-sso-token'
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('services-table')).toBeInTheDocument())
+    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+    expect(screen.getByTestId('services-table')).toHaveTextContent('ADS-SRV-2026-000001')
+    expect(screen.getByTestId('services-table')).not.toHaveTextContent('ADS-SRV-2026-000002')
+    expect(screen.queryByTestId('service-create')).not.toBeInTheDocument()
+  })
+
+  it('lands on login for an invalid sso token', async () => {
+    window.location.hash = '#/services?sso=nope'
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('login-page')).toBeInTheDocument())
+  })
+})
+
+describe('round: navigation + i18n', () => {
+  it('the analyzer route is gone (merged into reports)', () => {
+    renderRoute('analyzer')
+    expect(screen.getByTestId('login-page')).toBeInTheDocument()
+  })
+
+  it('every translation key has both fa and en', () => {
+    for (const [key, value] of Object.entries(strings)) {
+      expect(value.fa, `${key} fa`).toBeTruthy()
+      expect(value.en, `${key} en`).toBeTruthy()
+    }
+  })
+})
+
+describe('round: animated background + forgot-password popup', () => {
+  it('renders the animated background on the login page (with its own orbs)', () => {
+    renderRoute('login')
+    const bg = screen.getByTestId('app-background')
+    expect(bg).toBeInTheDocument()
+    expect(bg.querySelectorAll('.app-bg-blob')).toHaveLength(3)
+    expect(bg.getAttribute('aria-hidden')).toBe('true')
+    expect(document.querySelector('.login-orbs')).not.toBeNull()
+  })
+
+  it('renders the animated background on an app page', async () => {
+    renderAuthed('dashboard')
+    await waitFor(() => expect(screen.getByTestId('usage-widget')).toBeInTheDocument())
+    const bg = screen.getByTestId('app-background')
+    expect(bg).toBeInTheDocument()
+    expect(bg.querySelectorAll('.app-bg-blob')).toHaveLength(3)
+  })
+
+  it('forgot password opens as a popup over the unchanged login form', () => {
+    renderRoute('login')
+    fireEvent.click(screen.getByTestId('login-forgot-link'))
+    expect(screen.getByTestId('forgot-modal')).toBeInTheDocument()
+    // The login page stays put behind the popup: no taller form, no
+    // swapped content — the username/password form is still there.
+    expect(screen.getByTestId('login-username')).toBeInTheDocument()
+    expect(screen.getByTestId('login-submit')).toBeInTheDocument()
+  })
+
+  it('forgot popup closes via ×, Escape and backdrop', () => {
+    renderRoute('login')
+    fireEvent.click(screen.getByTestId('login-forgot-link'))
+    fireEvent.click(screen.getByTestId('modal-close'))
+    expect(screen.queryByTestId('forgot-modal')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('login-forgot-link'))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('forgot-modal')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('login-forgot-link'))
+    fireEvent.click(screen.getByTestId('modal-backdrop'))
+    expect(screen.queryByTestId('forgot-modal')).not.toBeInTheDocument()
+  })
+
+  it('forgot popup still surfaces the demo reset link for the demo email', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    try {
+      renderRoute('login')
+      fireEvent.click(screen.getByTestId('login-forgot-link'))
+      fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: 'demo@autods.local' } })
+      fireEvent.click(screen.getByTestId('forgot-submit'))
+      await waitFor(() => expect(screen.getByTestId('forgot-sent')).toBeInTheDocument())
+      expect(screen.getByTestId('forgot-demo-link')).toBeInTheDocument()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('forgot popup never reveals whether an unknown email exists', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    try {
+      renderRoute('login')
+      fireEvent.click(screen.getByTestId('login-forgot-link'))
+      fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: 'nobody@autods.local' } })
+      fireEvent.click(screen.getByTestId('forgot-submit'))
+      await waitFor(() => expect(screen.getByTestId('forgot-sent')).toBeInTheDocument())
+      expect(screen.queryByTestId('forgot-demo-link')).not.toBeInTheDocument()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})

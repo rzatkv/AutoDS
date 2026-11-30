@@ -20,6 +20,10 @@ import { mockGet } from '../mockData'
 export function useLiveData(path: string) {
   const useMock = import.meta.env.VITE_USE_MOCK !== 'false'
   const [state, setState] = useState<{ data: unknown; error: string | null } | null>(null)
+  // Refresh must re-read, like the real hook's refresh() — the old
+  // no-op refresh left mutation tests staring at stale lists.
+  const [tick, setTick] = useState(0)
+  const refresh = () => setTick((current) => current + 1)
 
   useEffect(() => {
     if (useMock) return undefined
@@ -34,15 +38,17 @@ export function useLiveData(path: string) {
     return () => {
       active = false
     }
-  }, [path, useMock])
+  }, [path, useMock, tick])
 
   if (useMock) {
+    // Read fresh on every render (tick forces a re-render after refresh).
+    void tick
     return {
       data: mockGet(path),
       source: 'mock' as const,
       lastUpdated: new Date(),
       live: false,
-      refresh: () => {},
+      refresh,
       error: null as string | null,
     }
   }
@@ -51,7 +57,7 @@ export function useLiveData(path: string) {
     source: 'api' as const,
     lastUpdated: state ? new Date() : null,
     live: false,
-    refresh: () => {},
+    refresh,
     error: state?.error ?? null,
   }
 }

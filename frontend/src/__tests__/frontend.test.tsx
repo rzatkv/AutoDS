@@ -84,10 +84,13 @@ describe('rendering all pages', () => {
     expect(wrapper!.closest('.page-grid')).not.toBeNull()
   })
 
-  it('renders usage page', () => {
+  it('renders usage page without the dashboard widgets', async () => {
+    // Declutter (2026-11-29): UsageWidget/AlertsWidget live on the
+    // dashboard only; the usage page is the series + granularity.
     renderAuthed('usage')
-    expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
-    expect(screen.getByTestId('alerts-widget')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('usage-chart')).toBeInTheDocument())
+    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('alerts-widget')).not.toBeInTheDocument()
   })
 
   it('renders reports page', () => {
@@ -495,9 +498,11 @@ describe('new wireframe pages', () => {
     expect(screen.getByText('ADS-SRV-2026-000001')).toBeInTheDocument()
   })
 
-  it('renders the analyzer page', async () => {
-    await renderWithTable('analyzer', 'analyzer-table')
-    expect(screen.getByTestId('analyzer-peak')).toBeInTheDocument()
+  it('renders the analyzer table on the reports page', async () => {
+    // Analyzer merged into Reports (2026-11-29 declutter): same peak +
+    // top-consumers data, one page instead of two.
+    await renderWithTable('reports', 'analyzer-table')
+    expect(screen.getByTestId('reports-peak')).toBeInTheDocument()
   })
 
   it('renders the devices page', async () => {
@@ -532,7 +537,7 @@ describe('new wireframe pages', () => {
 
   it('shows the new pages in the main navigation', () => {
     renderAuthed('dashboard')
-    for (const route of ['service-detail', 'analyzer', 'devices', 'admins', 'settings', 'notifications', 'audit', 'system-log']) {
+    for (const route of ['service-detail', 'customers', 'service-groups', 'devices', 'admins', 'settings', 'notifications', 'audit', 'system-log']) {
       expect(screen.getByTestId(`nav-${route}`)).toBeInTheDocument()
     }
   })

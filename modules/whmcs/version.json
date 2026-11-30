@@ -1,0 +1,1 @@
+{"name":"AutoDS Traffic WHMCS Module","requires":"WHMCS 8.x, PHP with cURL","version":"1.0.0","whmcs":"8.13.1"}

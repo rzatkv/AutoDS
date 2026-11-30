@@ -189,10 +189,16 @@ const nfsenSources = [
   { id: 3, name: 'edge-src-01', flow_version: 'v5', is_active: true, collector: '10.200.0.20:2055', bytes_total: NFSEN_TRAFFIC_BYTES[2] },
 ]
 const templates = [
-  { id: 1, name: 'AUTODS-THROTTLE', purpose: 'quota throttle', version: 1, status: 'approved' },
-  { id: 2, name: 'AUTODS-SUSPEND', purpose: 'quota suspend', version: 2, status: 'approved' },
-  { id: 3, name: 'AUTODS-RESUME', purpose: 'quota resume', version: 1, status: 'approved' },
-  { id: 4, name: 'AUTODS-NOTIFY', purpose: 'quota notice', version: 3, status: 'draft' },
+  { id: 1, name: 'AUTODS-THROTTLE', purpose: 'quota throttle', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id, quota_bytes' },
+  { id: 2, name: 'AUTODS-SUSPEND', purpose: 'quota suspend', version: 2, status: 'approved', device_type: 'cisco_ios', variables: 'service_id' },
+  { id: 3, name: 'AUTODS-RESUME', purpose: 'quota resume', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id' },
+  { id: 4, name: 'AUTODS-NOTIFY', purpose: 'quota notice', version: 3, status: 'draft', device_type: 'cisco_ios', variables: 'service_id, quota_percent' },
+]
+// Shell execution log (mock): dry-run + executed template runs, newest first.
+const shellExecutions = [
+  { id: 1, template: 'AUTODS-THROTTLE', device: 'rtr-edge-01', service: 'ADS-SRV-2026-000003', mode: 'dry_run', status: 'ok', created_at: '2026-11-26T09:44:00Z' },
+  { id: 2, template: 'AUTODS-SUSPEND', device: 'rtr-edge-01', service: 'ADS-SRV-2026-000002', mode: 'execute', status: 'ok', created_at: '2026-11-25T10:02:00Z' },
+  { id: 3, template: 'AUTODS-NOTIFY', device: 'rtr-core-01', service: 'ADS-SRV-2026-000004', mode: 'dry_run', status: 'failed', created_at: '2026-11-26T09:45:00Z' },
 ]
 const policies = [
   { id: 1, name: 'Quota-80', action: 'throttle', quota_percent_trigger: 80, is_active: true },
@@ -318,6 +324,131 @@ export function resetMockPassword(): void {
 // backend stores only a hash and never returns the token).
 let mockResetTokens: Record<string, string> = {}
 
+// ---------- round: customers, groups, routers, email/site (mock only) ----------
+// Customers are derived from the services above (WHMCS is the source of
+// truth in production; the demo shows one customer per service). Quotas
+// and used bytes follow the same single-source totals as the services.
+const customers = [
+  { id: 1, whmcs_client_id: 810001, display_name: 'Demo Customer 01', email: 'customer01@example.test', status: 'active' },
+  { id: 2, whmcs_client_id: 810002, display_name: 'Demo Customer 02', email: 'customer02@example.test', status: 'suspended' },
+  { id: 3, whmcs_client_id: 810003, display_name: 'Demo Customer 03', email: 'customer03@example.test', status: 'active' },
+  { id: 4, whmcs_client_id: 810004, display_name: 'Demo Customer 04', email: 'customer04@example.test', status: 'active' },
+  { id: 5, whmcs_client_id: 810005, display_name: 'Demo Customer 05', email: 'customer05@example.test', status: 'suspended' },
+  { id: 6, whmcs_client_id: 810006, display_name: 'Demo Customer 06', email: 'customer06@example.test', status: 'active' },
+]
+
+function customerRow(customer: (typeof customers)[number]) {
+  const owned = services.filter((s) => s.customer === `demo-customer-0${customer.id}`)
+  const totalQuota = owned.reduce((sum, s) => sum + s.monthly_quota_bytes, 0)
+  const used = owned.reduce((sum, s) => sum + (s.used_bytes ?? 0), 0)
+  return {
+    ...customer,
+    service_count: owned.length,
+    total_quota_bytes: totalQuota,
+    used_bytes: used,
+    used_percent: totalQuota ? Math.round((used / totalQuota) * 1000) / 10 : 0,
+  }
+}
+
+function customerDetail(customer: (typeof customers)[number]) {
+  const owned = services.filter((s) => s.customer === `demo-customer-0${customer.id}`)
+  return {
+    ...customerRow(customer),
+    services: owned.map((s) => ({
+      public_id: s.public_id, package: s.package, status: s.status,
+      monthly_quota_bytes: s.monthly_quota_bytes, used_bytes: s.used_bytes ?? 0,
+      used_percent: usedPercentOf(s), service_group: groupNameForService(s.id),
+    })),
+  }
+}
+
+// Service groups (mock): one group per service at most; a group's
+// default policy is the fallback for members without their own action.
+type MockGroup = { id: number; name: string; description: string; default_policy_id: number | null; member_ids: number[] }
+let mockGroups: MockGroup[] = [
+  { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3] },
+  { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2] },
+]
+let nextGroupId = 3
+
+function groupNameForService(serviceId: number): string | null {
+  return mockGroups.find((g) => g.member_ids.includes(serviceId))?.name ?? null
+}
+
+function groupRow(group: MockGroup) {
+  const policy = policies.find((p) => p.id === group.default_policy_id)
+  return {
+    id: group.id, name: group.name, description: group.description,
+    default_policy_id: group.default_policy_id,
+    default_policy_name: policy ? policy.name : null,
+    member_count: group.member_ids.length, is_active: true,
+    created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z',
+  }
+}
+
+// Policy steps (mock): the ordered exhaustion actions of each policy.
+// Kinds: suspend / notify / shell / throttle.
+const mockPolicySteps: Record<number, Array<{ id: number; step_order: number; kind: string; channel: string | null; template_version_id: number | null; params: Record<string, unknown> | null; is_active: boolean }>> = {
+  1: [
+    { id: 1, step_order: 1, kind: 'notify', channel: 'email', template_version_id: null, params: null, is_active: true },
+    { id: 2, step_order: 2, kind: 'throttle', channel: null, template_version_id: null, params: null, is_active: true },
+  ],
+  2: [
+    { id: 3, step_order: 1, kind: 'notify', channel: 'telegram', template_version_id: null, params: null, is_active: true },
+    { id: 4, step_order: 2, kind: 'throttle', channel: null, template_version_id: null, params: null, is_active: true },
+  ],
+  3: [
+    { id: 5, step_order: 1, kind: 'notify', channel: 'email', template_version_id: null, params: null, is_active: true },
+    { id: 6, step_order: 2, kind: 'shell', channel: null, template_version_id: 2, params: null, is_active: true },
+    { id: 7, step_order: 3, kind: 'suspend', channel: null, template_version_id: null, params: null, is_active: true },
+  ],
+  4: [],
+}
+let nextStepId = 8
+
+// Cisco routers (mock): NetFlow export + SSH *reference* only — no real
+// secrets in the demo, like the backend (references, never credentials).
+let mockRouters = [
+  { id: 1, name: 'rtr-edge-01', mgmt_ip: '10.200.0.11', mgmt_port: 22, device_type: 'cisco_ios', is_active: true, router_profile: { model: 'ISR 4331', netflow_version: 'v9', export_destination: '10.200.0.20:2055', sampling_rate: 1, ssh_username_ref: 'netops', ssh_key_ref: 'autods-router-key', notes: 'Edge router' } },
+  { id: 2, name: 'rtr-core-01', mgmt_ip: '10.200.0.15', mgmt_port: 22, device_type: 'cisco_ios', is_active: true, router_profile: { model: 'ASR 1001-X', netflow_version: 'ipfix', export_destination: '10.200.0.20:2055', sampling_rate: 10, ssh_username_ref: 'netops', ssh_key_ref: 'autods-router-key', notes: 'Core router' } },
+]
+let nextRouterId = 3
+let nextServiceSeq = 7
+
+// Demo email + site settings (mock only, session-local like the other
+// demo settings). No real email is ever sent from the demo.
+let mockEmailSettings = {
+  smtp_host: '', smtp_port: 587, smtp_username: '', smtp_password_set: false,
+  from_address: '', from_name: 'AutoDS', use_tls: true, use_ssl: false,
+  timeout_seconds: 30, configured: false,
+}
+let mockSiteSettings = { panel_domain: 'https://rzatkv.github.io/AutoDS/' }
+
+/** Reset round mock state (tests only). */
+export function resetMockRound(): void {
+  mockGroups = [
+    { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3] },
+    { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2] },
+  ]
+  nextGroupId = 3
+  mockRouters = [
+    { id: 1, name: 'rtr-edge-01', mgmt_ip: '10.200.0.11', mgmt_port: 22, device_type: 'cisco_ios', is_active: true, router_profile: { model: 'ISR 4331', netflow_version: 'v9', export_destination: '10.200.0.20:2055', sampling_rate: 1, ssh_username_ref: 'netops', ssh_key_ref: 'autods-router-key', notes: 'Edge router' } },
+    { id: 2, name: 'rtr-core-01', mgmt_ip: '10.200.0.15', mgmt_port: 22, device_type: 'cisco_ios', is_active: true, router_profile: { model: 'ASR 1001-X', netflow_version: 'ipfix', export_destination: '10.200.0.20:2055', sampling_rate: 10, ssh_username_ref: 'netops', ssh_key_ref: 'autods-router-key', notes: 'Core router' } },
+  ]
+  nextRouterId = 3
+  mockEmailSettings = {
+    smtp_host: '', smtp_port: 587, smtp_username: '', smtp_password_set: false,
+    from_address: '', from_name: 'AutoDS', use_tls: true, use_ssl: false,
+    timeout_seconds: 30, configured: false,
+  }
+  mockSiteSettings = { panel_domain: 'https://rzatkv.github.io/AutoDS/' }
+  // Remove identifier-only services created during the session.
+  for (let i = services.length - 1; i >= 0; i--) {
+    if (services[i].package === 'unassigned') services.splice(i, 1)
+  }
+  nextServiceSeq = 7
+}
+
 // Demo brute-force policy + bans (admin-configurable in Settings).
 let mockSecuritySettings = { max_failures: 5, lock_minutes: 15 }
 let mockBannedIps: Array<{ ip: string; banned_until: string; reason: string; identifier: string | null; created_at: string }> = []
@@ -365,6 +496,185 @@ export function mockGet(path: string, body?: unknown): unknown {
   if (clean.match(/\/policies\/\d+\/toggle/)) {
     return { status: 'ok', is_active: false }
   }
+  // ---------- round endpoints (mock) ----------
+  if (clean.match(/\/whmcs\/services\/[^/]+$/)) {
+    const publicId = clean.split('/').pop() || ''
+    const svc = services.find((s) => s.public_id === publicId)
+    return { services: svc ? [svc] : [] }
+  }
+  if (clean.includes('/whmcs/sso')) {
+    const token = (body as { token?: string } | undefined)?.token || ''
+    if (token !== 'demo-sso-token') throw new Error('invalid sso token')
+    return { status: 'ok', token: 'mock-token', service_id: 'ADS-SRV-2026-000001' }
+  }
+  if (clean.includes('/services/identifier')) {
+    const b = body as { whmcs_service_id?: number; whmcs_client_id?: number } | undefined
+    const publicId = `ADS-SRV-2026-${String(nextServiceSeq).padStart(6, '0')}`
+    nextServiceSeq += 1
+    const service: ServiceItem = {
+      id: 100 + nextServiceSeq, public_id: publicId, status: 'pending',
+      package: 'unassigned', monthly_quota_bytes: 1, used_bytes: 0,
+    }
+    services.push(service)
+    return {
+      status: 'created', identifier_only: true, public_id: publicId,
+      id: service.id, whmcs_service_id: b?.whmcs_service_id ?? null,
+      whmcs_client_id: b?.whmcs_client_id ?? null,
+    }
+  }
+  if (clean.match(/\/services\/\d+\/effective-action/)) {
+    const id = Number(clean.split('/')[2])
+    const group = mockGroups.find((g) => g.member_ids.includes(id))
+    const policy = group?.default_policy_id
+      ? policies.find((p) => p.id === group.default_policy_id) ?? null
+      : null
+    if (!policy) return { level: 'none', policy: null, steps: [] }
+    return {
+      level: 'group', policy: { id: policy.id, name: policy.name, action: policy.action },
+      steps: mockPolicySteps[policy.id] ?? [],
+    }
+  }
+  if (clean.match(/\/service-groups\/\d+\/members\/\d+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    const parts = clean.split('/')
+    const group = mockGroups.find((g) => g.id === Number(parts[2]))
+    if (group) group.member_ids = group.member_ids.filter((m) => m !== Number(parts[4]))
+    return { status: 'ok' }
+  }
+  if (clean.match(/\/service-groups\/\d+\/members$/)) {
+    const groupId = Number(clean.split('/')[2])
+    const b = body as { service_id?: number } | undefined
+    const group = mockGroups.find((g) => g.id === groupId)
+    if (group && b?.service_id) {
+      mockGroups.forEach((g) => { g.member_ids = g.member_ids.filter((m) => m !== b.service_id) })
+      group.member_ids.push(b.service_id)
+    }
+    return { status: 'ok' }
+  }
+  if (clean.match(/\/service-groups\/\d+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    const groupId = Number(clean.split('/')[2])
+    mockGroups = mockGroups.filter((g) => g.id !== groupId)
+    return { status: 'ok' }
+  }
+  if (clean.includes('/service-groups/create')) {
+    const b = body as { name?: string; description?: string; default_policy_id?: number | null } | undefined
+    const group: MockGroup = {
+      id: nextGroupId, name: b?.name || `Group-${nextGroupId}`,
+      description: b?.description || '', default_policy_id: b?.default_policy_id ?? null,
+      member_ids: [],
+    }
+    nextGroupId += 1
+    mockGroups.push(group)
+    return { status: 'created', group: groupRow(group) }
+  }
+  if (clean.match(/\/service-groups\/\d+$/)) {
+    const groupId = Number(clean.split('/')[2])
+    const group = mockGroups.find((g) => g.id === groupId)
+    if (!group) return {}
+    return {
+      group: {
+        ...groupRow(group),
+        members: group.member_ids.map((id) => {
+          const s = services.find((x) => x.id === id)
+          return s ? { id: s.id, public_id: s.public_id, package: s.package, status: s.status } : null
+        }).filter(Boolean),
+      },
+    }
+  }
+  if (clean.includes('/service-groups')) return { groups: mockGroups.map(groupRow) }
+  if (clean.match(/\/policies\/\d+\/steps\/\d+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    const stepId = Number(clean.split('/').pop())
+    for (const key of Object.keys(mockPolicySteps)) {
+      mockPolicySteps[Number(key)] = mockPolicySteps[Number(key)].filter((s) => s.id !== stepId)
+    }
+    return { status: 'ok' }
+  }
+  if (clean.includes('/policies/') && clean.includes('/steps/create')) {
+    const policyId = Number(clean.split('/')[2])
+    const b = body as { kind?: string; channel?: string | null; template_version_id?: number | null } | undefined
+    const step = {
+      id: nextStepId, step_order: (mockPolicySteps[policyId]?.length ?? 0) + 1,
+      kind: b?.kind || 'notify', channel: b?.channel ?? null,
+      template_version_id: b?.template_version_id ?? null, params: null, is_active: true,
+    }
+    nextStepId += 1
+    ;(mockPolicySteps[policyId] = mockPolicySteps[policyId] ?? []).push(step)
+    return { status: 'created', step }
+  }
+  if (clean.match(/\/policies\/\d+\/steps$/)) {
+    const policyId = Number(clean.split('/')[2])
+    return { steps: mockPolicySteps[policyId] ?? [] }
+  }
+  if (clean.includes('/sources')) {
+    return { nfsen_sources: nfsenSources, routers: mockRouters }
+  }
+  if (clean.includes('/devices/create')) {
+    const b = body as { name?: string; mgmt_ip?: string; mgmt_port?: number; model?: string; netflow_version?: string; export_destination?: string; sampling_rate?: number; ssh_username_ref?: string; ssh_key_ref?: string; notes?: string } | undefined
+    const router = {
+      id: nextRouterId, name: b?.name || `rtr-${nextRouterId}`, mgmt_ip: b?.mgmt_ip || '',
+      mgmt_port: b?.mgmt_port ?? 22, device_type: 'cisco_ios', is_active: true,
+      router_profile: {
+        model: b?.model || '', netflow_version: b?.netflow_version || 'v9',
+        export_destination: b?.export_destination || '', sampling_rate: b?.sampling_rate ?? 1,
+        ssh_username_ref: b?.ssh_username_ref || '', ssh_key_ref: b?.ssh_key_ref || '',
+        notes: b?.notes || '',
+      },
+    }
+    nextRouterId += 1
+    mockRouters.push(router)
+    return { status: 'created', device: router }
+  }
+  if (clean.match(/\/devices\/\d+\/router-profile/)) {
+    const deviceId = Number(clean.split('/')[2])
+    const b = body as Record<string, string | number> | undefined
+    const router = mockRouters.find((r) => r.id === deviceId)
+    if (router && b) {
+      router.router_profile = { ...router.router_profile, ...b } as typeof router.router_profile
+    }
+    return { status: 'ok', router_profile: router?.router_profile ?? null }
+  }
+  if (clean.includes('/settings/email/test')) {
+    if (!mockEmailSettings.configured) throw new Error('smtp not configured')
+    return { status: 'sent', to: (body as { to?: string } | undefined)?.to || '' }
+  }
+  if (clean.includes('/settings/email/update')) {
+    const b = body as Record<string, string | number | boolean> | undefined
+    if (!b) throw new Error('invalid settings')
+    if (b.use_tls && b.use_ssl) throw new Error('tls and ssl are mutually exclusive')
+    if (b.smtp_host && !b.from_address && !mockEmailSettings.from_address) throw new Error('from_address is required when smtp_host is set')
+    mockEmailSettings = {
+      ...mockEmailSettings,
+      smtp_host: String(b.smtp_host ?? mockEmailSettings.smtp_host),
+      smtp_port: Number(b.smtp_port ?? mockEmailSettings.smtp_port),
+      smtp_username: String(b.smtp_username ?? mockEmailSettings.smtp_username),
+      smtp_password_set: b.smtp_password ? true : mockEmailSettings.smtp_password_set,
+      from_address: String(b.from_address ?? mockEmailSettings.from_address),
+      from_name: String(b.from_name ?? mockEmailSettings.from_name),
+      use_tls: Boolean(b.use_tls ?? mockEmailSettings.use_tls),
+      use_ssl: Boolean(b.use_ssl ?? mockEmailSettings.use_ssl),
+      timeout_seconds: Number(b.timeout_seconds ?? mockEmailSettings.timeout_seconds),
+    }
+    mockEmailSettings.configured = Boolean(mockEmailSettings.smtp_host && mockEmailSettings.from_address)
+    return { ...mockEmailSettings }
+  }
+  if (clean.includes('/settings/email')) return { ...mockEmailSettings }
+  if (clean.includes('/settings/site/update')) {
+    const b = body as { panel_domain?: string } | undefined
+    const value = (b?.panel_domain || '').trim()
+    if (value) {
+      if (!/^https?:\/\/[^/]+$/.test(value.replace(/\/+$/, ''))) throw new Error('panel_domain must be a valid http(s) URL')
+      mockSiteSettings = { panel_domain: value.replace(/\/+$/, '') }
+    } else {
+      mockSiteSettings = { panel_domain: '' }
+    }
+    return { ...mockSiteSettings }
+  }
+  if (clean.includes('/settings/site')) return { ...mockSiteSettings }
+  if (clean.match(/\/customers\/\d+$/)) {
+    const id = Number(clean.split('/').pop())
+    const customer = customers.find((c) => c.id === id)
+    return customer ? { customer: customerDetail(customer) } : {}
+  }
+  if (clean.includes('/customers')) return { customers: customers.map(customerRow) }
   if (clean.includes('/usage/dashboard')) {
     return { service: { id: 1, public_id: 'ADS-SRV-2026-000001' }, summary, charts: series, alerts }
   }
@@ -384,6 +694,7 @@ export function mockGet(path: string, body?: unknown): unknown {
   if (clean.includes('/services')) return { services }
   if (clean.includes('/nfsen-sources')) return { sources: nfsenSources }
   if (clean.includes('/command-templates')) return { templates }
+  if (clean.includes('/command-executions')) return { executions: shellExecutions }
   if (clean.includes('/policies')) return { policies }
   if (clean.includes('/reports/top-consumers')) return { rows: topConsumers() }
   if (clean.includes('/reports/peak-analysis')) {

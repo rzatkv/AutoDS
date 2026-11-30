@@ -14,6 +14,12 @@ urlpatterns = [
     path("whmcs/sync", w.whmcs_sync, name="whmcs-sync"),
     path("whmcs/reset-quota", w.whmcs_reset_quota, name="whmcs-reset-quota"),
     path("whmcs/dry-run", w.whmcs_dry_run, name="whmcs-dry-run"),
+    # WHMCS SSO token exchange (iframe single-sign-on). The token itself is
+    # the authentication, so no HMAC headers are required here.
+    path("whmcs/sso", w.whmcs_sso, name="whmcs-sso"),
+    # Customer-safe single-service view for the iframe client SSO (the
+    # scoped bearer opens only the service it names).
+    path("whmcs/services/<str:public_id>", w.whmcs_service, name="whmcs-service"),
     path("whmcs/services/<int:service_id>/usage", w.whmcs_usage, name="whmcs-usage"),
     path("whmcs/services/<int:service_id>/usage/daily", w.whmcs_usage_daily, name="whmcs-usage-daily"),
 ]

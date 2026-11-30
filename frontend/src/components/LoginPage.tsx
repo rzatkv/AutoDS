@@ -5,6 +5,7 @@ import { DEMO_TOKEN, DEMO_USER, isDemoMode } from '../config'
 import { demoPassword, mockTwoFaEnabled } from '../mockData'
 import { useApp } from '../context'
 import { LanguageToggle, ThemeToggle } from './Layout'
+import { Modal } from './Modal'
 
 /**
  * Demo-login page in LMP's Login.js style: gradient orbs, glass card,
@@ -107,13 +108,22 @@ export function LoginPage() {
   const [email, setEmail] = useState(demoMode ? DEMO_EMAIL : '')
   const [password, setPassword] = useState(demoMode ? DEMO_PASSWORD : '')
   const [loginError, setLoginError] = useState<'invalid' | 'banned' | null>(null)
-  // Forgot password: the request never reveals whether the email exists.
-  // In demo mode the mock returns the demo reset token, shown here so the
-  // flow is testable without real email (AutoDS has no SMTP channel).
-  const [forgotMode, setForgotMode] = useState(false)
+  // Forgot password: a modal popup over the login page (shared Modal,
+  // portaled, ×/Esc/backdrop close) — NOT an inline form that makes
+  // the login page taller, and NOT a separate page. The request never
+  // reveals whether the email exists. In demo mode the mock returns
+  // the demo reset token, shown here so the flow is testable without
+  // real email (AutoDS has no SMTP channel).
+  const [forgotOpen, setForgotOpen] = useState(false)
   const [forgotEmail, setForgotEmail] = useState('')
   const [forgotSent, setForgotSent] = useState(false)
   const [forgotToken, setForgotToken] = useState('')
+
+  function closeForgot() {
+    setForgotOpen(false)
+    setForgotSent(false)
+    setForgotToken('')
+  }
   // Second login step (TOTP authenticator only): the backend returns
   // pending_2fa + a short-lived pending token instead of a session
   // token; the demo mock does the same once 2FA is enabled in Profile.
@@ -253,7 +263,7 @@ export function LoginPage() {
             ))}
           </div>
         </div>
-        <form className="login-form login-anim" onSubmit={forgotMode ? submitForgot : step === 'code' ? submitCode : submit} data-testid="login-form">
+        <form className="login-form login-anim" onSubmit={step === 'code' ? submitCode : submit} data-testid="login-form">
           <img className="login-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
           <h1>{labels.appName}</h1>
           <p className="login-subtitle">{labels.subtitle}</p>
@@ -282,59 +292,7 @@ export function LoginPage() {
               {loginError === 'banned' ? labels.banned : labels.invalidCredentials}
             </div>
           )}
-          {forgotMode ? (
-            <div data-testid="login-forgot-form">
-              <h2 className="login-title">{labels.forgotPassword}</h2>
-              <p className="login-subtitle">{labels.forgotPasswordHint}</p>
-              {forgotSent ? (
-                <>
-                  <p data-testid="forgot-sent" className="success-message">{labels.forgotPasswordSent}</p>
-                  {forgotToken && (
-                    <p data-testid="forgot-demo-link" className="demo-notice">
-                      {labels.resetDemoLink}{' '}
-                      <button
-                        type="button"
-                        className="login-link"
-                        onClick={() => {
-                          window.location.hash = `#/reset-password?token=${forgotToken}`
-                          window.dispatchEvent(new HashChangeEvent('hashchange'))
-                        }}
-                      >
-                        {forgotToken}
-                      </button>
-                    </p>
-                  )}
-                </>
-              ) : (
-                <>
-                  <div className="form-group">
-                    <label htmlFor="forgot-email">{labels.email}</label>
-                    <input
-                      id="forgot-email"
-                      data-testid="forgot-email"
-                      type="email"
-                      value={forgotEmail}
-                      required
-                      autoComplete="email"
-                      placeholder={labels.email}
-                      onChange={(event) => setForgotEmail(event.target.value)}
-                    />
-                  </div>
-                  <button data-testid="forgot-submit" type="submit" className="btn-primary">
-                    {labels.sendResetLink}
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                data-testid="forgot-back"
-                className="login-link"
-                onClick={() => { setForgotMode(false); setForgotSent(false); setForgotToken('') }}
-              >
-                {labels.twofaBack}
-              </button>
-            </div>
-          ) : step === 'code' ? (
+          {step === 'code' ? (
             <div data-testid="login-2fa-step">
               <h2 className="login-title">{labels.twofaLoginTitle}</h2>
               <p className="login-subtitle">{useRecovery ? labels.twofaBackupLoginHint : labels.twofaLoginHint}</p>
@@ -426,7 +384,7 @@ export function LoginPage() {
                 type="button"
                 data-testid="login-forgot-link"
                 className="login-link"
-                onClick={() => { setForgotMode(true); setLoginError(null) }}
+                onClick={() => { setForgotOpen(true); setLoginError(null) }}
               >
                 {labels.forgotPassword}
               </button>
@@ -434,6 +392,60 @@ export function LoginPage() {
           )}
         </form>
       </div>
+      {forgotOpen && (
+        <Modal title={labels.forgotPassword} onClose={closeForgot} size="sm" testId="forgot-modal">
+          <div data-testid="login-forgot-form">
+            <p className="login-subtitle">{labels.forgotPasswordHint}</p>
+            {forgotSent ? (
+              <>
+                <p data-testid="forgot-sent" className="success-message">{labels.forgotPasswordSent}</p>
+                {forgotToken && (
+                  <p data-testid="forgot-demo-link" className="demo-notice">
+                    {labels.resetDemoLink}{' '}
+                    <button
+                      type="button"
+                      className="login-link"
+                      onClick={() => {
+                        window.location.hash = `#/reset-password?token=${forgotToken}`
+                        window.dispatchEvent(new HashChangeEvent('hashchange'))
+                      }}
+                    >
+                      {forgotToken}
+                    </button>
+                  </p>
+                )}
+              </>
+            ) : (
+              <form onSubmit={submitForgot}>
+                <div className="form-group">
+                  <label htmlFor="forgot-email">{labels.email}</label>
+                  <input
+                    id="forgot-email"
+                    data-testid="forgot-email"
+                    type="email"
+                    value={forgotEmail}
+                    required
+                    autoComplete="email"
+                    placeholder={labels.email}
+                    onChange={(event) => setForgotEmail(event.target.value)}
+                  />
+                </div>
+                <button data-testid="forgot-submit" type="submit" className="btn-primary">
+                  {labels.sendResetLink}
+                </button>
+              </form>
+            )}
+            <button
+              type="button"
+              data-testid="forgot-back"
+              className="login-link"
+              onClick={closeForgot}
+            >
+              {labels.twofaBack}
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

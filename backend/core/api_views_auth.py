@@ -406,10 +406,12 @@ def password_forgot(request):
     """Request a password reset. Always 200 with the same message, whether
     or not the email exists — existence is never revealed. When the email
     belongs to an active admin, a single-use token (valid 60 minutes) is
-    created and a reset-requested notification is recorded. AutoDS has no
-    email/SMTP channel, so the link itself has no delivery path in
-    production mode (the demo surfaces it in the login flow); the raw
-    token is never stored, logged or returned."""
+    created, a reset-requested notification is recorded, and — when SMTP
+    is configured in Settings — the reset link is emailed (the link is
+    built from the configured panel domain, else the request host). When
+    SMTP is not configured the link has no delivery path in production
+    mode (the demo surfaces it in the login flow); the raw token is never
+    stored, logged or returned."""
     ser = ForgotPasswordRequestSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     ip = _client_ip(request)
@@ -437,15 +439,35 @@ def password_forgot(request):
             title_fa="درخواست بازنشانی رمز عبور",
             object_type="admin", object_id=str(admin.id),
         )
+        # Email the link when SMTP is configured; a failed or missing
+        # channel never changes the always-200 response (send_email
+        # logs the failure and returns it — it never raises).
+        from core.services_round import build_reset_link, send_email
+
+        reset_link = build_reset_link(request, raw)
+        send_email(
+            admin.email,
+            "AutoDS — password reset",
+            "Hello,\n\nYou asked to reset your AutoDS password. "
+            "Use this link (valid 60 minutes, one-time):\n"
+            + reset_link
+            + "\n\nIf you did not ask for this, ignore this email.\n\n"
+            "---\n\nسلام،\n\nبرای بازنشانی رمز عبور AutoDS از این لینک "
+            "استفاده کنید (۶۰ دقیقه اعتبار، یک بار مصرف):\n"
+            + reset_link
+            + "\n\nاگر این درخواست از شما نبوده، این ایمیل را نادیده بگیرید.",
+        )
         Audit("admin", admin.id, "auth.password_reset.requested",
               object_type="admin", object_id=admin.id, ip=_packed_ip(ip))
     else:
         Audit("admin", None, "auth.password_reset.requested",
               object_type="admin", object_id="", ip=_packed_ip(ip))
-    # Count the request toward the IP brute-force threshold (identifier
-    # empty on purpose: hammering reset for a victim must not lock the
-    # victim's account — only the originating IP is counted).
-    record_auth_failure(ip, "", "reset_request")
+    # A reset REQUEST is not an auth failure, so it must not count toward
+    # the brute-force threshold: counting it banned the requesting IP
+    # after 5 legitimate requests in 15 minutes and locked the admin out
+    # of login entirely (found by the round check, 2026-11-29). Hammering
+    # is still bounded: a wrong reset TOKEN counts (bad_reset_token in
+    # password_reset), and an already-banned IP is rejected above.
     return Response(
         {"detail": "If an account exists for this email, a reset link has been sent."}
     )

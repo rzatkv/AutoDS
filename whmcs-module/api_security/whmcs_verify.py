@@ -191,3 +191,121 @@ def api_error_response(e: AutoDSApiError):
         except Exception:
             pass
     return JsonResponse({"detail": e.detail}, status=e.status)
+
+
+# ---------------------------------------------------------------------------
+# WHMCS SSO tokens (iframe / single-sign-on, 2026-11-29 round)
+# ---------------------------------------------------------------------------
+#
+# The WHMCS module (modules/whmcs) mints a signed token for the browser:
+#   token = base64url(JSON {cid, sid, exp}) + "." + hex HMAC-SHA256(secret,
+#   payload_b64)
+# where cid is the WHMCS client id (0 = admin SSO, the module's design
+# decision), sid the WHMCS service id, exp a unix timestamp (now+300), and
+# secret the module's API secret (the same secret as the HMAC API auth).
+# The token carries no key id, so verification tries every active API key
+# (few keys in practice). The token is never logged.
+#
+# POST /whmcs/sso exchanges it for a session:
+#   * admin (cid 0): a real AdminSessions row (15 minutes) for the admin
+#     the API key belongs to (its creator, else the first super_admin,
+#     else the first active admin).
+#   * client (cid > 0): a scoped bearer "sso.<payload_b64>.<sig>" whose
+#     payload is {sid: public_id, exp: now+900, kid: key_id}. It is
+#     accepted ONLY by the customer-safe usage endpoints below, and only
+#     for the service it names. It is not an admin session.
+
+SSO_TOKEN_WINDOW = 300       # module tokens are valid for 5 minutes
+SSO_BEARER_TTL = 900         # scoped client sessions last 15 minutes
+SSO_ADMIN_SESSION_MINUTES = 15
+
+
+def _b64url_decode(payload_b64: str):
+    import base64
+
+    padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+    return base64.urlsafe_b64decode(padded.encode("ascii"))
+
+
+def _b64url_encode(raw: bytes) -> str:
+    import base64
+
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _hmac_hex(secret: str, payload_b64: str) -> str:
+    return hmac_mod.new(
+        secret.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256
+    ).hexdigest()
+
+
+def verify_sso_token(token):
+    """Verify a WHMCS-minted SSO token. Returns (api_key_row, payload)
+    with payload {cid, sid, exp}. Raises AutoDSApiError(401) on any
+    failure; the failure reason never reveals which check failed."""
+    if not token or not isinstance(token, str) or "." not in token:
+        raise AutoDSApiError(401, "invalid sso token")
+    try:
+        payload_b64, sig = token.rsplit(".", 1)
+        payload = json.loads(_b64url_decode(payload_b64))
+    except Exception:
+        raise AutoDSApiError(401, "invalid sso token")
+    if not isinstance(payload, dict):
+        raise AutoDSApiError(401, "invalid sso token")
+    exp = payload.get("exp")
+    cid = payload.get("cid")
+    sid = payload.get("sid")
+    if not isinstance(exp, int) or exp <= int(time.time()):
+        raise AutoDSApiError(401, "invalid sso token")
+    if not isinstance(cid, int) or not isinstance(sid, int) or cid < 0 or sid < 1:
+        raise AutoDSApiError(401, "invalid sso token")
+    from core.crypto import decrypt
+    from core.models_generated import ApiKeys
+
+    for row in ApiKeys.objects.filter(is_active=True, revoked_at__isnull=True):
+        try:
+            secret = decrypt(bytes(row.secret_enc)).decode("utf-8")
+        except Exception:
+            continue
+        if hmac_mod.compare_digest(_hmac_hex(secret, payload_b64), sig.lower()):
+            return row, {"cid": cid, "sid": sid, "exp": exp}
+    raise AutoDSApiError(401, "invalid sso token")
+
+
+def mint_sso_bearer(key_row, secret: str, public_id: str) -> str:
+    """Mint the scoped client bearer returned by POST /whmcs/sso."""
+    payload = {
+        "sid": public_id,
+        "exp": int(time.time()) + SSO_BEARER_TTL,
+        "kid": key_row.key_id,
+    }
+    payload_b64 = _b64url_encode(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    )
+    return "sso.%s.%s" % (payload_b64, _hmac_hex(secret, payload_b64))
+
+
+def verify_sso_bearer(token, public_id: str):
+    """Verify a scoped client bearer for one service. Returns the payload
+    dict, or None when the token is absent, invalid, expired, or bound to
+    a different service."""
+    if not token or not isinstance(token, str) or not token.startswith("sso."):
+        return None
+    try:
+        _, payload_b64, sig = token.split(".", 2)
+        payload = json.loads(_b64url_decode(payload_b64))
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("sid") != public_id:
+        return None
+    exp = payload.get("exp")
+    if not isinstance(exp, int) or exp <= int(time.time()):
+        return None
+    secret = _secret_for_key(payload.get("kid") or "")
+    if secret is None:
+        return None
+    if not hmac_mod.compare_digest(_hmac_hex(secret, payload_b64), sig.lower()):
+        return None
+    return payload

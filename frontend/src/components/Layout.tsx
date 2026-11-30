@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Bell, ChartColumn, ChevronDown, ClipboardList, Cpu, FileText,
-  Gauge, Globe, KeyRound, LayoutDashboard, LogOut, Moon, Radio, ScrollText, Server,
+  Bell, ChevronDown, ClipboardList, Cpu, FileText,
+  Gauge, Globe, KeyRound, Layers, LayoutDashboard, LogOut, Moon, Radio, ScrollText, Server,
   ServerCog, Settings, ShieldCheck, SlidersHorizontal, Sun, Terminal,
   User, Users,
 } from 'lucide-react'
@@ -64,7 +64,8 @@ const ROUTE_ICONS: Record<Route, ReactNode> = {
   templates: <ClipboardList size={18} />,
   policies: <ShieldCheck size={18} />,
   'service-detail': <ServerCog size={18} />,
-  analyzer: <ChartColumn size={18} />,
+  customers: <Users size={18} />,
+  'service-groups': <Layers size={18} />,
   devices: <Cpu size={18} />,
   admins: <Users size={18} />,
   settings: <Settings size={18} />,
@@ -78,11 +79,10 @@ const ROUTE_ICONS: Record<Route, ReactNode> = {
 const GROUPS: NavGroup[] = [
   {
     id: 'overview', labelKey: 'navOverview', icon: <LayoutDashboard size={18} />,
-    routes: ['dashboard', 'usage', 'analyzer', 'reports', 'notifications', 'audit'],
+    routes: ['dashboard', 'usage', 'reports', 'notifications', 'audit'],
     items: [
       { route: 'dashboard', labelKey: 'dashboard' },
       { route: 'usage', labelKey: 'usageAlerts' },
-      { route: 'analyzer', labelKey: 'analyzer' },
       { route: 'reports', labelKey: 'reports' },
       { route: 'notifications', labelKey: 'notifications' },
       { route: 'audit', labelKey: 'auditLog' },
@@ -90,12 +90,14 @@ const GROUPS: NavGroup[] = [
   },
   {
     id: 'services', labelKey: 'navServicesGroup', icon: <Server size={18} />,
-    routes: ['services', 'service-detail', 'devices', 'nfsen'],
+    routes: ['services', 'service-detail', 'customers', 'service-groups', 'devices', 'nfsen'],
     items: [
       { route: 'services', labelKey: 'services' },
       { route: 'service-detail', labelKey: 'serviceDetail' },
+      { route: 'customers', labelKey: 'customers' },
+      { route: 'service-groups', labelKey: 'serviceGroups' },
       { route: 'devices', labelKey: 'devices' },
-      { route: 'nfsen', labelKey: 'nfsenSources' },
+      { route: 'nfsen', labelKey: 'sources' },
     ],
   },
   {

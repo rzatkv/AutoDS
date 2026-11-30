@@ -904,3 +904,27 @@ CREATE TABLE `password_reset_tokens` (`id` bigint AUTO_INCREMENT NOT NULL PRIMAR
 CREATE INDEX `ix_ip_bans_until` ON `ip_bans` (`banned_until`);
 ALTER TABLE `password_reset_tokens` ADD CONSTRAINT `password_reset_tokens_admin_id_99387cb6_fk_admins_id` FOREIGN KEY (`admin_id`) REFERENCES `admins` (`id`);
 CREATE INDEX `ix_pwreset_hash` ON `password_reset_tokens` (`token_hash`);
+
+-- 2026-11-29: NfSen/Cisco round — email + site settings, service groups,
+-- policy steps, router profiles (migration 0006).
+CREATE TABLE `email_settings` (`id` smallint NOT NULL PRIMARY KEY, `smtp_host` varchar(255) NOT NULL DEFAULT '', `smtp_port` smallint NOT NULL DEFAULT 587, `smtp_username` varchar(255) NOT NULL DEFAULT '', `smtp_password_enc` varbinary(512) NULL, `from_address` varchar(190) NOT NULL DEFAULT '', `from_name` varchar(120) NOT NULL DEFAULT '', `use_tls` tinyint(1) NOT NULL DEFAULT 1, `use_ssl` tinyint(1) NOT NULL DEFAULT 0, `timeout_seconds` smallint NOT NULL DEFAULT 30, `updated_at` datetime(6) NOT NULL, `updated_by_id` bigint NULL,
+  CONSTRAINT ck_email_port CHECK (smtp_port BETWEEN 1 AND 65535),
+  CONSTRAINT ck_email_timeout CHECK (timeout_seconds BETWEEN 1 AND 300));
+CREATE TABLE `site_settings` (`id` smallint NOT NULL PRIMARY KEY, `panel_domain` varchar(255) NOT NULL DEFAULT '', `updated_at` datetime(6) NOT NULL, `updated_by_id` bigint NULL);
+CREATE TABLE `service_groups` (`id` bigint AUTO_INCREMENT NOT NULL PRIMARY KEY, `name` varchar(100) NOT NULL UNIQUE, `description` varchar(500) NOT NULL DEFAULT '', `default_policy_id` bigint unsigned NULL, `is_active` tinyint(1) NOT NULL DEFAULT 1, `created_at` datetime(6) NOT NULL, `updated_at` datetime(6) NOT NULL, `deleted_at` datetime(6) NULL,
+  CONSTRAINT fk_service_groups_policy FOREIGN KEY (`default_policy_id`) REFERENCES `network_policies` (`id`) ON DELETE SET NULL);
+CREATE TABLE `service_group_members` (`id` bigint AUTO_INCREMENT NOT NULL PRIMARY KEY, `group_id` bigint NOT NULL, `service_id` bigint unsigned NOT NULL, `created_at` datetime(6) NOT NULL,
+  CONSTRAINT uq_svcgroup_member UNIQUE (`group_id`, `service_id`),
+  CONSTRAINT fk_svcgroup_member_group FOREIGN KEY (`group_id`) REFERENCES `service_groups` (`id`) ON DELETE CASCADE,
+  CONSTRAINT fk_svcgroup_member_service FOREIGN KEY (`service_id`) REFERENCES `services` (`id`) ON DELETE CASCADE);
+CREATE TABLE `policy_steps` (`id` bigint AUTO_INCREMENT NOT NULL PRIMARY KEY, `policy_id` bigint unsigned NOT NULL, `step_order` smallint NOT NULL DEFAULT 1, `kind` enum('suspend','notify','shell','throttle') NOT NULL, `channel` varchar(20) NULL, `template_version_id` bigint unsigned NULL, `params` JSON NULL, `is_active` tinyint(1) NOT NULL DEFAULT 1, `created_at` datetime(6) NOT NULL, `updated_at` datetime(6) NOT NULL,
+  CONSTRAINT ck_policystep_order CHECK (step_order >= 1),
+  CONSTRAINT ck_policystep_channel CHECK (channel IS NULL OR channel IN ('email','sms','telegram','webhook')),
+  CONSTRAINT fk_policy_steps_policy FOREIGN KEY (`policy_id`) REFERENCES `network_policies` (`id`) ON DELETE CASCADE,
+  CONSTRAINT fk_policy_steps_version FOREIGN KEY (`template_version_id`) REFERENCES `command_template_versions` (`id`) ON DELETE SET NULL);
+CREATE TABLE `router_profiles` (`id` bigint AUTO_INCREMENT NOT NULL PRIMARY KEY, `device_id` bigint unsigned NOT NULL UNIQUE, `model` varchar(100) NOT NULL DEFAULT '', `netflow_version` enum('v5','v9','ipfix') NOT NULL DEFAULT 'v9', `export_destination` varchar(255) NOT NULL DEFAULT '', `sampling_rate` int NOT NULL DEFAULT 1, `ssh_username_ref` varchar(120) NOT NULL DEFAULT '', `ssh_key_ref` varchar(120) NOT NULL DEFAULT '', `notes` varchar(500) NOT NULL DEFAULT '', `created_at` datetime(6) NOT NULL, `updated_at` datetime(6) NOT NULL,
+  CONSTRAINT ck_router_sampling CHECK (sampling_rate >= 1),
+  CONSTRAINT fk_router_profiles_device FOREIGN KEY (`device_id`) REFERENCES `devices` (`id`) ON DELETE CASCADE);
+CREATE INDEX `ix_svcgroups_active` ON `service_groups` (`is_active`, `deleted_at`);
+CREATE INDEX `ix_svcgroup_member_svc` ON `service_group_members` (`service_id`);
+CREATE INDEX `ix_policystep_order` ON `policy_steps` (`policy_id`, `step_order`);

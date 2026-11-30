@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Bell, SearchX, Server, ShieldCheck, ShieldOff, TrendingUp } from 'lucide-react'
-import { apiGet, apiPost } from './api'
+import { apiDelete, apiGet, apiPost } from './api'
 import { useApp } from './context'
 import { formatBytes, t } from './i18n'
 import { usedPercentOf, type Alert, type ServiceItem } from './mockData'
@@ -163,12 +163,27 @@ export function DashboardPage() {
 }
 
 export function ServicesPage() {
-  const { lang } = useApp()
+  const { lang, ssoService } = useApp()
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<ServiceItem | null>(null)
-  const { data, loading, error, retry } = useLiveQuery<{ services: ServiceItem[] }>('/services', { services: [] })
-  const rows = data.services.filter((row) =>
-    String(row.public_id).toLowerCase().includes(search.toLowerCase()))
+  // WHMCS client SSO: the scoped bearer opens only its own service, via
+  // the customer-safe endpoint (the admin /services list 401s on it).
+  const { data, loading, error, retry } = useLiveQuery<{ services: ServiceItem[] }>(
+    ssoService ? `/whmcs/services/${ssoService}` : '/services', { services: [] },
+  )
+  const rows = data.services
+    .filter((row) => String(row.public_id).toLowerCase().includes(search.toLowerCase()))
+    // Defence in depth: never show another service in client-SSO mode.
+    .filter((row) => !ssoService || row.public_id === ssoService)
+  // Identifier-only create (2026-11-29): WHMCS provisioning and the
+  // panel create the service identifier ONLY — nothing is
+  // auto-provisioned; the admin fills in router/source, quota, actions
+  // and group afterwards.
+  const [createOpen, setCreateOpen] = useState(false)
+  const [whmcsServiceId, setWhmcsServiceId] = useState('')
+  const [whmcsClientId, setWhmcsClientId] = useState('')
+  const [createdId, setCreatedId] = useState<string | null>(null)
+  const [createError, setCreateError] = useState<string | null>(null)
   return (
     <>
       <PageIntro title={t(lang, 'services')} />
@@ -179,7 +194,22 @@ export function ServicesPage() {
             onChange={(event) => setSearch(event.target.value)}
             placeholder={t(lang, 'search')}
             className="search-input" />
+          {!ssoService && (
+            <button data-testid="service-create" type="button" onClick={() => setCreateOpen(true)}
+              className="btn-primary">{t(lang, 'newService')}</button>
+          )}
+          {ssoService && (
+            <span data-testid="sso-client-note" className="settings-meta">
+              {ssoService}
+            </span>
+          )}
         </div>
+        {createdId && (
+          <p data-testid="service-created" className="success-message">
+            {t(lang, 'serviceCreated')}: <span className="key-cell">{createdId}</span> — {t(lang, 'identifierOnly')}
+          </p>
+        )}
+        {createError && <p data-testid="service-create-error" role="alert" className="error-message">{t(lang, 'loadError')}: {createError}</p>}
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (
           rows.length === 0 ? (
@@ -232,6 +262,50 @@ export function ServicesPage() {
           )
         )}
       </div>
+      {createOpen && (
+        <Modal title={t(lang, 'newService')} onClose={() => setCreateOpen(false)} testId="service-create-modal">
+          <form
+            data-testid="service-create-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              setCreatedId(null)
+              setCreateError(null)
+              apiPost<{ public_id: string }>('/services/identifier', {
+                whmcs_service_id: Number(whmcsServiceId),
+                whmcs_client_id: Number(whmcsClientId),
+              })
+                .then((response) => {
+                  setCreatedId(response.data.public_id)
+                  setCreateOpen(false)
+                  retry()
+                })
+                .catch((err: unknown) => setCreateError(err instanceof Error ? err.message : String(err)))
+            }}
+          >
+            <div className="form-group">
+              <label htmlFor="service-create-whmcs-service">{t(lang, 'service')} (WHMCS)</label>
+              <input id="service-create-whmcs-service" data-testid="service-create-whmcs-service"
+                value={whmcsServiceId} onChange={(event) => setWhmcsServiceId(event.target.value)}
+                inputMode="numeric" required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="service-create-whmcs-client">{t(lang, 'whmcsClient')}</label>
+              <input id="service-create-whmcs-client" data-testid="service-create-whmcs-client"
+                value={whmcsClientId} onChange={(event) => setWhmcsClientId(event.target.value)}
+                inputMode="numeric" required />
+            </div>
+            <p className="settings-meta">{t(lang, 'identifierOnly')}</p>
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost" onClick={() => setCreateOpen(false)}>
+                {t(lang, 'cancel')}
+              </button>
+              <button data-testid="service-create-submit" type="submit" className="btn-primary">
+                {t(lang, 'newService')}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {selected && <ServiceDetailModal service={selected} onClose={() => setSelected(null)} />}
     </>
   )
@@ -246,8 +320,9 @@ export function UsagePage() {
   return (
     <>
       <PageIntro title={t(lang, 'usageAlerts')} />
-      <UsageWidget />
-      <AlertsWidget />
+      {/* Declutter (2026-11-29): the UsageWidget/AlertsWidget live on the
+          dashboard — this page is the series + granularity only, not a
+          second copy of the dashboard widgets. */}
       <div className="col-span-full glass-card chart-card">
         <h3 className="chart-title">{t(lang, 'usageTrend')}</h3>
         <div className="chip-row">
@@ -290,6 +365,11 @@ export function ReportsPage() {
   const peak = useLiveQuery<{ peak_period: string; peak_bytes: number }>(
     '/reports/peak-analysis', { peak_period: '', peak_bytes: 0 },
   )
+  // Analyzer merged in (2026-11-29 declutter): it was the same peak +
+  // top-consumers data as this page, so the analyzer table lives here
+  // and the separate page is gone.
+  const services = useLiveQuery<{ services: ServiceItem[] }>('/services', { services: [] })
+  const [selected, setSelected] = useState<ServiceItem | null>(null)
   async function exportReport(output: 'json' | 'csv') {
     setError(null)
     try {
@@ -311,18 +391,23 @@ export function ReportsPage() {
           </p>
         )}
       </Card>
-      <div className="col-span-full glass-card chart-card">
-        <h3 className="chart-title">{t(lang, 'topConsumers')}</h3>
+      <div className="col-span-full">
         <LoadState loading={consumers.loading} error={consumers.error} onRetry={consumers.retry} />
         {!consumers.loading && !consumers.error && (
-          <ul className="stat-list">
-            {consumers.data.rows.map((row) => (
-              <li key={row.public_id} className="stat-row">
-                <span className="key-cell">{row.public_id}</span>
-                <span>{formatBytes(row.bytes_total, lang)}</span>
-              </li>
-            ))}
-          </ul>
+          <DataTable
+            rows={consumers.data.rows.map((row) => ({
+              [t(lang, 'service')]: row.public_id,
+              [t(lang, 'used')]: formatBytes(row.bytes_total, lang),
+            }))}
+            testId="analyzer-table"
+            caption={t(lang, 'analyzer')}
+            onRowClick={(row) => {
+              const service = services.data.services.find(
+                (item) => item.public_id === row[t(lang, 'service')],
+              )
+              if (service) setSelected(service)
+            }}
+          />
         )}
       </div>
       <div className="col-span-full toolbar">
@@ -333,6 +418,7 @@ export function ReportsPage() {
         {exported && <span data-testid="export-result" className="success-message">{exported}</span>}
         {error && <span data-testid="export-error" role="alert" className="error-message">{t(lang, 'loadError')}: {error}</span>}
       </div>
+      {selected && <ServiceDetailModal service={selected} onClose={() => setSelected(null)} />}
     </>
   )
 }
@@ -388,9 +474,24 @@ export function ProfilePage() {
   )
 }
 
+type RouterRow = {
+  id: number; name: string; mgmt_ip: string; mgmt_port: number
+  device_type: string; is_active: boolean
+  router_profile: {
+    model: string; netflow_version: string; export_destination: string
+    sampling_rate: number; ssh_username_ref: string; ssh_key_ref: string; notes: string
+  } | null
+}
+
 export function NfsenPage() {
   const { lang } = useApp()
-  const { data, loading, error, retry } = useLiveQuery<{ sources: Array<{ id: number; name: string; flow_version: string; is_active: boolean; collector: string; bytes_total?: number }> }>('/nfsen-sources', { sources: [] })
+  // Sources (2026-11-29): NfSen servers AND Cisco routers in one page —
+  // the old NfSen-only page and the Devices list overlapped, so routers
+  // live here with their NetFlow export settings and SSH *reference*.
+  const { data, loading, error, retry } = useLiveQuery<{
+    nfsen_sources: Array<{ id: number; name: string; flow_version: string; is_active: boolean; collector: string; bytes_total?: number }>
+    routers: RouterRow[]
+  }>('/sources', { nfsen_sources: [], routers: [] })
   const [notice, setNotice] = useState<string | null>(null)
   const [created, setCreated] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -398,6 +499,19 @@ export function NfsenPage() {
   const [name, setName] = useState('')
   const [flowVersion, setFlowVersion] = useState('v9')
   const [collector, setCollector] = useState('')
+  // Router add form.
+  const [routerOpen, setRouterOpen] = useState(false)
+  const [routerCreated, setRouterCreated] = useState(false)
+  const [routerName, setRouterName] = useState('')
+  const [routerIp, setRouterIp] = useState('')
+  const [routerPort, setRouterPort] = useState('22')
+  const [routerModel, setRouterModel] = useState('')
+  const [routerNetflow, setRouterNetflow] = useState('v9')
+  const [routerExport, setRouterExport] = useState('')
+  const [routerSampling, setRouterSampling] = useState('1')
+  const [routerSshUser, setRouterSshUser] = useState('')
+  const [routerSshKey, setRouterSshKey] = useState('')
+  const [routerNotes, setRouterNotes] = useState('')
   async function run(action: () => Promise<unknown>) {
     setNotice(null)
     try {
@@ -408,11 +522,11 @@ export function NfsenPage() {
   }
   return (
     <>
-      <PageIntro title={t(lang, 'nfsenSources')} note={t(lang, 'mockOnly')} />
+      <PageIntro title={t(lang, 'sources')} note={t(lang, 'mockOnly')} />
       <div className="col-span-full">
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (
-          data.sources.length === 0 ? (
+          data.nfsen_sources.length === 0 ? (
             <EmptyState testId="nfsen-table-empty" />
           ) : (
             <div className="table-wrap">
@@ -427,7 +541,7 @@ export function NfsenPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.sources.map((source) => (
+                  {data.nfsen_sources.map((source) => (
                     <tr key={source.id}>
                       <td>{source.name}</td>
                       <td>{source.flow_version}</td>
@@ -454,6 +568,47 @@ export function NfsenPage() {
         </div>
         {created && <p data-testid="nfsen-created" className="success-message">{t(lang, 'sourceCreated')}</p>}
         {notice && <p data-testid="nfsen-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
+      </div>
+      <div className="col-span-full glass-card chart-card">
+        <h3 className="chart-title">{t(lang, 'routers')}</h3>
+        <p className="settings-meta">{t(lang, 'noSecretsNote')}</p>
+        {!loading && !error && (
+          data.routers.length === 0 ? (
+            <EmptyState testId="routers-table-empty" />
+          ) : (
+            <div className="table-wrap">
+              <table data-testid="routers-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t(lang, 'name')}</th>
+                    <th scope="col">{t(lang, 'mgmtIp')}</th>
+                    <th scope="col">{t(lang, 'model')}</th>
+                    <th scope="col">{t(lang, 'netflowVersion')}</th>
+                    <th scope="col">{t(lang, 'exportDestination')}</th>
+                    <th scope="col">{t(lang, 'samplingRate')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.routers.map((router) => (
+                    <tr key={router.id}>
+                      <td>{router.name}</td>
+                      <td className="key-cell">{router.mgmt_ip}:{router.mgmt_port}</td>
+                      <td>{router.router_profile?.model || '—'}</td>
+                      <td>{router.router_profile?.netflow_version || '—'}</td>
+                      <td className="key-cell">{router.router_profile?.export_destination || '—'}</td>
+                      <td>{router.router_profile?.sampling_rate ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+        <div className="toolbar">
+          <button data-testid="router-add" type="button" onClick={() => setRouterOpen(true)}
+            className="btn-primary">{t(lang, 'addRouter')}</button>
+        </div>
+        {routerCreated && <p data-testid="router-created" className="success-message">{t(lang, 'routerCreated')}</p>}
       </div>
       {addOpen && (
         <Modal title={t(lang, 'addSource')} onClose={() => setAddOpen(false)} testId="nfsen-add-modal">
@@ -495,6 +650,93 @@ export function NfsenPage() {
           </form>
         </Modal>
       )}
+      {routerOpen && (
+        <Modal title={t(lang, 'addRouter')} onClose={() => setRouterOpen(false)} testId="router-add-modal">
+          <form
+            data-testid="router-add-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              setRouterCreated(false)
+              run(async () => {
+                await apiPost('/devices/create', {
+                  name: routerName, mgmt_ip: routerIp, mgmt_port: Number(routerPort),
+                  model: routerModel, netflow_version: routerNetflow,
+                  export_destination: routerExport, sampling_rate: Number(routerSampling),
+                  ssh_username_ref: routerSshUser, ssh_key_ref: routerSshKey, notes: routerNotes,
+                })
+                setRouterCreated(true)
+                retry()
+              })
+              setRouterOpen(false)
+            }}
+          >
+            <div className="form-group">
+              <label htmlFor="router-add-name">{t(lang, 'name')}</label>
+              <input id="router-add-name" data-testid="router-add-name" value={routerName}
+                onChange={(event) => setRouterName(event.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="router-add-ip">{t(lang, 'mgmtIp')}</label>
+              <input id="router-add-ip" data-testid="router-add-ip" value={routerIp}
+                onChange={(event) => setRouterIp(event.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="router-add-port">{t(lang, 'mgmtPort')}</label>
+              <input id="router-add-port" data-testid="router-add-port" value={routerPort}
+                onChange={(event) => setRouterPort(event.target.value)} inputMode="numeric" required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="router-add-model">{t(lang, 'model')}</label>
+              <input id="router-add-model" data-testid="router-add-model" value={routerModel}
+                onChange={(event) => setRouterModel(event.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="router-add-netflow">{t(lang, 'netflowVersion')}</label>
+              <select id="router-add-netflow" data-testid="router-add-netflow" value={routerNetflow}
+                onChange={(event) => setRouterNetflow(event.target.value)}>
+                <option value="v5">v5</option>
+                <option value="v9">v9</option>
+                <option value="ipfix">ipfix</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="router-add-export">{t(lang, 'exportDestination')}</label>
+              <input id="router-add-export" data-testid="router-add-export" value={routerExport}
+                onChange={(event) => setRouterExport(event.target.value)}
+                placeholder="10.200.0.20:2055" />
+            </div>
+            <div className="form-group">
+              <label htmlFor="router-add-sampling">{t(lang, 'samplingRate')}</label>
+              <input id="router-add-sampling" data-testid="router-add-sampling" value={routerSampling}
+                onChange={(event) => setRouterSampling(event.target.value)} inputMode="numeric" />
+            </div>
+            <div className="form-group">
+              <label htmlFor="router-add-ssh-user">{t(lang, 'sshUsernameRef')}</label>
+              <input id="router-add-ssh-user" data-testid="router-add-ssh-user" value={routerSshUser}
+                onChange={(event) => setRouterSshUser(event.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="router-add-ssh-key">{t(lang, 'sshKeyRef')}</label>
+              <input id="router-add-ssh-key" data-testid="router-add-ssh-key" value={routerSshKey}
+                onChange={(event) => setRouterSshKey(event.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="router-add-notes">{t(lang, 'notes')}</label>
+              <input id="router-add-notes" data-testid="router-add-notes" value={routerNotes}
+                onChange={(event) => setRouterNotes(event.target.value)} />
+            </div>
+            <p className="settings-meta">{t(lang, 'noSecretsNote')}</p>
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost" onClick={() => setRouterOpen(false)}>
+                {t(lang, 'cancel')}
+              </button>
+              <button data-testid="router-add-submit" type="submit" className="btn-primary">
+                {t(lang, 'createRouter')}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {disableOpen && (
         <ConfirmDialog
           title={t(lang, 'disable')}
@@ -520,6 +762,11 @@ export function TemplatesPage() {
   const [error, setError] = useState<string | null>(null)
   const { data, loading, error: loadError, retry } = useLiveQuery<{ templates: Row[] }>('/command-templates', { templates: [] })
   const [selected, setSelected] = useState<Row | null>(null)
+  // Shell library (2026-11-29): command templates ARE the shell library —
+  // each template names its target device type and its variables, runs a
+  // dry-run, and leaves an execution log. No real SSH is ever built:
+  // AutoDS is Mock for all network access.
+  const executions = useLiveQuery<{ executions: Row[] }>('/command-executions', { executions: [] })
   return (
     <>
       <PageIntro title={t(lang, 'commandTemplates')} note={t(lang, 'mockOnly')} />
@@ -529,7 +776,7 @@ export function TemplatesPage() {
           <DataTable
             rows={data.templates}
             testId="templates-table"
-            caption={t(lang, 'commandTemplates')}
+            caption={t(lang, 'shellTemplates')}
             onRowClick={(row) => setSelected(row)}
           />
         )}
@@ -548,6 +795,17 @@ export function TemplatesPage() {
         </button>
         {error && <p data-testid="template-error" role="alert" className="error-message">{t(lang, 'loadError')}: {error}</p>}
       </div>
+      <div className="col-span-full">
+        <h3 className="chart-title">{t(lang, 'executions')}</h3>
+        <LoadState loading={executions.loading} error={executions.error} onRetry={executions.retry} />
+        {!executions.loading && !executions.error && (
+          <DataTable
+            rows={executions.data.executions}
+            testId="shell-executions-table"
+            caption={t(lang, 'executions')}
+          />
+        )}
+      </div>
       {result !== null && (
         <Modal title={t(lang, 'dryRunResult')} onClose={() => setResult(null)} testId="dry-run-modal">
           <pre data-testid="dry-run-result" className="code-block">{result}</pre>
@@ -560,6 +818,11 @@ export function TemplatesPage() {
   )
 }
 
+type PolicyStepRow = {
+  id: number; step_order: number; kind: string; channel: string | null
+  template_version_id: number | null; params: Record<string, unknown> | null; is_active: boolean
+}
+
 export function PoliciesPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ policies: Row[] }>('/policies', { policies: [] })
@@ -567,6 +830,43 @@ export function PoliciesPage() {
   const [disabled, setDisabled] = useState(false)
   const [disableOpen, setDisableOpen] = useState(false)
   const [selected, setSelected] = useState<Row | null>(null)
+  // The row-detail popup is separate from the steps selection: closing
+  // the popup must not hide the steps section underneath it.
+  const [detailRow, setDetailRow] = useState<Row | null>(null)
+  // Exhaustion actions (2026-11-29): each policy carries an ordered,
+  // configurable list of steps — notify / throttle / shell / suspend —
+  // that run when a service's traffic runs out.
+  const selectedId = typeof selected?.id === 'number' ? selected.id : 0
+  const steps = useLiveQuery<{ steps: PolicyStepRow[] }>(
+    selectedId === 0 ? '' : `/policies/${selectedId}/steps`, { steps: [] },
+  )
+  const [stepKind, setStepKind] = useState('notify')
+  const [stepChannel, setStepChannel] = useState('email')
+  const [stepTemplate, setStepTemplate] = useState('')
+  async function addStep() {
+    if (!selectedId) return
+    setNotice(null)
+    try {
+      await apiPost(`/policies/${selectedId}/steps/create`, {
+        kind: stepKind,
+        channel: stepKind === 'notify' ? stepChannel : null,
+        template_version_id: stepKind === 'shell' && stepTemplate ? Number(stepTemplate) : null,
+      })
+      steps.retry()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
+  async function deleteStep(stepId: number) {
+    if (!selectedId) return
+    setNotice(null)
+    try {
+      await apiDelete(`/policies/${selectedId}/steps/${stepId}`)
+      steps.retry()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
   return (
     <>
       <PageIntro title={t(lang, 'policies')} />
@@ -577,7 +877,7 @@ export function PoliciesPage() {
             rows={data.policies}
             testId="policies-table"
             caption={t(lang, 'policies')}
-            onRowClick={(row) => setSelected(row)}
+            onRowClick={(row) => { setSelected(row); setDetailRow(row) }}
           />
         )}
         <button data-testid="policy-toggle" type="button"
@@ -586,6 +886,72 @@ export function PoliciesPage() {
         {disabled && <p data-testid="policy-disabled" className="success-message">{t(lang, 'disabledDone')}</p>}
         {notice && <p data-testid="policy-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
       </div>
+      {selected && (
+        <div className="col-span-full glass-card chart-card">
+          <h3 className="chart-title">{t(lang, 'exhaustionActions')}: {String(selected.name)}</h3>
+          <LoadState loading={steps.loading} error={steps.error} onRetry={steps.retry} />
+          {!steps.loading && !steps.error && (
+            steps.data.steps.length === 0 ? (
+              <EmptyState testId="policy-steps-empty" />
+            ) : (
+              <div className="table-wrap">
+                <table data-testid="policy-steps-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t(lang, 'stepOrder')}</th>
+                      <th scope="col">{t(lang, 'stepKind')}</th>
+                      <th scope="col">{t(lang, 'stepChannel')}</th>
+                      <th scope="col"><span className="sr-only">{t(lang, 'details')}</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {steps.data.steps.map((step) => (
+                      <tr key={step.id}>
+                        <td>{step.step_order}</td>
+                        <td>{step.kind}</td>
+                        <td>{step.channel ?? '—'}</td>
+                        <td>
+                          <button type="button" data-testid={`step-delete-${step.id}`}
+                            onClick={() => deleteStep(step.id)}
+                            className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
+          <div className="toolbar">
+            <select data-testid="step-kind" value={stepKind}
+              onChange={(event) => setStepKind(event.target.value)}
+              aria-label={t(lang, 'stepKind')}>
+              <option value="notify">notify</option>
+              <option value="throttle">throttle</option>
+              <option value="shell">shell</option>
+              <option value="suspend">suspend</option>
+            </select>
+            {stepKind === 'notify' && (
+              <select data-testid="step-channel" value={stepChannel}
+                onChange={(event) => setStepChannel(event.target.value)}
+                aria-label={t(lang, 'stepChannel')}>
+                <option value="email">email</option>
+                <option value="sms">sms</option>
+                <option value="telegram">telegram</option>
+                <option value="webhook">webhook</option>
+              </select>
+            )}
+            {stepKind === 'shell' && (
+              <input data-testid="step-template" value={stepTemplate}
+                onChange={(event) => setStepTemplate(event.target.value)}
+                inputMode="numeric" placeholder="template version id"
+                aria-label={t(lang, 'version')} />
+            )}
+            <button data-testid="step-add" type="button" onClick={addStep}
+              className="btn-primary">{t(lang, 'addStep')}</button>
+          </div>
+        </div>
+      )}
       {disableOpen && (
         <ConfirmDialog
           title={t(lang, 'disable')}
@@ -601,8 +967,8 @@ export function PoliciesPage() {
           }}
         />
       )}
-      {selected && (
-        <RowDetailModal title={t(lang, 'rowDetails')} row={selected} onClose={() => setSelected(null)} />
+      {detailRow && (
+        <RowDetailModal title={t(lang, 'rowDetails')} row={detailRow} onClose={() => setDetailRow(null)} />
       )}
     </>
   )

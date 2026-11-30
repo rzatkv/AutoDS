@@ -532,6 +532,17 @@ class ForgotResetTests(BaseAuthTestCase):
         from core.models import PasswordResetToken
         self.assertEqual(PasswordResetToken.objects.count(), 0)
 
+    def test_repeated_forgot_requests_do_not_ban_the_ip(self):
+        # Regression (round check 2026-11-29): forgot requests were
+        # recorded as auth failures, so 5 legitimate requests in 15
+        # minutes banned the IP and login returned 429. A reset request
+        # is not a failure — login must still work afterwards.
+        for _ in range(6):
+            r = self._forgot("staff@autods.test")
+            self.assertEqual(r.status_code, 200, r.content)
+        _c, r2 = login_json("staffer", self.password)
+        self.assertEqual(r2.status_code, 200, r2.content)
+
     def test_forgot_then_reset_flow(self):
         from unittest.mock import patch
         from core.models import PasswordResetToken

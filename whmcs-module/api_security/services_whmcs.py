@@ -152,26 +152,43 @@ def _create(payload: dict) -> dict:
     if group is None:
         group = CustomerGroups.objects.create(name="default")
 
-    svc_data = payload.get("service") or {}
-    prov = payload.get("provisioning") or {}
-    hw = payload.get("hardware") or {}
-
+    # Identifier-only create (user rule 2026-11-29: creation is NOT
+    # automatic — only the service identifier is generated at provisioning
+    # time; the admin fills in router/source, quota, actions and group
+    # afterwards in the AutoDS panel). The `provisioning` and `hardware`
+    # blocks are deliberately IGNORED here: no quota, interface, VLAN,
+    # IP range or NfSen binding is applied at create time. The WHMCS
+    # module likewise sends identity only (see modules/whmcs).
+    #
+    # The WHMCS `service` block is NOT provisioning — it is WHMCS's own
+    # record of the service (billing cycle, registration/next-due dates),
+    # so those fields ARE stored: renewal advances the period from the
+    # stored next_due_date (WhmcsRenewTests), and the admin never fills
+    # in billing dates by hand.
+    service_block = payload.get("service") or {}
+    billing_cycle = str(service_block.get("billing_cycle") or "monthly")
+    now = timezone.now()
+    period_start = _parse_date(service_block.get("registration_date")) or now
+    next_due = _parse_date(service_block.get("next_due_date"))
+    next_due_date = next_due.date() if next_due is not None else (now + timedelta(days=30)).date()
+    period_end = next_due if next_due is not None else now + timedelta(days=30)
     profile_name = f"whmcs-{whmcs_service_id}"
     profile, _ = ServiceProfiles.objects.get_or_create(
         name=profile_name,
         defaults={
-            "default_quota_bytes": int(prov.get("monthly_quota_gb") or 0) * (1024 ** 3),
+            "default_quota_bytes": 1,
             "default_action": "throttle",
         },
     )
 
-    from django.utils import timezone as tz
     import uuid as uuid_mod
 
     # DDL-guarded FK: nfsen_source_id is NOT NULL. Each WHMCS-created service
-# starts with a shared lab NfSen source; the per-service binding happens on
-# the AutoDS side in phase 3 (not via outbox_events, which has NO FK to
-# nfsen_sources — see D-63).
+    # starts with a shared lab NfSen source as an UNASSIGNED placeholder;
+    # the per-service binding happens on the AutoDS side in phase 3 (not via
+    # outbox_events, which has NO FK to nfsen_sources — see D-63). The
+    # 1-byte quota is the same "unset" placeholder (the DDL CHECK requires
+    # monthly_quota_bytes > 0); the admin sets the real quota via PATCH.
     from core.models_generated import NfsenSources
 
     nfsen, _ = NfsenSources.objects.get_or_create(
@@ -184,10 +201,7 @@ def _create(payload: dict) -> dict:
         },
     )
 
-    status = svc_data.get("whmcs_status") or "pending"
-    now = tz.now()
-    reg = _parse_date(payload.get("service", {}).get("registration_date")) or now
-    due = _parse_date(svc_data.get("next_due_date"))
+    now = timezone.now()
     svc = Services.objects.create(
         uuid=uuid_mod.uuid4().bytes,
         public_id=f"svc-{whmcs_service_id}",
@@ -196,22 +210,21 @@ def _create(payload: dict) -> dict:
         customer_id=customer,
         customer_group_id=group,
         service_profile_id=profile,
-        package=str(svc_data.get("product_name") or prov.get("monthly_quota_gb") or "default"),
-        monthly_quota_bytes=int(prov.get("monthly_quota_gb") or 0) * (1024 ** 3),
-        billing_cycle=svc_data.get("billing_cycle") or "monthly",
-        period_start=reg,
-        period_end=due or (reg + timedelta(days=30)),
-        next_due_date=(due.date() if due and hasattr(due, "date") else due),
-        status=status,
+        package="unassigned",
+        monthly_quota_bytes=1,
+        billing_cycle=billing_cycle,
+        period_start=period_start,
+        period_end=period_end,
+        next_due_date=next_due_date,
+        status="pending",
     )
     _outbox_event("create", svc.id, {
         "public_id": svc.public_id,
         "whmcs_service_id": whmcs_service_id,
-        "quota_gb": prov.get("monthly_quota_gb"),
-        "vlan_id": prov.get("vlan_id"),
-        "interface": prov.get("physical_interface"),
+        "identifier_only": True,
     })
-    return {"success": True, "service_id": svc.id, "public_id": svc.public_id}
+    return {"success": True, "service_id": svc.id, "public_id": svc.public_id,
+            "identifier_only": True}
 
 
 def _suspend(payload: dict) -> dict:

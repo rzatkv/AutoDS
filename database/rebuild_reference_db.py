@@ -3,11 +3,11 @@
 
 The schema integration test (backend/core/tests/test_schema_integration.py)
 always introspects autods_dev, never the disposable autods_test. It expects:
-  * all 49 tables exactly as in database/migrations/0001_initial_schema.sql
-    (final model state, migrations 0001-0005),
+  * all 55 tables exactly as in database/migrations/0001_initial_schema.sql
+    (final model state, migrations 0001-0006),
   * traffic_raw_usage RANGE partitions p2026_10 / p2026_11 / p2026_12 / p_future,
   * the generated columns and ck_* CHECK constraints from that file,
-  * 61 FOREIGN KEY constraints: 56 core FKs + 4 django_celery_beat FKs
+  * 67 FOREIGN KEY constraints: 62 core FKs + 4 django_celery_beat FKs
     + 1 password_reset_tokens FK.
 
 So this script (1) drops every table in autods_dev and loads the SQL file,

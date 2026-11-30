@@ -2,12 +2,12 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { dirFor, type Lang } from './i18n'
 import { applyTheme, initialTheme, type Theme } from './theme'
-import { clearToken, getToken, setToken } from './api'
+import { apiPost, clearToken, getToken, setToken } from './api'
 
 export type Route =
   | 'login' | 'dashboard' | 'services' | 'usage'
   | 'reports' | 'profile' | 'nfsen' | 'templates' | 'policies'
-  | 'service-detail' | 'analyzer' | 'devices' | 'admins' | 'settings'
+  | 'service-detail' | 'customers' | 'service-groups' | 'devices' | 'admins' | 'settings'
   | 'notifications' | 'audit' | 'system-log' | 'reset-password'
 
 export type LoggedInUser = {
@@ -28,16 +28,19 @@ type AppState = {
   user: LoggedInUser | null
   signIn: (token: string, user: LoggedInUser) => void
   signOut: () => void
+  /** WHMCS SSO client mode: only this service is visible, read-only. */
+  ssoService: string | null
 }
 
 const AppContext = createContext<AppState | null>(null)
 
 const USER_KEY = 'autods.user'
+const SSO_SERVICE_KEY = 'autods.sso_service'
 
 const ALL_ROUTES: Route[] = [
   'login', 'dashboard', 'services', 'usage',
   'reports', 'profile', 'nfsen', 'templates', 'policies',
-  'service-detail', 'analyzer', 'devices', 'admins', 'settings',
+  'service-detail', 'customers', 'service-groups', 'devices', 'admins', 'settings',
   'notifications', 'audit', 'system-log', 'reset-password',
 ]
 
@@ -49,6 +52,12 @@ function routeFromHash(): Route {
   // mode (the 2026-11-29 redirect: the demo boots to the login page,
   // never straight into the dashboard).
   return ALL_ROUTES.includes(value) ? value : 'login'
+}
+
+/** WHMCS SSO token from the iframe link (#/services?sso=<token>). */
+function ssoFromHash(): string | null {
+  const query = window.location.hash.split('?')[1] || ''
+  return new URLSearchParams(query).get('sso')
 }
 
 function restoreUser(): LoggedInUser | null {
@@ -80,6 +89,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [route, setRoute] = useState<Route>(routeFromHash)
   const [authenticated, setAuthenticated] = useState<boolean>(() => initialSession().authenticated)
   const [user, setUser] = useState<LoggedInUser | null>(() => initialSession().user)
+  const [ssoService, setSsoService] = useState<string | null>(() => window.localStorage.getItem(SSO_SERVICE_KEY))
+
+  // WHMCS SSO (2026-11-29): the module iframe links here with
+  // ?sso=<signed token>. Exchange it once for a scoped bearer; a client
+  // token sees only its own service. An invalid token lands on login.
+  useEffect(() => {
+    const token = ssoFromHash()
+    if (!token || getToken()) return
+    let cancelled = false
+    apiPost<{ token: string; service_id?: string }>('/whmcs/sso', { token })
+      .then((response) => {
+        if (cancelled) return
+        setToken(response.data.token)
+        const ssoUser: LoggedInUser = { username: 'whmcs-client', role: 'client' }
+        window.localStorage.setItem(USER_KEY, JSON.stringify(ssoUser))
+        setUser(ssoUser)
+        setAuthenticated(true)
+        if (response.data.service_id) {
+          window.localStorage.setItem(SSO_SERVICE_KEY, response.data.service_id)
+          setSsoService(response.data.service_id)
+        }
+        window.location.hash = '/services'
+        setRoute('services')
+      })
+      .catch(() => {
+        if (cancelled) return
+        window.location.hash = '/login'
+        setRoute('login')
+      })
+    return () => { cancelled = true }
+  }, [])
 
   useEffect(() => {
     const root = document.documentElement
@@ -117,12 +157,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     signOut: () => {
       clearToken()
       window.localStorage.removeItem(USER_KEY)
+      window.localStorage.removeItem(SSO_SERVICE_KEY)
+      setSsoService(null)
       setUser(null)
       setAuthenticated(false)
       window.location.hash = '/login'
       setRoute('login')
     },
-  }), [lang, theme, route, authenticated, user])
+    ssoService,
+  }), [lang, theme, route, authenticated, user, ssoService])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

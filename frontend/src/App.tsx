@@ -8,8 +8,8 @@ import {
   ReportsPage, ProfilePage, NfsenPage, TemplatesPage, PoliciesPage,
 } from './pages'
 import {
-  AdminsPage, AnalyzerPage, AuditLogPage, DevicesPage, NotificationsPage,
-  ServiceDetailPage, SettingsPage, SystemLogPage,
+  AdminsPage, AuditLogPage, CustomersPage, DevicesPage, NotificationsPage,
+  ServiceDetailPage, ServiceGroupsPage, SettingsPage, SystemLogPage,
 } from './pages-extra'
 
 function CurrentPage() {
@@ -25,8 +25,9 @@ function CurrentPage() {
     switch (route) {
       case 'services': return <ServicesPage />
       case 'service-detail': return <ServiceDetailPage />
+      case 'customers': return <CustomersPage />
+      case 'service-groups': return <ServiceGroupsPage />
       case 'usage': return <UsagePage />
-      case 'analyzer': return <AnalyzerPage />
       case 'reports': return <ReportsPage />
       case 'devices': return <DevicesPage />
       case 'profile': return <ProfilePage />
@@ -48,6 +49,14 @@ export default function App() {
   return (
     <LiveProvider>
       <AppProvider>
+        {/* App-wide animated background (styles.css .app-bg): fixed
+            aurora blobs behind the glass UI on every page. The login
+            page adds its own drifting orbs on top of this layer. */}
+        <div className="app-bg" data-testid="app-background" aria-hidden="true">
+          <span className="app-bg-blob app-bg-blob-1" />
+          <span className="app-bg-blob app-bg-blob-2" />
+          <span className="app-bg-blob app-bg-blob-3" />
+        </div>
         <CurrentPage />
       </AppProvider>
     </LiveProvider>

@@ -1,8 +1,10 @@
 """Phase 6 services: notification channels, templates, preferences and delivery.
 
-Mock-only. No SMTP, SMS gateway, Telegram API or Webhook HTTP call exists here.
-All state lives in the existing generic DDL tables: settings, notifications,
-outbox_events and system_logs. No schema change is made.
+Email delivery uses the admin-configured SMTP server (core.services_round)
+when one is configured and the channel has a destination address; every
+other channel (SMS, Telegram, webhook) and every email without SMTP stays
+Mock. All state lives in the existing generic DDL tables: settings,
+notifications, outbox_events and system_logs. No schema change is made.
 """
 import json
 from datetime import timedelta
@@ -390,8 +392,41 @@ def send_notification(event_type, service, template, channel, variables,
     return notification, event, created
 
 
+def _deliver_email_event(event, payload):
+    """Try real SMTP delivery for an email-channel event. Returns True
+    when the event was handled (sent, or failed with a retry scheduled);
+    False when SMTP is not configured or the channel has no destination
+    address — the caller then falls back to the Mock delivery."""
+    from core.services_round import get_email_settings, send_email
+
+    channel = _get(PREFIX_CHANNEL + str(payload.get("channel_id"))) or {}
+    address = str(channel.get("endpoint_masked") or "").strip()
+    if not address or "@" not in address:
+        return False
+    if not get_email_settings().smtp_host:
+        return False
+    sent, error = send_email(
+        address, payload.get("subject", "") or "", payload.get("body", "") or ""
+    )
+    if sent:
+        event.status = "sent"
+        event.sent_at = timezone.now()
+        event.lease_until = None
+        event.save(update_fields=["status", "sent_at", "lease_until"])
+        log_system(
+            "info", "notifier", "email delivered via configured SMTP",
+            {"event_id": event.id, "recipient": mask_secrets(address),
+             "channel": "smtp", "real_delivery": True},
+        )
+        return True
+    fail_notification(event, error or "smtp delivery failed")
+    return True
+
+
 def dispatch_notifications(limit=20):
-    """Mock delivery: log only, no SMTP/SMS/HTTP. Handles lease recovery."""
+    """Deliver due notifications: email-channel events go out over the
+    configured SMTP server when one exists (see _deliver_email_event);
+    everything else is Mock delivery (log only). Handles lease recovery."""
     from core.models_generated import OutboxEvents
     now = timezone.now()
     stale = list(OutboxEvents.objects.filter(
@@ -416,6 +451,9 @@ def dispatch_notifications(limit=20):
         event.lease_until = now + timedelta(seconds=60)
         event.save(update_fields=["status", "lease_until"])
         payload = event.payload
+        if payload.get("channel_type") == "email" and _deliver_email_event(event, payload):
+            processed.append(event)
+            continue
         log_system(
             "info", "notifier",
             "MOCK delivered: no email/SMS/Telegram/webhook contact",
