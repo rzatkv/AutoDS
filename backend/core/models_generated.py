@@ -251,6 +251,11 @@ class CommandTemplates(models.Model):
     uuid = RawField('binary(16)')
     name = models.CharField(max_length=64)
     device_type = models.CharField(max_length=40, default='cisco_ios')
+    # Added 2026-11-30 combined round (§9): templates are separable per
+    # device MODEL and per ACTION. Empty string = applies to all models /
+    # all actions of this device_type.
+    device_model = models.CharField(max_length=100, default='')
+    action = models.CharField(max_length=40, default='')
     purpose = models.CharField(max_length=200)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
@@ -666,7 +671,11 @@ class PolicyAssignments(models.Model):
 
     id = UnsignedBigAutoField(primary_key=True)
     policy_id = models.ForeignKey('NetworkPolicies', on_delete=models.CASCADE, related_name='policy_assignments_policy_id_set', db_column='policy_id', db_constraint=True)
-    scope = RawField("enum('user','customer_group','service_profile','global')", choices=[('user', 'user'), ('customer_group', 'customer_group'), ('service_profile', 'service_profile'), ('global', 'global')], max_length=15)
+    # Scopes extended 2026-11-30 combined round (§10): 'service' = one
+    # service, 'service_group' = a ServiceGroup, 'customer' = one customer
+    # (all their services). 'user' is the legacy per-service scope (it
+    # matched service.id in policy_resolve) and is kept for compatibility.
+    scope = RawField("enum('user','customer_group','service_profile','global','service','service_group','customer')", choices=[('user', 'user'), ('customer_group', 'customer_group'), ('service_profile', 'service_profile'), ('global', 'global'), ('service', 'service'), ('service_group', 'service_group'), ('customer', 'customer')], max_length=15)
     scope_id = RawField('bigint(20) unsigned', help_text='NULL only when scope = global', null=True)
     priority = RawField('tinyint(3) unsigned', help_text='lower number wins')
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
@@ -753,6 +762,9 @@ class Services(models.Model):
     status = RawField("enum('pending','active','suspended','terminated','action_failed')", default='pending', choices=[('pending', 'pending'), ('active', 'active'), ('suspended', 'suspended'), ('terminated', 'terminated'), ('action_failed', 'action_failed')], max_length=13)
     restriction_state = RawField("enum('none','throttled','blocked','shutdown')", default='none', choices=[('none', 'none'), ('throttled', 'throttled'), ('blocked', 'blocked'), ('shutdown', 'shutdown')], max_length=9)
     quota_direction = RawField("enum('in','out','total')", default='total', choices=[('in', 'in'), ('out', 'out'), ('total', 'total')], max_length=5)
+    # Added 2026-11-30 combined round (§6): 'whmcs' for services created
+    # through WHMCS, 'manual' for services an admin creates in the panel.
+    origin = models.CharField(max_length=10, default='whmcs')
     monthly_quota_bytes = RawField('bigint(20) unsigned')
     billing_cycle = models.CharField(max_length=20)
     period_start = models.DateTimeField()

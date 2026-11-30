@@ -41,9 +41,7 @@ for these endpoints). No device credentials are ever returned.
 """
 import csv
 import io
-import re
 import secrets
-import socket
 import string
 import uuid
 from datetime import datetime, time as dt_time, timedelta, timezone as dt_timezone
@@ -77,69 +75,18 @@ from core.phase4_services import ensure_period, reset_period, usage_summary
 from core.services_audit import Audit
 from core.services_whmcs import handle_whmcs_action
 
-OP_RE = re.compile(r"^op_[0-9A-Z]{26}$")
+from core.services_common import (  # noqa: F401  (re-exported for existing importers)
+    OP_RE,
+    ServicesError,
+    _parse_dt,
+    ip_str,
+    parse_dt,
+    parse_uuid,
+    uuid_bytes,
+    uuid_str,
+)
+
 _OP_ALPHABET = string.ascii_uppercase + string.digits
-
-
-class ServicesError(Exception):
-    """Business/validation failure carrying the HTTP status the view returns."""
-
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.message = message
-        self.status = status
-
-
-# ---------------------------------------------------------------------------
-# UUID / IP helpers (UUIDs are stored as binary(16); IPs as varbinary(16))
-# ---------------------------------------------------------------------------
-
-def parse_uuid(value):
-    try:
-        return uuid.UUID(str(value))
-    except (ValueError, AttributeError, TypeError):
-        return None
-
-
-def uuid_bytes(value):
-    parsed = parse_uuid(value)
-    return parsed.bytes if parsed else None
-
-
-def uuid_str(raw):
-    if raw is None:
-        return None
-    if isinstance(raw, (bytes, bytearray)):
-        return str(uuid.UUID(bytes=bytes(raw)))
-    return str(raw)
-
-
-def ip_str(raw):
-    if not raw:
-        return None
-    data = bytes(raw)
-    try:
-        family = socket.AF_INET if len(data) == 4 else socket.AF_INET6
-        return socket.inet_ntop(family, data)
-    except OSError:
-        return None
-
-
-def _parse_dt(value):
-    """Parse an ISO date-time (or date) into an aware UTC datetime."""
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        dt = value
-    else:
-        text = str(value).strip().replace("Z", "+00:00")
-        try:
-            dt = datetime.fromisoformat(text)
-        except ValueError:
-            return None
-    if timezone.is_naive(dt):
-        dt = timezone.make_aware(dt, dt_timezone.utc)
-    return dt.astimezone(dt_timezone.utc)
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +201,7 @@ def service_to_dict(svc):
     return {
         "id": uuid_str(svc.uuid),
         "public_id": svc.public_id,
+        "origin": getattr(svc, "origin", "whmcs"),
         "whmcs_service_id": int(svc.whmcs_service_id),
         "client_id": int(svc.customer_id.whmcs_client_id) if svc.customer_id_id else None,
         "status": svc.status,
@@ -281,6 +229,8 @@ def device_to_dict(dev):
         "id": uuid_str(dev.uuid),
         "name": dev.name,
         "device_type": dev.device_type,
+        # §8: the management connection type — devices are managed over SSH.
+        "connection_type": "ssh",
         "ios_version": dev.ios_version,
         "is_active": bool(dev.is_active),
         "mgmt_ip": ip_str(dev.mgmt_ip),
@@ -292,6 +242,119 @@ def device_to_dict(dev):
 # ---------------------------------------------------------------------------
 # Services: create / patch
 # ---------------------------------------------------------------------------
+
+# Manual (non-WHMCS) services and customers need a whmcs_* id because the
+# DDL makes those columns NOT NULL + unique. The sentinel range
+# 900000000+ can never collide with a real WHMCS id (WHMCS ids are
+# allocated sequentially from 1 by the WHMCS installation). Manual ids are
+# allocated sequentially inside the range, server-side, never by the client.
+MANUAL_WHMCS_ID_BASE = 900000000
+
+
+def _next_manual_whmcs_service_id():
+    last = Services.objects.filter(
+        whmcs_service_id__gte=MANUAL_WHMCS_ID_BASE).order_by(
+        "-whmcs_service_id").first()
+    if last is None:
+        return MANUAL_WHMCS_ID_BASE
+    return int(last.whmcs_service_id) + 1
+
+
+def _manual_customer_for(data):
+    """Resolve the manual-create customer: an existing WHMCS client id, or
+    a display name (matched, else created with a sentinel client id)."""
+    if data.get("customer_id") is not None:
+        customer, _ = Customers.objects.get_or_create(
+            whmcs_client_id=data["customer_id"],
+            defaults={
+                "uuid": uuid.uuid4().bytes,
+                "customer_type": "unknown",
+                "display_name": "WHMCS client %d" % data["customer_id"],
+            },
+        )
+        return customer
+    name = (data.get("customer_name") or "").strip()
+    customer = Customers.objects.filter(display_name=name).first()
+    if customer is not None:
+        return customer
+    last = Customers.objects.filter(
+        whmcs_client_id__gte=MANUAL_WHMCS_ID_BASE).order_by(
+        "-whmcs_client_id").first()
+    client_id = (MANUAL_WHMCS_ID_BASE if last is None
+                 else int(last.whmcs_client_id) + 1)
+    return Customers.objects.create(
+        uuid=uuid.uuid4().bytes,
+        whmcs_client_id=client_id,
+        customer_type="unknown",
+        display_name=name,
+    )
+
+
+def _lab_default_source():
+    source, _ = NfsenSources.objects.get_or_create(
+        name="lab-default",
+        defaults={
+            "uuid": uuid.uuid4().bytes,
+            "collector_host": "127.0.0.1",
+            "flow_version": "v9",
+            "data_root": "/var/nfsen",
+        },
+    )
+    return source
+
+
+@transaction.atomic
+def create_manual_service(data, admin=None):
+    """Create a manual service (§6 follow-up): package + quota + customer
+    only; public_id, 30-day period and sentinel WHMCS ids generated here.
+    Quota is bytes (monthly_quota_bytes wins over monthly_quota_gb)."""
+    if data.get("monthly_quota_bytes") is not None:
+        quota = int(data["monthly_quota_bytes"])
+    else:
+        quota = int(data["monthly_quota_gb"] * (1024 ** 3))
+    if quota < 1:
+        raise ServicesError("monthly quota must be positive", 400)
+    group = _resolve_group(data.get("customer_group_id"))
+    profile = _resolve_profile(data.get("service_profile_id"))
+    source = None
+    if data.get("nfsen_source_id"):
+        source = get_source_by_uuid(data["nfsen_source_id"])
+        if source is None:
+            raise ServicesError("nfsen_source_id not found", 400)
+    if source is None:
+        source = _lab_default_source()
+    customer = _manual_customer_for(data)
+    now = timezone.now()
+    svc = Services.objects.create(
+        uuid=uuid.uuid4().bytes,
+        public_id=next_public_id(now),
+        origin="manual",
+        whmcs_service_id=_next_manual_whmcs_service_id(),
+        customer_id=customer,
+        customer_group_id=group,
+        service_profile_id=profile,
+        nfsen_source_id=source,
+        package=data["package"],
+        status="pending",
+        monthly_quota_bytes=quota,
+        billing_cycle=data.get("billing_cycle", "monthly"),
+        period_start=now,
+        period_end=now + timedelta(days=30),
+        next_due_date=(now + timedelta(days=30)).date(),
+    )
+    ensure_period(svc)
+    Audit(
+        actor_type="admin" if getattr(admin, "id", None) else "system",
+        actor_id=getattr(admin, "id", None), action="service.created",
+        object_type="service", object_id=str(svc.id),
+        after={"public_id": svc.public_id, "status": "pending",
+               "origin": "manual"},
+    )
+    log_system("info", "api", "manual service created", {
+        "service_id": int(svc.id), "public_id": svc.public_id,
+    })
+    return svc
+
 
 def next_public_id(period_start):
     year = period_start.year if period_start is not None else timezone.now().year
@@ -363,6 +426,7 @@ def create_service(data, admin=None):
     svc = Services.objects.create(
         uuid=uuid.uuid4().bytes,
         public_id=next_public_id(data["period_start"]),
+        origin=data.get("origin", "whmcs"),
         whmcs_service_id=data["whmcs_service_id"],
         customer_id=customer,
         customer_group_id=group,
@@ -427,6 +491,7 @@ def create_service_identifier(data, admin=None):
         public_id=next_public_id(now),
         whmcs_service_id=data["whmcs_service_id"],
         customer_id=customer,
+        origin="manual",
         nfsen_source_id=source,
         package="unassigned",
         status="pending",
@@ -481,6 +546,73 @@ def patch_service(svc, data, admin=None):
                "monthly_quota_bytes": int(svc.monthly_quota_bytes)},
     )
     return svc
+
+
+def delete_service(svc, admin=None):
+    """Admin delete (§6): services are never hard-deleted (the DDL comment
+    on archived_at: "row is never hard-deleted"). Delete archives the
+    service: status terminated + archived_at set."""
+    if svc.status == "terminated" and svc.archived_at is not None:
+        raise ServicesError("service is already deleted", 409)
+    now = timezone.now()
+    svc.status = "terminated"
+    svc.archived_at = now
+    svc.terminated_at = now
+    svc.save(update_fields=["status", "archived_at", "terminated_at"])
+    Audit(
+        actor_type="admin" if getattr(admin, "id", None) else "system",
+        actor_id=getattr(admin, "id", None), action="service.deleted",
+        object_type="service", object_id=str(svc.id),
+        after={"public_id": svc.public_id, "archived_at": now.isoformat()},
+    )
+    return svc
+
+
+def update_device(dev, data, admin=None):
+    """Admin device update (§7). mgmt_ip is given as a string IP."""
+    import ipaddress as _ipaddress
+    if "name" in data:
+        if Devices.objects.filter(name=data["name"]).exclude(id=dev.id).exists():
+            raise ServicesError("device name already exists", 409)
+        dev.name = data["name"]
+    if "mgmt_ip" in data:
+        try:
+            packed = _ipaddress.ip_address(data["mgmt_ip"]).packed
+        except ValueError:
+            raise ServicesError("mgmt_ip must be a valid IP address", 400)
+        dev.mgmt_ip = packed
+    if "mgmt_port" in data:
+        dev.mgmt_port = int(data["mgmt_port"])
+    if "device_type" in data:
+        dev.device_type = data["device_type"]
+    if "ios_version" in data:
+        dev.ios_version = data["ios_version"]
+    if "is_active" in data:
+        dev.is_active = bool(data["is_active"])
+    dev.save()
+    Audit(
+        actor_type="admin" if getattr(admin, "id", None) else "system",
+        actor_id=getattr(admin, "id", None), action="device.updated",
+        object_type="device", object_id=str(dev.id),
+        after={"name": dev.name},
+    )
+    return dev
+
+
+def delete_device(dev, admin=None):
+    """Admin device delete (§7): soft delete via deleted_at."""
+    if dev.deleted_at is not None:
+        raise ServicesError("device is already deleted", 409)
+    dev.deleted_at = timezone.now()
+    dev.is_active = False
+    dev.save(update_fields=["deleted_at", "is_active", "updated_at"])
+    Audit(
+        actor_type="admin" if getattr(admin, "id", None) else "system",
+        actor_id=getattr(admin, "id", None), action="device.deleted",
+        object_type="device", object_id=str(dev.id),
+        after={"name": dev.name},
+    )
+    return dev
 
 
 # ---------------------------------------------------------------------------
@@ -913,41 +1045,97 @@ def _csv_text(headers, rows):
     return output.getvalue()
 
 
-def export_report(report_type, fmt, date_from=None, date_to=None):
-    """CSV only: xlsx/pdf are out of scope for this mock/lab backend and are
-    rejected with 400 (see the view). The CSV is built with the same
-    header/row approach as ``core.phase4_services.usage_report``."""
-    if fmt != "csv":
-        raise ServicesError(
-            "unsupported format: %s (only csv is supported in this mock/lab "
-            "backend; xlsx/pdf are out of scope)" % fmt, 400)
+def _scope_service_ids(scope=None):
+    """Resolve a scope filter to a set of service DB ids (or None = all).
+
+    scope = {"customer_group_id": int} | {"customer_id": int (WHMCS client
+    id) | "user_id": int (customer row id)} | {"service_id": uuid-or-int}.
+    """
+    scope = scope or {}
+    if scope.get("service_id"):
+        svc = get_service_by_uuid_or_id(scope["service_id"])
+        return {svc.id} if svc is not None else set()
+    if scope.get("customer_group_id") is not None:
+        return set(Services.objects.filter(
+            customer_group_id_id=scope["customer_group_id"]).values_list("id", flat=True))
+    client_id = scope.get("customer_id") or scope.get("user_id")
+    if client_id is not None:
+        if scope.get("user_id") is not None:
+            return set(Services.objects.filter(
+                customer_id_id=int(client_id)).values_list("id", flat=True))
+        return set(Services.objects.filter(
+            customer_id__whmcs_client_id=int(client_id)).values_list("id", flat=True))
+    return None
+
+
+def _filter_rows_by_service_ids(rows, allowed, key="service_id"):
+    if allowed is None:
+        return rows
+    out = []
+    for row in rows:
+        raw = row.get(key)
+        svc = get_service_by_uuid_or_id(raw) if raw is not None else None
+        if svc is not None and svc.id in allowed:
+            out.append(row)
+    return out
+
+
+def export_report_data(report_type, date_from=None, date_to=None, scope=None):
+    """Build one report's (headers, rows). Shared by CSV and JSON export."""
     if report_type == "traffic":
         payload = report_traffic("service", date_from, date_to)
         headers = ["group", "bytes_in", "bytes_out", "bytes_total"]
         rows = payload["data"]
+        allowed = _scope_service_ids(scope)
+        if allowed is not None:
+            kept = []
+            for r in rows:
+                svc = get_service_by_uuid_or_id(r.get("group"))
+                if svc is not None and svc.id in allowed:
+                    kept.append(r)
+            rows = kept
     elif report_type == "top_consumers":
         payload = rank_consumers("top", 200, "current")
         headers = ["service_id", "public_id", "used_bytes", "quota_bytes", "used_percent"]
-        rows = payload["data"]
+        rows = _filter_rows_by_service_ids(payload["data"], _scope_service_ids(scope))
     elif report_type == "near_quota":
         payload = near_quota_services(80)
         headers = ["service_id", "public_id", "used_bytes", "quota_bytes", "used_percent"]
-        rows = payload["data"]
+        rows = _filter_rows_by_service_ids(payload["data"], _scope_service_ids(scope))
     elif report_type == "restricted":
         payload = restricted_services()
         headers = ["service_id", "public_id", "status", "restriction_state"]
-        rows = payload["data"]
+        rows = _filter_rows_by_service_ids(payload["data"], _scope_service_ids(scope))
     elif report_type == "audit":
         from core.models_generated import AuditLogs
-        qs = AuditLogs.objects.all().order_by("-created_at")[:500]
+        qs = AuditLogs.objects.all().order_by("-created_at")
+        if date_from is not None:
+            qs = qs.filter(created_at__gte=date_from)
+        if date_to is not None:
+            qs = qs.filter(created_at__lte=date_to)
         rows = [{
             "id": int(r.id), "actor_type": r.actor_type, "action": r.action,
             "object_type": r.object_type or "", "object_id": r.object_id or "",
             "created_at": r.created_at.isoformat() if r.created_at else "",
-        } for r in qs]
+        } for r in qs[:500]]
         headers = ["id", "actor_type", "action", "object_type", "object_id", "created_at"]
     else:
         raise ServicesError("unknown report type: %s" % report_type, 400)
+    return headers, rows
+
+
+def export_report(report_type, fmt, date_from=None, date_to=None, scope=None):
+    """CSV or JSON export (§3): xlsx/pdf stay out of scope for this
+    mock/lab backend and are rejected with 400. Returns
+    ``(content, row_count)`` where content is the CSV text for csv, or the
+    row list (JSON-serialisable) for json."""
+    if fmt not in ("csv", "json"):
+        raise ServicesError(
+            "unsupported format: %s (only csv and json are supported in "
+            "this mock/lab backend; xlsx/pdf are out of scope)" % fmt, 400)
+    headers, rows = export_report_data(report_type, date_from, date_to, scope)
+    if fmt == "json":
+        return rows, len(rows)
     csv_text = _csv_text(headers, rows)
     return csv_text, len(rows)
 

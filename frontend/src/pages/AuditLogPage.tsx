@@ -1,0 +1,116 @@
+import { RowDetailModal } from '../components/Modal'
+import { useLiveQuery } from '../components/widgets'
+import { useApp } from '../context'
+import { t } from '../i18n'
+import { type Row } from './shared'
+import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
+import { useState } from 'react'
+
+
+export type ActivityItem = {
+  id: string; type: string; user: string; action: string; target: string; time: string
+}
+
+/** Normalize one activity row: the demo mock returns
+ * {type, user, action, target, time} while the real backend
+ * (GET /activity-log) returns {data:[{type, actor_id, action,
+ * object_type, object_id, message, created_at, ...}]} — accept both. */
+function normalizeActivity(row: Record<string, unknown>): ActivityItem {
+  const action = String(row.action ?? '')
+  const target = String(
+    row.target ?? row.message
+    ?? [action, row.object_type, row.object_id].filter(Boolean).join(' '),
+  )
+  const actor = row.actor_id
+  return {
+    id: String(row.id ?? ''),
+    type: String(row.type ?? ''),
+    user: row.user !== undefined ? String(row.user) : (actor === null || actor === undefined ? 'system' : String(actor)),
+    action,
+    target,
+    time: String(row.created_at ?? row.time ?? ''),
+  }
+}
+
+export function AuditLogPage() {
+  const { lang } = useApp()
+  const [type, setType] = useState('')
+  const [user, setUser] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [q, setQ] = useState('')
+  const params = new URLSearchParams()
+  if (type) params.set('type', type)
+  // The backend filters `user` by numeric actor_id only (a non-numeric
+  // value returns nothing), so free-text user names filter client-side.
+  if (user && /^\d+$/.test(user.trim())) params.set('user', user.trim())
+  if (from) params.set('from', from)
+  if (to) params.set('to', to)
+  if (q) params.set('q', q)
+  const query = params.toString()
+  const { data, loading, error, retry } = useLiveQuery<{ items?: ActivityItem[]; data?: Array<Record<string, unknown>> }>(
+    `/activity-log${query ? `?${query}` : ''}`, { items: [] },
+  )
+  const [selected, setSelected] = useState<Row | null>(null)
+  // «تاریخچه عملکرد»: audit log + system log merged into one page,
+  // fed by GET /activity-log combining both sources.
+  const userLower = user.toLowerCase()
+  const items = (data.items ?? data.data ?? []).map((item) =>
+    (item as ActivityItem).target !== undefined && (item as ActivityItem).time !== undefined
+      ? item as ActivityItem
+      : normalizeActivity(item as Record<string, unknown>),
+  ).filter((item) => !userLower || /^\d+$/.test(user.trim()) || item.user.toLowerCase().includes(userLower))
+  const rows: Row[] = items.map((item) => ({
+    [t(lang, 'filterType')]: item.type,
+    [t(lang, 'filterUser')]: item.user,
+    [t(lang, 'action')]: item.action,
+    [t(lang, 'message')]: item.target,
+    [t(lang, 'time')]: item.time,
+  }))
+  return (
+    <>
+      <PageIntro title={t(lang, 'activityHistory')} />
+      <div className="col-span-full glass-card chart-card">
+        <div className="toolbar">
+          <label className="settings-meta" htmlFor="activity-type">{t(lang, 'filterType')}</label>
+          <select id="activity-type" data-testid="activity-filter-type" value={type}
+            onChange={(event) => setType(event.target.value)}>
+            <option value="">{t(lang, 'all')}</option>
+            <option value="audit">audit</option>
+            <option value="system">system</option>
+          </select>
+          <label className="settings-meta" htmlFor="activity-user">{t(lang, 'filterUser')}</label>
+          <input id="activity-user" data-testid="activity-filter-user" value={user}
+            onChange={(event) => setUser(event.target.value)}
+            placeholder={t(lang, 'filterUser')} />
+          <label className="settings-meta" htmlFor="activity-from">{t(lang, 'dateFrom')}</label>
+          <input id="activity-from" data-testid="activity-filter-from" type="date" value={from}
+            onChange={(event) => setFrom(event.target.value)} />
+          <label className="settings-meta" htmlFor="activity-to">{t(lang, 'dateTo')}</label>
+          <input id="activity-to" data-testid="activity-filter-to" type="date" value={to}
+            onChange={(event) => setTo(event.target.value)} />
+          <label className="settings-meta" htmlFor="activity-q">{t(lang, 'filterText')}</label>
+          <input id="activity-q" data-testid="activity-filter-q" value={q}
+            onChange={(event) => setQ(event.target.value)}
+            placeholder={t(lang, 'filterText')} />
+        </div>
+        <LoadState loading={loading} error={error} onRetry={retry} />
+        {!loading && !error && (
+          rows.length === 0 ? (
+            <EmptyState testId="audit-table-empty" />
+          ) : (
+            <DataTable
+              rows={rows}
+              testId="audit-table"
+              caption={t(lang, 'activityHistory')}
+              onRowClick={(row) => setSelected(row)}
+            />
+          )
+        )}
+      </div>
+      {selected && (
+        <RowDetailModal title={t(lang, 'rowDetails')} row={selected} onClose={() => setSelected(null)} />
+      )}
+    </>
+  )
+}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
 import { dirFor, formatBytes, t } from '../i18n'
 import { apiGet, apiPost } from '../api'
@@ -84,18 +84,19 @@ describe('rendering all pages', () => {
     expect(wrapper!.closest('.page-grid')).not.toBeNull()
   })
 
-  it('renders usage page without the dashboard widgets', async () => {
-    // Declutter (2026-11-29): UsageWidget/AlertsWidget live on the
-    // dashboard only; the usage page is the series + granularity.
-    renderAuthed('usage')
+  it('renders the usage series on the dashboard, with the dashboard widgets', async () => {
+    // Dedup-ux round (B): the standalone Usage page is gone — the
+    // series + granularity live on the dashboard with the widgets.
+    renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('usage-chart')).toBeInTheDocument())
-    expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('alerts-widget')).not.toBeInTheDocument()
+    expect(screen.getByTestId('usage-widget')).toBeInTheDocument()
+    expect(screen.getByTestId('alerts-widget')).toBeInTheDocument()
   })
 
-  it('renders reports page', () => {
+  it('renders reports page', async () => {
     renderAuthed('reports')
-    expect(screen.getByTestId('reports-widget')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('reports-table')).toBeInTheDocument())
+    expect(screen.getByTestId('export-json')).toBeInTheDocument()
   })
 
   it('renders profile page', () => {
@@ -149,8 +150,8 @@ describe('user interaction', () => {
   it('services page has no stray details button below the table', async () => {
     await renderWithTable('services', 'services-table')
     expect(screen.queryByTestId('service-detail-link')).not.toBeInTheDocument()
-    // The per-row details buttons inside the table are still there.
-    expect(screen.getAllByTestId(/^service-detail-\d+$/).length).toBeGreaterThan(0)
+    // The per-row edit buttons inside the table are still there.
+    expect(screen.getAllByTestId(/^service-edit-\d+$/).length).toBeGreaterThan(0)
   })
 
   it('filters services by public id', async () => {
@@ -165,8 +166,8 @@ describe('user interaction', () => {
     expect(screen.getByTestId('services-table-empty')).toBeInTheDocument()
   })
 
-  it('switches usage granularity', () => {
-    renderAuthed('usage')
+  it('switches usage granularity on the dashboard', () => {
+    renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('granularity-weekly'))
     expect(screen.getByTestId('granularity-weekly')).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTestId('granularity-daily')).toHaveAttribute('aria-pressed', 'false')
@@ -415,8 +416,8 @@ describe('auth token and guard', () => {
     expect(screen.queryByTestId('usage-widget')).not.toBeInTheDocument()
   })
 
-  it('redirects unauthenticated users from the usage page to login', () => {
-    renderRoute('usage')
+  it('redirects unauthenticated users from the reports page to login', () => {
+    renderRoute('reports')
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
   })
 
@@ -449,7 +450,7 @@ describe('auth token and guard', () => {
 
 describe('usage granularity and chart', () => {
   it('shows different series data for weekly than for daily', async () => {
-    renderAuthed('usage')
+    renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11-18'))
     fireEvent.click(screen.getByTestId('granularity-weekly'))
     await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-W47'))
@@ -457,7 +458,7 @@ describe('usage granularity and chart', () => {
   })
 
   it('shows different series data for monthly than for daily', async () => {
-    renderAuthed('usage')
+    renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11-18'))
     fireEvent.click(screen.getByTestId('granularity-monthly'))
     await waitFor(() => expect(screen.getByTestId('series-list')).toHaveTextContent('2026-11'))
@@ -465,7 +466,7 @@ describe('usage granularity and chart', () => {
   })
 
   it('renders an SVG usage chart', async () => {
-    renderAuthed('usage')
+    renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('usage-chart')).toBeInTheDocument())
     expect(screen.getByTestId('usage-chart').querySelector('svg')).not.toBeNull()
   })
@@ -492,16 +493,16 @@ describe('loading and error states', () => {
 })
 
 describe('new wireframe pages', () => {
-  it('renders the service detail page', async () => {
+  it('the service-detail route is gone (row click opens the edit modal instead)', async () => {
+    // An unknown hash lands on login, like every unknown route.
     renderAuthed('service-detail')
-    await waitFor(() => expect(screen.getByTestId('service-usage-chart')).toBeInTheDocument())
-    expect(screen.getByText('ADS-SRV-2026-000001')).toBeInTheDocument()
+    expect(screen.getByTestId('login-page')).toBeInTheDocument()
+    expect(screen.queryByTestId('service-usage-chart')).not.toBeInTheDocument()
   })
 
-  it('renders the analyzer table on the reports page', async () => {
-    // Analyzer merged into Reports (2026-11-29 declutter): same peak +
-    // top-consumers data, one page instead of two.
-    await renderWithTable('reports', 'analyzer-table')
+  it('renders the analyzer table on the dashboard', async () => {
+    // Analyzer moved from Reports to the dashboard (dedup-ux round §2).
+    await renderWithTable('dashboard', 'analyzer-table')
     expect(screen.getByTestId('reports-peak')).toBeInTheDocument()
   })
 
@@ -522,7 +523,8 @@ describe('new wireframe pages', () => {
 
   it('renders the notifications page', async () => {
     await renderWithTable('notifications', 'notifications-table')
-    expect(screen.getByTestId('notification-channels-table')).toBeInTheDocument()
+    // Sent log only — the channels table (deactivated items) is gone.
+    expect(screen.queryByTestId('notification-channels-table')).not.toBeInTheDocument()
   })
 
   it('renders the audit log page', async () => {
@@ -530,16 +532,21 @@ describe('new wireframe pages', () => {
     expect(screen.getByText('policy_toggle')).toBeInTheDocument()
   })
 
-  it('renders the system log page', async () => {
-    await renderWithTable('system-log', 'system-table')
+  it('renders the merged activity history page (audit + system log)', async () => {
+    await renderWithTable('audit', 'audit-table')
     expect(screen.getByText('usage collection finished')).toBeInTheDocument()
+    expect(screen.getByText('policy_toggle')).toBeInTheDocument()
   })
 
   it('shows the new pages in the main navigation', () => {
     renderAuthed('dashboard')
-    for (const route of ['service-detail', 'customers', 'service-groups', 'devices', 'admins', 'settings', 'notifications', 'audit', 'system-log']) {
+    for (const route of ['customers', 'service-groups', 'devices', 'admins', 'settings', 'notifications', 'audit']) {
       expect(screen.getByTestId(`nav-${route}`)).toBeInTheDocument()
     }
+    // Deleted pages have no nav entries any more.
+    expect(screen.queryByTestId('nav-usage')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('nav-service-detail')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('nav-system-log')).not.toBeInTheDocument()
   })
 })
 
@@ -723,7 +730,9 @@ describe('SVG chart', () => {
   it('plots the real daily series on the dashboard', () => {
     renderAuthed('dashboard')
     expect(screen.getByTestId('dashboard-chart')).toBeInTheDocument()
-    expect(screen.getAllByTestId('chart-point')).toHaveLength(14)
+    // The dashboard now also carries the analyzer chart — scope the
+    // point count to the main trend chart.
+    expect(within(screen.getByTestId('dashboard-chart')).getAllByTestId('chart-point')).toHaveLength(14)
   })
 })
 

@@ -20,7 +20,7 @@ BILLING_CYCLES = (
 SERVICE_STATUSES = ("pending", "active", "suspended", "terminated", "action_failed")
 POLICY_ACTIONS = ("throttle", "block_internet", "shutdown_interface", "custom")
 REPORT_TYPES = ("traffic", "top_consumers", "near_quota", "restricted", "audit")
-REPORT_FORMATS = ("csv", "xlsx", "pdf")
+REPORT_FORMATS = ("csv", "json", "xlsx", "pdf")
 IFNAME_RE = (
     r"^(GigabitEthernet|TenGigabitEthernet|FastEthernet|Port-channel|Vlan)"
     r"[0-9]+(/[0-9]+){0,3}(\.[0-9]{1,4})?$"
@@ -71,6 +71,44 @@ class ServiceCreateSerializer(serializers.Serializer):
         return attrs
 
 
+class ManualServiceCreateSerializer(serializers.Serializer):
+    """Manual (non-WHMCS) service create (§6 follow-up, 2026-11-30).
+
+    The admin supplies only what a manual service has: a package, a quota
+    and a customer. Everything WHMCS-shaped is generated server-side:
+    the public_id, a 30-day period, and a sentinel whmcs_service_id in the
+    900000000+ range (see core.services_services.MANUAL_WHMCS_ID_BASE).
+    Quota is bytes via ``monthly_quota_bytes``; ``monthly_quota_gb`` is an
+    accepted alias (GB -> bytes, x1024**3). Customer is ``customer_id``
+    (an existing WHMCS client id) or ``customer_name`` (matched by display
+    name, or created as a manual customer with a sentinel client id).
+    """
+
+    origin = serializers.CharField(max_length=10, required=False, default="manual")
+    package = serializers.CharField(max_length=120)
+    monthly_quota_bytes = serializers.IntegerField(min_value=1, required=False)
+    monthly_quota_gb = serializers.DecimalField(
+        max_digits=12, decimal_places=3, min_value=0, required=False)
+    customer_id = serializers.IntegerField(min_value=1, required=False)
+    customer_name = serializers.CharField(max_length=190, required=False)
+    customer_group_id = serializers.IntegerField(min_value=1, required=False,
+                                                 allow_null=True)
+    service_profile_id = serializers.IntegerField(min_value=1, required=False,
+                                                  allow_null=True)
+    nfsen_source_id = serializers.UUIDField(required=False, allow_null=True)
+    billing_cycle = serializers.ChoiceField(choices=BILLING_CYCLES,
+                                            required=False, default="monthly")
+
+    def validate(self, attrs):
+        if attrs.get("monthly_quota_bytes") is None and attrs.get("monthly_quota_gb") is None:
+            raise serializers.ValidationError(
+                "monthly_quota_bytes or monthly_quota_gb is required")
+        if attrs.get("customer_id") is None and not (attrs.get("customer_name") or "").strip():
+            raise serializers.ValidationError(
+                "customer_id or customer_name is required")
+        return attrs
+
+
 class ServicePatchSerializer(serializers.Serializer):
     package = serializers.CharField(max_length=120, required=False)
     monthly_quota_bytes = serializers.IntegerField(min_value=1, required=False)
@@ -82,6 +120,21 @@ class ServicePatchSerializer(serializers.Serializer):
                                        required=False)
     ip_ranges = serializers.ListField(child=IpRangeInputSerializer(), max_length=64,
                                       required=False)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError(
+                "at least one property must be provided")
+        return attrs
+
+
+class DeviceUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100, required=False)
+    mgmt_ip = serializers.CharField(max_length=45, required=False)
+    mgmt_port = serializers.IntegerField(min_value=1, max_value=65535, required=False)
+    device_type = serializers.CharField(max_length=40, required=False)
+    ios_version = serializers.CharField(max_length=40, required=False, allow_null=True)
+    is_active = serializers.BooleanField(required=False)
 
     def validate(self, attrs):
         if not attrs:
@@ -133,6 +186,14 @@ class ReportExportSerializer(serializers.Serializer):
     format = serializers.ChoiceField(choices=REPORT_FORMATS)
     from_ = serializers.DateTimeField(required=False, allow_null=True)
     to_ = serializers.DateTimeField(required=False, allow_null=True)
+    customer_group_id = serializers.IntegerField(min_value=1, required=False,
+                                                 allow_null=True)
+    customer_id = serializers.IntegerField(min_value=1, required=False,
+                                           allow_null=True)
+    user_id = serializers.IntegerField(min_value=1, required=False,
+                                       allow_null=True)
+    service_id = serializers.CharField(max_length=64, required=False,
+                                       allow_null=True)
 
 
 # ---------------------------------------------------------------------------

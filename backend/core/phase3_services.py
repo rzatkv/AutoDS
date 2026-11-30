@@ -212,6 +212,8 @@ def template_create(data, admin=None):
         uuid=_uid(),
         name=data["name"],
         device_type=data.get("device_type", "cisco_ios"),
+        device_model=str(data.get("device_model") or "")[:100],
+        action=str(data.get("action") or "")[:40],
         purpose=data["purpose"],
         is_active=bool(data.get("is_active", True)),
         created_at=_now(),
@@ -235,8 +237,8 @@ def template_create(data, admin=None):
 
 
 def template_update(template, data, admin=None):
-    before = {k: getattr(template, k) for k in ("name", "purpose", "is_active") if k in data}
-    for key in ("name", "purpose", "is_active"):
+    before = {k: getattr(template, k) for k in ("name", "purpose", "is_active", "device_model", "action") if k in data}
+    for key in ("name", "purpose", "is_active", "device_model", "action"):
         if key in data:
             setattr(template, key, data[key])
     template.updated_at = _now()
@@ -246,7 +248,7 @@ def template_update(template, data, admin=None):
         version = template_add_version(
             template, data["body"], data.get("variables"), admin
         )
-    after = {k: getattr(template, k) for k in ("name", "purpose", "is_active") if k in data}
+    after = {k: getattr(template, k) for k in ("name", "purpose", "is_active", "device_model", "action") if k in data}
     _audit(admin, "template.updated", "command_template", template.id,
            before=before, after=after)
     return template, version
@@ -518,7 +520,8 @@ def policy_toggle(policy, is_active, admin=None):
 
 
 def policy_assign(policy, scope, scope_id, priority, admin=None):
-    if scope not in ("user", "customer_group", "service_profile", "global"):
+    if scope not in ("user", "customer_group", "service_profile", "global",
+                      "service", "service_group", "customer"):
         raise Phase3Error("invalid policy scope")
     if scope == "global":
         scope_id = None
@@ -581,17 +584,28 @@ def policy_assignments(policy):
 
 
 def policy_resolve(service):
-    """Priority: user > customer group > service profile > global (spec §policy)."""
-    ranks = {"user": 0, "customer_group": 1, "service_profile": 2, "global": 3}
+    """Priority (§10, extended 2026-11-30, legacy precedence preserved):
+    service (scope 'service', legacy 'user') > group (scope
+    'service_group' / 'customer_group') > inherited (scope 'customer' /
+    'service_profile') > global. Within a rank, lower priority wins."""
+    from core.models import ServiceGroupMember
+    ranks = {"user": 0, "service": 0, "service_group": 1,
+             "customer_group": 1, "customer": 2, "service_profile": 2,
+             "global": 3}
+    group_ids = set(ServiceGroupMember.objects.filter(
+        service_id=service.id).values_list("group_id", flat=True))
     candidates = []
     for row in PolicyAssignments.objects.filter(
         policy_id__is_active=True, policy_id__deleted_at__isnull=True
     ).select_related("policy_id"):
         matches = (
             (row.scope == "global")
-            or (row.scope == "user" and row.scope_id == service.id)
+            or (row.scope in ("user", "service") and row.scope_id == service.id)
             or (row.scope == "customer_group"
                 and row.scope_id == (service.customer_group_id_id or -1))
+            or (row.scope == "service_group" and row.scope_id in group_ids)
+            or (row.scope == "customer"
+                and row.scope_id == (service.customer_id_id or -1))
             or (row.scope == "service_profile"
                 and row.scope_id == (service.service_profile_id_id or -1))
         )

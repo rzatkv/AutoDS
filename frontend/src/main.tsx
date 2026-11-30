@@ -13,6 +13,7 @@ import '@fontsource/poppins/700.css'
 import '@fontsource/poppins/800.css'
 import './styles.css'
 import './login.css'
+import './settings.css'
 import App from './App'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

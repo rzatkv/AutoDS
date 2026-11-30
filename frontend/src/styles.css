@@ -551,6 +551,14 @@ table th {
 .chart-title-icon svg { width: 16px; height: 16px; }
 .dashboard-empty { text-align: center; padding: 24px 12px; color: var(--muted); }
 .stat-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+/* Capped dashboard lists (user, 2026-11-30): the list container's
+ * max-height is set at runtime by useCappedList to exactly N rows, so
+ * the rest scrolls inside the widget instead of growing it. Thin
+ * scrollbar; a capped table keeps its header visible while scrolling. */
+.widget-list-scroll { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.widget-list-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.widget-list-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+.widget-list-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 .stat-row {
   display: flex;
   justify-content: space-between;
@@ -616,6 +624,34 @@ table th {
   margin: 0 auto;
   align-items: start;
   width: 100%;
+}
+/* Two-column Profile on desktop (user, 2026-11-30): EXPLICIT placement
+ * via grid-template-areas, so the visual arrangement does not depend on
+ * DOM order (which stays profile → 2FA → connected → change password):
+ * column 1 = Profile (row 1) + Change password (row 2), column 2 =
+ * Two-factor authentication (row 1) + Connected accounts (row 2), so
+ * Connected sits VISUALLY directly below 2FA in the same column.
+ * Single column only below 900px (phone). */
+@media (min-width: 900px) {
+  .profile-cards {
+    grid-template-columns: 1fr 1fr;
+    /* Spanned areas (not a plain 2-row grid): a plain "profile twofa" /
+     * "password connected" grid shares row 1 across columns, so row 1
+     * takes the taller Profile card's height and Connected ends up a
+     * large void below 2FA. Spanning lets each column stack on its own:
+     * Profile rows 1-2, 2FA row 1, Connected rows 2-3 (its top is row 2's
+     * top = 2FA's bottom + gap), Change password rows 3-4. */
+    grid-template-areas:
+      "profile twofa"
+      "profile connected"
+      "password connected"
+      "password .";
+    max-width: 1120px;
+  }
+  .profile-cards [data-testid="profile-card"] { grid-area: profile; }
+  .profile-cards [data-testid="twofa-section"] { grid-area: twofa; }
+  .profile-cards [data-testid="connected-accounts-section"] { grid-area: connected; }
+  .profile-cards [data-testid="change-password-section"] { grid-area: password; }
 }
 .profile-card { padding: 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .profile-card h3 { text-align: center; margin-bottom: 4px; }
@@ -750,7 +786,14 @@ table th {
 .layout-bottomnav { display: none; }
 .layout-content { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding: 16px 20px; display: flex; flex-direction: column; }
 .layout-content > .page-enter { flex: 1; min-height: auto; min-width: 0; display: flex; flex-direction: column; }
-.page-grid { /* grid utilities come from the Tailwind classes on the element */ }
+/* Grid stretch fix (user report 2026-11-30, same defect as LMP): a grid's
+   default align-items is stretch, so every card in a row took the row's
+   (tallest card's) height — measured on the dashboard at 1280px the
+   alerts card carried 52px and the reports card 88px (fa) / 184px (en)
+   of empty space below its content. align-items:start makes each card
+   end right after its own content. Applies to every page, since Layout
+   renders all pages in .page-grid. */
+.page-grid { align-items: start; /* grid utilities come from the Tailwind classes on the element */ }
 /* Grid blowout guard (services table clip at ~886px): a grid item's
    default min-width:auto is its content's min-content width, so a wide
    table (nowrap headers/cells) forces the .col-span-full item wider
@@ -830,6 +873,7 @@ table th {
   .layout-content { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0)); }
   .layout-topbar { padding: 10px 12px; gap: 8px; }
   .layout-topbar-right { gap: 4px; }
+  .header-cal-bell-group { gap: 4px; }
 }
 @media (max-width: 640px) {
   .layout-demo-badge { display: none; }
@@ -1140,6 +1184,111 @@ table th {
   cursor: pointer;
 }
 .notif-view-all:hover:not(:disabled) { box-shadow: var(--shadow); transform: none; }
+
+/* Header calendar popover (user, 2026-11-30): small anchored dropdown,
+ * same glass panel treatment as .notif-panel. The calendar button sits
+ * immediately LEFT of the bell in BOTH directions: the two buttons live
+ * in a dir="ltr" flex group so their visual order never flips. */
+.header-cal-bell-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.cal-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 38px; flex-shrink: 0; }
+.cal-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px; height: 38px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: none;
+  cursor: pointer;
+}
+.cal-btn:hover:not(:disabled) { box-shadow: var(--shadow); transform: none; }
+.cal-panel {
+  position: fixed;
+  width: min(340px, calc(100vw - 24px));
+  max-height: 80vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  z-index: 300;
+  animation: fadeIn 0.2s ease;
+  background: var(--glass-menu);
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  color: var(--text);
+}
+.cal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.cal-title { flex: 1; text-align: center; font-size: 15px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-nav-btn {
+  flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0;
+  border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); cursor: pointer; box-shadow: none;
+}
+.cal-nav-btn:hover:not(:disabled) { box-shadow: var(--shadow); transform: none; }
+.cal-today-btn {
+  flex-shrink: 0; white-space: nowrap;
+  background: transparent; color: var(--accent);
+  padding: 4px 6px; font-size: 12px; font-weight: 700; box-shadow: none;
+}
+.cal-systems { display: flex; gap: 6px; margin-bottom: 8px; }
+.cal-chip {
+  flex: 1; padding: 6px 4px; font-size: 13px; font-weight: 600;
+  border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); cursor: pointer; box-shadow: none;
+}
+.cal-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cal-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); margin-bottom: 2px; }
+.cal-weekday { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding: 4px 0; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-day {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  aspect-ratio: 1;
+  padding: 0; font-size: 13px; font-weight: 600;
+  border-radius: 10px; border: 1px solid transparent;
+  background: transparent; color: var(--text); cursor: pointer; box-shadow: none;
+}
+.cal-day:hover:not(:disabled) { background: var(--surface-2); box-shadow: none; transform: none; }
+.cal-day.out { color: var(--muted-2); font-weight: 400; }
+.cal-day.today { border-color: var(--accent); }
+.cal-day.selected { background: var(--accent); color: #fff; }
+.cal-day.selected.out { opacity: 0.65; }
+.cal-dot {
+  position: absolute; bottom: 3px; left: 50%;
+  transform: translateX(-50%);
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--accent);
+}
+.cal-day.selected .cal-dot { background: #fff; }
+.cal-occasions { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; }
+.cal-occasions strong { display: block; margin-bottom: 4px; font-size: 14px; }
+.cal-occasions ul { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 2px; }
+.cal-no-occasion { margin: 0; color: var(--muted); }
+.cal-converter { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.cal-converter-title { display: block; font-size: 14px; margin-bottom: 8px; }
+.cal-converter-inputs { display: flex; align-items: flex-end; gap: 6px; margin-top: 8px; }
+.cal-converter-inputs label { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+.cal-converter-inputs input {
+  width: 100%; min-width: 0; padding: 7px 8px;
+  border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-size: 14px;
+}
+.cal-convert-btn {
+  flex-shrink: 0; padding: 8px 12px; font-size: 13px; font-weight: 700;
+  border-radius: 10px; border: none; background: var(--accent); color: #fff; cursor: pointer; box-shadow: none;
+}
+.cal-error { margin: 8px 0 0; font-size: 13px; color: var(--danger); }
+.cal-converter-results { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.cal-converter-results li span { color: var(--muted); }
 
 /* ---- global search in the topbar (LMP GlobalSearch.css) */
 .layout-search { flex: 1; min-width: 0; display: flex; }
@@ -1504,7 +1653,16 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
  * Opacity is deliberately low and dimmer in dark mode, so text stays
  * crisp above it on the existing glass surfaces + backdrop blur.
  * The login page keeps its own drifting orbs (login.css) on top of
- * this layer; the reset page uses the login styles too. */
+ * this layer; the reset page uses the login styles too.
+ * §20 (2026-11-30): the first version was technically animating but
+ * VISUALLY static — pixel sampling on the dashboard measured a
+ * mean-abs-diff of 0.251/255 over 10s (login orbs: 1.043, max 215).
+ * Causes: 28–38s cycles with tiny deltas, opacities 0.09–0.20, and
+ * blob-1 parked behind the sidebar (logical inset-inline-start put it
+ * on the sidebar side in RTL). Fix: ~2x faster cycles, ~2x larger
+ * drift, higher opacities, and PHYSICAL left positions so every blob
+ * sits in the content area in both directions (the sidebar occupies
+ * the inline-start ~22%). */
 .app-bg {
   position: fixed;
   inset: 0;
@@ -1520,38 +1678,38 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 }
 .app-bg-blob-1 {
   width: 44vw; height: 44vw; min-width: 320px; min-height: 320px;
-  background: #c1165e; opacity: 0.20;
-  top: -12%; inset-inline-start: -8%;
-  animation: app-bg-drift-a 32s ease-in-out infinite alternate;
+  background: #c1165e; opacity: 0.28;
+  top: -12%; left: 24%;
+  animation: app-bg-drift-a 16s ease-in-out infinite alternate;
 }
 .app-bg-blob-2 {
   width: 38vw; height: 38vw; min-width: 300px; min-height: 300px;
-  background: #6d5df6; opacity: 0.18;
-  bottom: -18%; inset-inline-end: -6%;
-  animation: app-bg-drift-b 38s ease-in-out infinite alternate-reverse;
+  background: #6d5df6; opacity: 0.26;
+  bottom: -18%; left: 42%;
+  animation: app-bg-drift-b 20s ease-in-out infinite alternate-reverse;
 }
 .app-bg-blob-3 {
   width: 26vw; height: 26vw; min-width: 220px; min-height: 220px;
-  background: #8ed8ff; opacity: 0.14;
-  top: 45%; inset-inline-start: 55%;
-  animation: app-bg-drift-c 28s ease-in-out infinite alternate;
+  background: #8ed8ff; opacity: 0.22;
+  top: 45%; left: 26%;
+  animation: app-bg-drift-c 14s ease-in-out infinite alternate;
 }
 @keyframes app-bg-drift-a {
   from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(6vw, -4vh, 0) scale(1.15); }
+  to { transform: translate3d(10vw, -7vh, 0) scale(1.25); }
 }
 @keyframes app-bg-drift-b {
   from { transform: translate3d(0, 0, 0) scale(1.05); }
-  to { transform: translate3d(-5vw, 5vh, 0) scale(0.95); }
+  to { transform: translate3d(-9vw, 8vh, 0) scale(0.9); }
 }
 @keyframes app-bg-drift-c {
-  from { transform: translate3d(0, 0, 0) scale(1); opacity: 0.14; }
-  to { transform: translate3d(-4vw, -6vh, 0) scale(1.2); opacity: 0.2; }
+  from { transform: translate3d(0, 0, 0) scale(1); opacity: 0.22; }
+  to { transform: translate3d(-7vw, -9vh, 0) scale(1.3); opacity: 0.3; }
 }
 /* Dark mode: dimmer blobs — the dark base (#111827) needs less. */
-[data-theme='dark'] .app-bg-blob-1 { opacity: 0.14; }
-[data-theme='dark'] .app-bg-blob-2 { opacity: 0.12; }
-[data-theme='dark'] .app-bg-blob-3 { opacity: 0.09; }
+[data-theme='dark'] .app-bg-blob-1 { opacity: 0.22; }
+[data-theme='dark'] .app-bg-blob-2 { opacity: 0.2; }
+[data-theme='dark'] .app-bg-blob-3 { opacity: 0.16; }
 /* Reduced motion: still frame, no drift. */
 @media (prefers-reduced-motion: reduce) {
   .app-bg-blob { animation: none; }

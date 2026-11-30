@@ -288,3 +288,87 @@ describe('layout CSS guards (structural)', () => {
     expect(css).toContain('.table-wrap td.nowrap { white-space: normal; }')
   })
 })
+
+describe('server-side theme sync (§17)', () => {
+  const fetchMock = vi.fn()
+  const prefsResponse = {
+    theme_mode: 'light',
+    theme_preset: 'sunset',
+    theme_custom: { accent: '#EA580C', accent2: '#DC2626', bg: '#FFF7ED', surface: '#FFFFFF' },
+  }
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    window.localStorage.clear()
+    document.documentElement.removeAttribute('data-preset')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    window.localStorage.clear()
+  })
+
+  function realMode() {
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubGlobal('fetch', fetchMock)
+    window.localStorage.setItem('autods.token', 'test-token')
+  }
+
+  it('syncThemeFromServer applies the server theme and returns true', async () => {
+    realMode()
+    fetchMock.mockResolvedValue({ ok: true, json: async () => prefsResponse })
+    const { syncThemeFromServer } = await import('../theme')
+    const applied = await syncThemeFromServer()
+    expect(applied).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/users/me/preferences')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.dataset.preset).toBe('sunset')
+    expect(window.localStorage.getItem('autods.theme.mode')).toBe('light')
+    expect(window.localStorage.getItem('autods.theme.preset')).toBe('sunset')
+  })
+
+  it('syncThemeFromServer returns false and keeps the local theme when the fetch fails', async () => {
+    realMode()
+    fetchMock.mockRejectedValue(new Error('offline'))
+    const { applyThemeFull, syncThemeFromServer } = await import('../theme')
+    applyThemeFull('dark', 'ocean', { accent: '#0284C7', accent2: '#0369A1', bg: '#F0F9FF', surface: '#FFFFFF' })
+    // The apply above must NOT have pushed: the fetch mock rejects.
+    const applied = await syncThemeFromServer()
+    expect(applied).toBe(false)
+    expect(document.documentElement.dataset.preset).toBe('ocean')
+    expect(window.localStorage.getItem('autods.theme.preset')).toBe('ocean')
+  })
+
+  it('sync does nothing without a token or in mock/demo mode', async () => {
+    const { syncThemeFromServer, syncThemeToServer, applyThemeFull } = await import('../theme')
+    // No token at all.
+    expect(await syncThemeFromServer()).toBe(false)
+    syncThemeToServer()
+    // Mock mode on + token present: still no server call.
+    window.localStorage.setItem('autods.token', 'test-token')
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await syncThemeFromServer()).toBe(false)
+    syncThemeToServer()
+    applyThemeFull('dark', 'forest', { accent: '#16A34A', accent2: '#15803D', bg: '#F0FDF4', surface: '#FFFFFF' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('applyThemeFull pushes the new theme to the server in real mode', async () => {
+    realMode()
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) })
+    const { applyThemeFull } = await import('../theme')
+    applyThemeFull('dark', 'forest', { accent: '#16A34A', accent2: '#15803D', bg: '#F0FDF4', surface: '#FFFFFF' })
+    // The PUT is fire-and-forget; flush the microtask queue.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/v1/users/me/preferences')
+    expect(init.method).toBe('PUT')
+    const body = JSON.parse(String(init.body))
+    expect(body.theme_mode).toBe('dark')
+    expect(body.theme_preset).toBe('forest')
+    expect(body.theme_custom.accent).toBe('#16A34A')
+  })
+})

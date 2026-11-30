@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bell, FileText, Gauge, Server } from 'lucide-react'
 import { formatBytes, t } from '../i18n'
 import { useApp } from '../context'
@@ -44,6 +44,73 @@ export function useLiveQuery<T>(path: string, fallback: T) {
     error: error ?? null,
     retry: refresh,
   }
+}
+
+/** Dashboard widget row cap (user, 2026-11-30): list widgets show this
+ * many rows, the rest scrolls inside the widget. Admin-controllable via
+ * Settings → «تنظیمات ویجت‌ها» (GET/PUT /settings/widgets), default 5.
+ * Clamped to 1..20 so a bad value can never hide a list entirely or
+ * uncap it. Read with the same live query as every other widget, so a
+ * save in Settings applies on the next dashboard mount / live tick. */
+export const DEFAULT_WIDGET_ROWS = 5
+export const MAX_WIDGET_ROWS = 20
+
+export function useWidgetRows(): number {
+  const { data } = useLiveQuery<{ rows_visible: number }>('/settings/widgets', {
+    rows_visible: DEFAULT_WIDGET_ROWS,
+  })
+  const rows = Math.floor(data.rows_visible ?? DEFAULT_WIDGET_ROWS)
+  if (!Number.isFinite(rows)) return DEFAULT_WIDGET_ROWS
+  return Math.min(MAX_WIDGET_ROWS, Math.max(1, rows))
+}
+
+/** Caps a list container at exactly `rows` visible rows: measures the
+ * bottom of the Nth row with getBoundingClientRect and sets a max-height
+ * to it, so the Nth row ends exactly at the container's bottom edge and
+ * anything beyond it scrolls inside (see .widget-list-scroll). The Nth
+ * row is measured directly — NOT extrapolated from a row pitch — because
+ * rows can have mixed heights (e.g. service-status rows wrap to one or
+ * two lines by content: measured 70px vs 38px in en, where a pitch
+ * extrapolation overshot the real 5-row height and disabled scrolling).
+ * `itemCount` re-triggers the measure when async data arrives; a
+ * ResizeObserver on the container AND its rows re-measures on font /
+ * wrap changes. `rowSelector` measures inner rows instead of direct
+ * children (e.g. 'tbody tr' for a table wrapped in .table-wrap).
+ * Returns a ref + style for the container; when there are no more than
+ * `rows` rows (or nothing is measurable yet, or jsdom where layout is
+ * 0) no style is set and the list renders uncapped. */
+export function useCappedList<T extends HTMLElement>(rows: number, itemCount: number, rowSelector?: string) {
+  const ref = useRef<T | null>(null)
+  const [cap, setCap] = useState<number | undefined>(undefined)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || itemCount === 0) { setCap(undefined); return }
+    const measure = () => {
+      const container = el.getBoundingClientRect()
+      const nodes = rowSelector
+        ? Array.from(el.querySelectorAll(rowSelector))
+        : Array.from(el.children)
+      const visible = (nodes as HTMLElement[]).filter((n) => n.getBoundingClientRect().height > 0)
+      // Nothing beyond the cap to hide — leave the list uncapped.
+      if (visible.length <= rows) { setCap(undefined); return }
+      const nth = visible[rows - 1].getBoundingClientRect()
+      if (nth.height <= 0) return
+      // Border-box max-height: Nth row bottom (incl. any chrome above
+      // it, e.g. a table caption + header) relative to the container top.
+      setCap(Math.round(nth.bottom - container.top))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    const nodes = rowSelector ? el.querySelectorAll(rowSelector) : el.children
+    Array.from(nodes).forEach((n) => ro.observe(n as Element))
+    return () => ro.disconnect()
+  }, [rows, itemCount, rowSelector])
+  const style: CSSProperties | undefined = cap === undefined
+    ? undefined
+    : { maxHeight: `${cap}px`, overflowY: 'auto' as const }
+  return { ref, style }
 }
 
 /** Glass card with an LMP-style centred title: a 28px gradient icon
@@ -99,9 +166,11 @@ export function UsageWidget() {
     service_id: 0, public_id: 'ALL', quota_bytes: 0, used_bytes: 0,
     remaining_bytes: 0, used_percent: 0, is_incomplete: false,
   })
+  const rows = useWidgetRows()
+  const cap = useCappedList<HTMLDListElement>(rows, 4)
   return (
     <Card title={t(lang, 'usage')} icon={<Gauge size={16} />} testId="usage-widget">
-      <dl className="stat-list">
+      <dl ref={cap.ref} style={cap.style} className="stat-list widget-list-scroll">
         <div className="stat-row">
           <dt>{t(lang, 'totalQuota')}</dt>
           <dd data-testid="usage-quota">{formatBytes(data.quota_bytes, lang)}</dd>
@@ -138,12 +207,14 @@ export function AlertsWidget() {
   const { lang } = useApp()
   const { data } = useLiveQuery<{ alerts: Alert[] }>('/usage/alerts', { alerts: [] })
   const [selected, setSelected] = useState<Alert | null>(null)
+  const rows = useWidgetRows()
+  const cap = useCappedList<HTMLUListElement>(rows, data.alerts.length)
   return (
     <Card title={t(lang, 'alerts')} icon={<Bell size={16} />} testId="alerts-widget">
       {data.alerts.length === 0 ? (
         <p data-testid="no-alerts" className="dashboard-empty">{t(lang, 'noAlerts')}</p>
       ) : (
-        <ul className="alert-list">
+        <ul ref={cap.ref} style={cap.style} className="alert-list widget-list-scroll">
           {data.alerts.map((alert) => (
             <li key={alert.id}>
               <button
@@ -170,9 +241,11 @@ export function ServiceStatusWidget() {
     '/services', { services: [] },
   )
   const [selected, setSelected] = useState<ServiceItem | null>(null)
+  const rows = useWidgetRows()
+  const cap = useCappedList<HTMLUListElement>(rows, data.services.length)
   return (
     <Card title={t(lang, 'serviceStatus')} icon={<Server size={16} />} testId="service-status-widget">
-      <ul className="service-status-list">
+      <ul ref={cap.ref} style={cap.style} className="service-status-list widget-list-scroll">
         {data.services.map((service) => (
           <li key={service.public_id}>
             <button
@@ -219,10 +292,12 @@ export function ReportsWidget() {
   const { data } = useLiveQuery<{ rows: Array<{ period: string; bytes_total: number }> }>(
     '/reports/usage', { rows: [] },
   )
+  const rows = useWidgetRows()
+  const cap = useCappedList<HTMLUListElement>(rows, data.rows.length)
   return (
     <Card title={t(lang, 'reports')} icon={<FileText size={16} />} testId="reports-widget">
-      <ul className="stat-list">
-        {data.rows.slice(0, 5).map((row) => (
+      <ul ref={cap.ref} style={cap.style} className="stat-list widget-list-scroll">
+        {data.rows.map((row) => (
           <li key={row.period} className="stat-row">
             <span>{row.period}</span>
             <span>{formatBytes(row.bytes_total, lang)}</span>

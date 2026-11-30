@@ -423,6 +423,31 @@ def _deliver_email_event(event, payload):
     return True
 
 
+def _record_sent_delivery(event, payload):
+    """§4: write one row to the sent-notification log for every delivery
+    (real SMTP or Mock). Only email/sms channels with a service id are
+    logged; failures are not (they stay pending/failed in the outbox)."""
+    from core.models_generated import Services
+    from core.services_new import record_notification_delivery
+
+    channel = payload.get("channel_type")
+    service_id = payload.get("service_id")
+    if channel not in ("email", "sms") or not service_id:
+        return
+    try:
+        service = Services.objects.filter(id=int(service_id)).first()
+    except (TypeError, ValueError):
+        return
+    if service is None:
+        return
+    try:
+        record_notification_delivery(
+            service, channel, title=str(payload.get("subject") or "")[:200])
+    except Exception:
+        # The sent-log must never break delivery itself.
+        pass
+
+
 def dispatch_notifications(limit=20):
     """Deliver due notifications: email-channel events go out over the
     configured SMTP server when one exists (see _deliver_email_event);
@@ -452,6 +477,7 @@ def dispatch_notifications(limit=20):
         event.save(update_fields=["status", "lease_until"])
         payload = event.payload
         if payload.get("channel_type") == "email" and _deliver_email_event(event, payload):
+            _record_sent_delivery(event, payload)
             processed.append(event)
             continue
         log_system(
@@ -465,6 +491,7 @@ def dispatch_notifications(limit=20):
         event.sent_at = timezone.now()
         event.lease_until = None
         event.save(update_fields=["status", "sent_at", "lease_until"])
+        _record_sent_delivery(event, payload)
         processed.append(event)
     return processed, stale
 

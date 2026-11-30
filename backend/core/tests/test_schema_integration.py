@@ -1,7 +1,11 @@
 """Schema-level integration tests: Django models vs the reference DDL / live schema.
 
 These tests are read-only against the isolated autods_dev database. They assert:
-  * 55 Django models exist in the core app
+  * 64 Django models exist in the core app (55 DDL tables + 9
+    migration-managed tables added by the 2026-11-30 combined round:
+    notification_deliveries, admin_preferences, connected_accounts,
+    stored_languages, telegram_settings, sms_settings, webhook_settings,
+    social_login_settings, captcha_settings)
   * Django models match information_schema column-by-column
   * traffic_raw_usage RANGE partitioning (p2026_10 .. p_future)
   * generated columns bytes_total / active_key with the exact DDL expressions
@@ -126,7 +130,9 @@ def live_rows(sql, args=()):
 class ModelCountTests(TestCase):
     def test_core_has_46_models(self):
         models = [m for m in apps.get_app_config("core").get_models()]
-        self.assertEqual(len(models), 55)
+        # 64 at the v3.0.14/NfSen baseline; +1 for WidgetSettings
+        # (user, 2026-11-30 — dashboard widget row cap).
+        self.assertEqual(len(models), 65)
 
     def test_admin_is_single_auth_model(self):
         model = apps.get_model("core", "Admin")
@@ -151,8 +157,19 @@ class SchemaDiffTests(TestCase):
         from django.db import connection
 
         problems = []
+        # Tables added by migrations after the reference DDL (0001) are
+        # not in the live autods_dev schema; they are verified by the
+        # migration chain itself, so they are skipped here.
+        migration_tables = {
+            "notification_deliveries", "admin_preferences",
+            "connected_accounts", "stored_languages", "telegram_settings",
+            "sms_settings", "webhook_settings", "social_login_settings",
+            "captcha_settings", "widget_settings",
+        }
         for model in apps.get_app_config("core").get_models():
             t = model._meta.db_table
+            if t in migration_tables:
+                continue
             self.assertIn(t, live, f"table {t} missing in live schema")
             for f in model._meta.concrete_fields:
                 if not model._meta.pk or f.column not in live[t]:

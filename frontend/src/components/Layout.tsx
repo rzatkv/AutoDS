@@ -2,13 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom'
 import {
   Bell, ChevronDown, ClipboardList, Cpu, FileText,
-  Gauge, Globe, KeyRound, Layers, LayoutDashboard, LogOut, Moon, Radio, ScrollText, Server,
-  ServerCog, Settings, ShieldCheck, SlidersHorizontal, Sun, Terminal,
+  Globe, KeyRound, Layers, LayoutDashboard, LogOut, Moon, Radio, ScrollText, Server,
+  Settings, ShieldCheck, SlidersHorizontal, Sun,
   User, Users,
 } from 'lucide-react'
 import { useApp, type Route } from '../context'
 import { isDemoMode } from '../config'
-import { t, type Lang, type TranslationKey } from '../i18n'
+import { listCustomLanguages, t, type Lang, type TranslationKey } from '../i18n'
 import { LiveBadge } from '../live/LiveBadge'
 import { useLive } from '../live/LiveProvider'
 import {
@@ -17,6 +17,7 @@ import {
 } from '../theme'
 import { useLiveQuery } from './widgets'
 import { AlertDetailModal } from './Modal'
+import { CalendarButton } from './CalendarPopover'
 import type { Alert, ServiceItem } from '../mockData'
 
 /**
@@ -57,21 +58,19 @@ const ROUTE_ICONS: Record<Route, ReactNode> = {
   login: <User size={18} />,
   dashboard: <LayoutDashboard size={18} />,
   services: <Server size={18} />,
-  usage: <Gauge size={18} />,
   reports: <FileText size={18} />,
   profile: <User size={18} />,
   nfsen: <Radio size={18} />,
   templates: <ClipboardList size={18} />,
   policies: <ShieldCheck size={18} />,
-  'service-detail': <ServerCog size={18} />,
   customers: <Users size={18} />,
   'service-groups': <Layers size={18} />,
   devices: <Cpu size={18} />,
   admins: <Users size={18} />,
   settings: <Settings size={18} />,
+  'api-docs': <FileText size={18} />,
   notifications: <Bell size={18} />,
   audit: <ScrollText size={18} />,
-  'system-log': <Terminal size={18} />,
   // Public route, never in the nav — the Record still needs the key.
   'reset-password': <KeyRound size={18} />,
 }
@@ -79,21 +78,19 @@ const ROUTE_ICONS: Record<Route, ReactNode> = {
 const GROUPS: NavGroup[] = [
   {
     id: 'overview', labelKey: 'navOverview', icon: <LayoutDashboard size={18} />,
-    routes: ['dashboard', 'usage', 'reports', 'notifications', 'audit'],
+    routes: ['dashboard', 'reports', 'notifications', 'audit'],
     items: [
       { route: 'dashboard', labelKey: 'dashboard' },
-      { route: 'usage', labelKey: 'usageAlerts' },
       { route: 'reports', labelKey: 'reports' },
       { route: 'notifications', labelKey: 'notifications' },
-      { route: 'audit', labelKey: 'auditLog' },
+      { route: 'audit', labelKey: 'activityHistory' },
     ],
   },
   {
     id: 'services', labelKey: 'navServicesGroup', icon: <Server size={18} />,
-    routes: ['services', 'service-detail', 'customers', 'service-groups', 'devices', 'nfsen'],
+    routes: ['services', 'customers', 'service-groups', 'devices', 'nfsen'],
     items: [
       { route: 'services', labelKey: 'services' },
-      { route: 'service-detail', labelKey: 'serviceDetail' },
       { route: 'customers', labelKey: 'customers' },
       { route: 'service-groups', labelKey: 'serviceGroups' },
       { route: 'devices', labelKey: 'devices' },
@@ -102,18 +99,18 @@ const GROUPS: NavGroup[] = [
   },
   {
     id: 'management', labelKey: 'navManagement', icon: <SlidersHorizontal size={18} />,
-    routes: ['templates', 'policies', 'admins', 'system-log'],
+    routes: ['templates', 'policies', 'admins'],
     items: [
       { route: 'templates', labelKey: 'commandTemplates' },
       { route: 'policies', labelKey: 'policies' },
       { route: 'admins', labelKey: 'adminsRoles' },
-      { route: 'system-log', labelKey: 'systemLog' },
     ],
   },
 ]
 
 const TOP_LEVEL: NavItem[] = [
   { route: 'settings', labelKey: 'settings' },
+  { route: 'api-docs', labelKey: 'apiDocs' },
   { route: 'profile', labelKey: 'profile' },
 ]
 
@@ -121,7 +118,7 @@ const TOP_LEVEL: NavItem[] = [
 const BOTTOM_NAV: NavItem[] = [
   { route: 'dashboard', labelKey: 'dashboard' },
   { route: 'services', labelKey: 'services' },
-  { route: 'usage', labelKey: 'usageAlerts' },
+  { route: 'reports', labelKey: 'reports' },
   { route: 'notifications', labelKey: 'notifications' },
   { route: 'settings', labelKey: 'settings' },
 ]
@@ -156,12 +153,22 @@ function useDismissOnOutsideOrEscape(
 export function LanguageToggle() {
   const { lang, setLang } = useApp()
   const [open, setOpen] = useState(false)
+  const [customVersion, setCustomVersion] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
   useDismissOnOutsideOrEscape(open, rootRef, () => setOpen(false))
+  // Re-read the managed list when a custom language is registered or
+  // removed (Settings, or the boot fetch in context.tsx).
+  useEffect(() => {
+    const onChange = () => setCustomVersion((value) => value + 1)
+    window.addEventListener('autods-language-change', onChange)
+    return () => window.removeEventListener('autods-language-change', onChange)
+  }, [])
   const options: { code: Lang; name: string }[] = [
     { code: 'fa', name: 'فارسی' },
     { code: 'en', name: 'English' },
+    ...listCustomLanguages().map((language) => ({ code: language.code as Lang, name: language.name })),
   ]
+  void customVersion
   return (
     <div className="language-menu" ref={rootRef}>
       <button
@@ -746,7 +753,10 @@ export function Layout({ children }: { children: ReactNode }) {
               lastUpdated={lastUpdated}
               live={live}
             />
-            <NotificationsBell />
+            <div dir="ltr" className="header-cal-bell-group">
+              <CalendarButton />
+              <NotificationsBell />
+            </div>
             <ThemeToggle />
             <LanguageToggle />
             <ProfileMenu />

@@ -182,12 +182,13 @@ export function AlertDetailModal({ alert, onClose }: {
 }
 
 /** One service, full details: quota, used, remaining, used percent
- * with a progress bar, status — plus a shortcut to its full page. */
+ * with a progress bar, status. (The separate service-detail page was
+ * removed in the dedup-ux round; this popup is the detail view now.) */
 export function ServiceDetailModal({ service, onClose }: {
   service: ServiceItem
   onClose: () => void
 }) {
-  const { lang, navigate } = useApp()
+  const { lang } = useApp()
   const used = service.used_bytes ?? 0
   const remaining = Math.max(0, service.monthly_quota_bytes - used)
   const percent = usedPercentOf(service)
@@ -242,14 +243,6 @@ export function ServiceDetailModal({ service, onClose }: {
         />
       </div>
       <div className="modal-actions">
-        <button
-          type="button"
-          data-testid="service-modal-full-page"
-          className="btn-ghost"
-          onClick={() => { onClose(); navigate('service-detail') }}
-        >
-          {t(lang, 'viewFullPage')}
-        </button>
         <button type="button" className="btn-primary" onClick={onClose}>
           {t(lang, 'close')}
         </button>

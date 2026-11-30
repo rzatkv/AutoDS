@@ -1,0 +1,202 @@
+import { apiDelete, apiPost } from '../api'
+import { Modal } from '../components/Modal'
+import { useLiveQuery } from '../components/widgets'
+import { useApp } from '../context'
+import { t } from '../i18n'
+import { EmptyState, LoadState, PageIntro } from './shared'
+import { useState } from 'react'
+
+
+type GroupRow = {
+  id: number; name: string; description: string; default_policy_id: number | null
+  default_policy_name: string | null; member_count: number; is_active: boolean
+}
+
+
+export function ServiceGroupsPage() {
+  const { lang } = useApp()
+  const groups = useLiveQuery<{ groups: GroupRow[] }>('/service-groups', { groups: [] })
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const detail = useLiveQuery<{
+    group: (GroupRow & {
+      members: Array<{ id: number; public_id: string; package: string; status: string }>
+    }) | null
+  }>(selectedId === null ? '' : `/service-groups/${selectedId}`, { group: null })
+  const [createOpen, setCreateOpen] = useState(false)
+  const [groupName, setGroupName] = useState('')
+  const [groupDesc, setGroupDesc] = useState('')
+  const [groupPolicy, setGroupPolicy] = useState('')
+  const [created, setCreated] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [memberServiceId, setMemberServiceId] = useState('')
+  // Effective action: the first member's resolved action shows which
+  // level wins — the service's own, the group's default, or inherited.
+  const firstMemberId = detail.data.group?.members[0]?.id ?? 0
+  const effective = useLiveQuery<{
+    level: string
+    policy: { id: number; name: string; action: string } | null
+    steps: Array<{ id: number; step_order: number; kind: string }>
+  }>(firstMemberId === 0 ? '' : `/services/${firstMemberId}/effective-action`, { level: 'none', policy: null, steps: [] })
+  const levelKey: Record<string, 'levelService' | 'levelGroup' | 'levelInherited' | 'levelNone'> = {
+    service: 'levelService', group: 'levelGroup', inherited: 'levelInherited', none: 'levelNone',
+  }
+  async function run(action: () => Promise<unknown>) {
+    setNotice(null)
+    try {
+      await action()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
+  return (
+    <>
+      <PageIntro title={t(lang, 'serviceGroups')} />
+      <div className="col-span-full">
+        <LoadState loading={groups.loading} error={groups.error} onRetry={groups.retry} />
+        {!groups.loading && !groups.error && (
+          groups.data.groups.length === 0 ? (
+            <EmptyState testId="groups-table-empty" />
+          ) : (
+            <div className="table-wrap">
+              <table data-testid="groups-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t(lang, 'groupName')}</th>
+                    <th scope="col">{t(lang, 'description')}</th>
+                    <th scope="col">{t(lang, 'defaultPolicy')}</th>
+                    <th scope="col">{t(lang, 'members')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {groups.data.groups.map((group) => (
+                    <tr key={group.id} onClick={() => setSelectedId(group.id)} className="table-row-clickable">
+                      <td>{group.name}</td>
+                      <td>{group.description}</td>
+                      <td>{group.default_policy_name ?? t(lang, 'noPolicy')}</td>
+                      <td>{group.member_count}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+        <div className="toolbar">
+          <button data-testid="group-create" type="button" onClick={() => setCreateOpen(true)}
+            className="btn-primary">{t(lang, 'createGroup')}</button>
+        </div>
+        {created && <p data-testid="group-created" className="success-message">{t(lang, 'groupCreated')}</p>}
+        {notice && <p data-testid="group-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
+      </div>
+      {selectedId !== null && detail.data.group && (
+        <div className="col-span-full glass-card chart-card">
+          <h3 className="chart-title">{detail.data.group.name}</h3>
+          <LoadState loading={detail.loading} error={detail.error} onRetry={detail.retry} />
+          {!detail.loading && !detail.error && (
+            <>
+              <p data-testid="effective-action" className="settings-meta">
+                {t(lang, 'effectiveAction')}: {t(lang, levelKey[effective.data.level] ?? 'levelNone')}
+                {effective.data.policy ? ` — ${effective.data.policy.name}` : ''}
+                {effective.data.steps.length > 0 ? ` (${effective.data.steps.map((s) => s.kind).join(' → ')})` : ''}
+              </p>
+              <div className="table-wrap">
+                <table data-testid="group-members-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t(lang, 'service')}</th>
+                      <th scope="col">{t(lang, 'package')}</th>
+                      <th scope="col">{t(lang, 'status')}</th>
+                      <th scope="col"><span className="sr-only">{t(lang, 'details')}</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.data.group.members.map((member) => (
+                      <tr key={member.id}>
+                        <td className="key-cell">{member.public_id}</td>
+                        <td>{member.package}</td>
+                        <td>{member.status}</td>
+                        <td>
+                          <button type="button" data-testid={`member-remove-${member.id}`}
+                            onClick={() => run(async () => {
+                              await apiDelete(`/service-groups/${selectedId}/members/${member.id}`)
+                              detail.retry()
+                              groups.retry()
+                            })}
+                            className="btn-ghost btn-compact">{t(lang, 'removeMember')}</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="toolbar">
+                <input data-testid="member-service-id" value={memberServiceId}
+                  onChange={(event) => setMemberServiceId(event.target.value)}
+                  inputMode="numeric" placeholder={t(lang, 'service')} />
+                <button data-testid="member-add" type="button"
+                  onClick={() => run(async () => {
+                    await apiPost(`/service-groups/${selectedId}/members`, { service_id: Number(memberServiceId) })
+                    detail.retry()
+                    groups.retry()
+                  })}
+                  className="btn-primary">{t(lang, 'addMember')}</button>
+                <button data-testid="group-delete" type="button"
+                  onClick={() => run(async () => {
+                    await apiDelete(`/service-groups/${selectedId}`)
+                    setSelectedId(null)
+                    groups.retry()
+                  })}
+                  className="btn-ghost">{t(lang, 'delete')}</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {createOpen && (
+        <Modal title={t(lang, 'createGroup')} onClose={() => setCreateOpen(false)} testId="group-create-modal">
+          <form
+            data-testid="group-create-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              setCreated(false)
+              run(async () => {
+                await apiPost('/service-groups/create', {
+                  name: groupName, description: groupDesc,
+                  default_policy_id: groupPolicy ? Number(groupPolicy) : null,
+                })
+                setCreated(true)
+                groups.retry()
+              })
+              setCreateOpen(false)
+            }}
+          >
+            <div className="form-group">
+              <label htmlFor="group-create-name">{t(lang, 'groupName')}</label>
+              <input id="group-create-name" data-testid="group-create-name" value={groupName}
+                onChange={(event) => setGroupName(event.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="group-create-desc">{t(lang, 'description')}</label>
+              <input id="group-create-desc" data-testid="group-create-desc" value={groupDesc}
+                onChange={(event) => setGroupDesc(event.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="group-create-policy">{t(lang, 'defaultPolicy')}</label>
+              <input id="group-create-policy" data-testid="group-create-policy" value={groupPolicy}
+                onChange={(event) => setGroupPolicy(event.target.value)}
+                inputMode="numeric" placeholder="policy id" />
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost" onClick={() => setCreateOpen(false)}>
+                {t(lang, 'cancel')}
+              </button>
+              <button data-testid="group-create-submit" type="submit" className="btn-primary">
+                {t(lang, 'createGroup')}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  )
+}

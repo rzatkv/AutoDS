@@ -4,13 +4,11 @@ import { Layout } from './components/Layout'
 import { LoginPage } from './components/LoginPage'
 import { ResetPasswordPage } from './components/ResetPasswordPage'
 import {
-  DashboardPage, ServicesPage, UsagePage,
-  ReportsPage, ProfilePage, NfsenPage, TemplatesPage, PoliciesPage,
+  AdminsPage, ApiDocsPage, AuditLogPage, CustomersPage, DashboardPage, DevicesPage,
+  NfsenPage, NotificationsPage, PoliciesPage, ProfilePage, ReportsPage,
+  ServiceGroupsPage, ServicesPage, SettingsPage,
+  TemplatesPage,
 } from './pages'
-import {
-  AdminsPage, AuditLogPage, CustomersPage, DevicesPage, NotificationsPage,
-  ServiceDetailPage, ServiceGroupsPage, SettingsPage, SystemLogPage,
-} from './pages-extra'
 
 function CurrentPage() {
   const { route, authenticated } = useApp()
@@ -24,10 +22,8 @@ function CurrentPage() {
   const content = () => {
     switch (route) {
       case 'services': return <ServicesPage />
-      case 'service-detail': return <ServiceDetailPage />
       case 'customers': return <CustomersPage />
       case 'service-groups': return <ServiceGroupsPage />
-      case 'usage': return <UsagePage />
       case 'reports': return <ReportsPage />
       case 'devices': return <DevicesPage />
       case 'profile': return <ProfilePage />
@@ -37,8 +33,8 @@ function CurrentPage() {
       case 'notifications': return <NotificationsPage />
       case 'admins': return <AdminsPage />
       case 'audit': return <AuditLogPage />
-      case 'system-log': return <SystemLogPage />
       case 'settings': return <SettingsPage />
+      case 'api-docs': return <ApiDocsPage />
       default: return <DashboardPage />
     }
   }

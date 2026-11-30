@@ -296,4 +296,21 @@ file was verified with a manual brace/paren/bracket balance check instead
 
 ## Updates
 
+### 2026-11-30 combined round (backend)
+- No WHMCS-facing endpoint contract changed: the module only calls
+  `/whmcs/*` (create/suspend/unsuspend/terminate/change-package/renew/
+  sync/reset-quota/dry-run/sso/usage), and none of those routes, fields
+  or HMAC signing changed in this round.
+- New service field `origin` (`whmcs` | `manual`): services created
+  through WHMCS keep `origin: "whmcs"` (the field defaults to `whmcs`;
+  `manual` is only set by the panel's admin service-create endpoint).
+  The module does not need to send or read it.
+- New backend systems in this round (roles, stored languages, Telegram/
+  SMS/webhook/social-login/captcha settings, per-admin theme preferences,
+  connected accounts, sent-notification log, activity history, shell
+  templates per device model/action, policy scopes) are panel-only and do
+  not affect the WHMCS module.
+- Still not tested against a real WHMCS (none in the VM); PHP files
+  balance-checked only (no PHP binary in the VM, so `php -l` was not run).
+
 New versions of this module are published with AutoDS releases.

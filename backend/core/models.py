@@ -249,5 +249,198 @@ class RouterProfile(models.Model):
         managed = True
 
 
+class NotificationDelivery(models.Model):
+    """One actually-sent notification (§4 of the 2026-11-30 combined round).
+
+    Written by the notification dispatch path (see
+    ``core.services_new.record_notification_delivery``) whenever a
+    notification really goes out to a service's owner. Deactivated rows
+    (``is_active=False``) never appear in the sent-log endpoint. The
+    ``Notifications`` table (models_generated) is the in-panel inbox and is
+    untouched — this is the sent/delivery log, not the inbox."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    service = models.ForeignKey(
+        "Services", on_delete=models.CASCADE,
+        db_column="service_id", related_name="notification_deliveries",
+    )
+    customer = models.ForeignKey(
+        "Customers", on_delete=models.SET_NULL, null=True, blank=True,
+        db_column="customer_id", related_name="notification_deliveries",
+    )
+    channel = models.CharField(max_length=20, db_column="channel")  # email|sms
+    title = models.CharField(max_length=200, default="", db_column="title")
+    status = models.CharField(max_length=20, default="sent", db_column="status")
+    is_active = models.BooleanField(default=True, db_column="is_active")
+    sent_at = models.DateTimeField(auto_now_add=True, db_column="sent_at")
+    created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+
+    class Meta:
+        db_table = "notification_deliveries"
+        managed = True
+        indexes = [
+            models.Index(fields=["service", "sent_at"], name="ix_notifdeliv_svc"),
+            models.Index(fields=["channel", "sent_at"], name="ix_notifdeliv_chan"),
+        ]
+
+
+class AdminPreference(models.Model):
+    """Per-admin theme preference (§17) + calendar system (header calendar
+    popover, user 2026-11-30): the server-side persistence the frontend
+    calls on login and on theme/calendar change. One row per admin."""
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    admin = models.OneToOneField(
+        Admin, on_delete=models.CASCADE,
+        db_column="admin_id", related_name="theme_preference",
+    )
+    theme_mode = models.CharField(max_length=10, default="auto", db_column="theme_mode")
+    theme_preset = models.CharField(max_length=40, default="default", db_column="theme_preset")
+    theme_custom = models.JSONField(default=dict, db_column="theme_custom")
+    calendar_system = models.CharField(
+        max_length=10, default="jalali", db_column="calendar_system")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+
+    class Meta:
+        db_table = "admin_preferences"
+        managed = True
+
+
+class ConnectedAccount(models.Model):
+    """A linked social account for one admin (§18). Mock-backed in this
+    round: only the provider, a display handle and the link time are
+    stored — no real OAuth flow, no tokens."""
+
+    PROVIDERS = ("telegram", "google")
+
+    id = models.BigAutoField(primary_key=True, db_column="id")
+    admin = models.ForeignKey(
+        Admin, on_delete=models.CASCADE,
+        db_column="admin_id", related_name="connected_accounts",
+    )
+    provider = models.CharField(max_length=20, db_column="provider")
+    handle = models.CharField(max_length=190, default="", db_column="handle")
+    linked_at = models.DateTimeField(auto_now_add=True, db_column="linked_at")
+
+    class Meta:
+        db_table = "connected_accounts"
+        managed = True
+        constraints = [
+            models.UniqueConstraint(fields=["admin", "provider"], name="uq_connacct_admin_provider"),
+        ]
+
+
+class StoredLanguage(models.Model):
+    """A server-side managed language (§13): code, name, direction and the
+    translation-key dict. Seeded with fa + en from the frontend i18n on
+    first read (see core.services_new.seed_languages)."""
+
+    code = models.CharField(max_length=10, primary_key=True, db_column="code")
+    name = models.CharField(max_length=80, db_column="name")
+    direction = models.CharField(max_length=3, default="ltr", db_column="direction")
+    strings = models.JSONField(default=dict, db_column="strings")
+    is_active = models.BooleanField(default=True, db_column="is_active")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+
+    class Meta:
+        db_table = "stored_languages"
+        managed = True
+
+
+class _SecretSingleton(models.Model):
+    """Shared base for the §12 integration settings singletons (id=1).
+    Secret values are AES-256-GCM encrypted at rest (core.crypto) and are
+    NEVER returned by any GET endpoint — only a ``*_configured`` flag."""
+
+    id = models.SmallIntegerField(primary_key=True, db_column="id")
+    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
+    updated_by_id = models.BigIntegerField(null=True, blank=True, db_column="updated_by_id")
+
+    class Meta:
+        abstract = True
+
+
+class TelegramSettings(_SecretSingleton):
+    """Telegram system settings (§12): bot token (encrypted) + chat id."""
+
+    bot_token_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="bot_token_enc")
+    chat_id = models.CharField(max_length=64, default="", db_column="chat_id")
+    enabled = models.BooleanField(default=False, db_column="enabled")
+
+    class Meta:
+        db_table = "telegram_settings"
+        managed = True
+
+
+class SmsSettings(_SecretSingleton):
+    """SMS system settings (§12): provider + API key (encrypted)."""
+
+    provider = models.CharField(max_length=40, default="", db_column="provider")
+    api_key_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="api_key_enc")
+    sender = models.CharField(max_length=40, default="", db_column="sender")
+    enabled = models.BooleanField(default=False, db_column="enabled")
+
+    class Meta:
+        db_table = "sms_settings"
+        managed = True
+
+
+class WebhookSettings(_SecretSingleton):
+    """Webhook settings (§12): URL + subscribed events + secret (encrypted)."""
+
+    url = models.CharField(max_length=500, default="", db_column="url")
+    events = models.JSONField(default=list, db_column="events")
+    secret_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="secret_enc")
+    enabled = models.BooleanField(default=False, db_column="enabled")
+
+    class Meta:
+        db_table = "webhook_settings"
+        managed = True
+
+
+class SocialLoginSettings(_SecretSingleton):
+    """Telegram + Google login settings (§12). Secrets encrypted, never returned."""
+
+    telegram_enabled = models.BooleanField(default=False, db_column="telegram_enabled")
+    telegram_bot_username = models.CharField(max_length=64, default="", db_column="telegram_bot_username")
+    telegram_bot_token_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="telegram_bot_token_enc")
+    google_enabled = models.BooleanField(default=False, db_column="google_enabled")
+    google_client_id = models.CharField(max_length=190, default="", db_column="google_client_id")
+    google_client_secret_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="google_client_secret_enc")
+
+    class Meta:
+        db_table = "social_login_settings"
+        managed = True
+
+
+class CaptchaSettings(_SecretSingleton):
+    """Captcha settings (§12, LMP-style): custom captcha models +
+    reCAPTCHA v2/v3 keys + enable flag. Default OFF so the demo login
+    stays frictionless; login enforcement is not wired in this round
+    (see core.services_new.captcha_required)."""
+
+    enabled = models.BooleanField(default=False, db_column="enabled")
+    provider = models.CharField(max_length=20, default="custom", db_column="provider")
+    recaptcha_site_key = models.CharField(max_length=190, default="", db_column="recaptcha_site_key")
+    recaptcha_secret_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="recaptcha_secret_enc")
+    custom_models = models.JSONField(default=list, db_column="custom_models")
+
+    class Meta:
+        db_table = "captcha_settings"
+        managed = True
+
+
+class WidgetSettings(_SecretSingleton):
+    """Dashboard widget settings (user, 2026-11-30): how many rows list
+    widgets show before scrolling inside. No secrets — plain integer,
+    default 5, clamped to 1..20 by the serializer and the service."""
+
+    rows_visible = models.SmallIntegerField(default=5, db_column="rows_visible")
+
+    class Meta:
+        db_table = "widget_settings"
+        managed = True
+
+
 # Register every generated table model with the core app, so migrations see all 46 tables.
 from core import models_generated  # noqa: E402,F401

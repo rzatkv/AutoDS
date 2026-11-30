@@ -102,6 +102,7 @@ def _nfsen_out(obj):
         "flow_version": obj.flow_version, "v5_enabled": bool(obj.v5_enabled),
         "data_root": obj.data_root, "rotation_seconds": obj.rotation_seconds,
         "sampling_rate": obj.sampling_rate, "is_active": bool(obj.is_active),
+        "connection_type": "netflow",
     }
 
 
@@ -121,7 +122,9 @@ def _template_out(template):
     rows = CommandTemplateVersions.objects.filter(template_id=template).order_by("version")
     return {
         "id": template.id, "name": template.name, "purpose": template.purpose,
-        "device_type": template.device_type, "is_active": bool(template.is_active),
+        "device_type": template.device_type,
+        "device_model": template.device_model, "action": template.action,
+        "is_active": bool(template.is_active),
         "versions": [_version_out(v) for v in rows],
     }
 
@@ -268,6 +271,11 @@ def nfsen_source_policies(request, source_id):
 def templates_list(request):
     if _need_auth(request) is None:
         return Response({"detail": "authentication required"}, status=401)
+    filters = {k: request.query_params.get(k) for k in ("model", "action", "device_type")}
+    filters = {k: v for k, v in filters.items() if v}
+    if filters:
+        from core.services_new import templates_lookup
+        return Response({"templates": templates_lookup(filters)})
     return Response({"templates": [_template_out(t) for t in template_list()]})
 
 

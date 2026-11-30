@@ -1,0 +1,59 @@
+import { ChangePasswordSection } from '../components/ChangePasswordSection'
+import { ConnectedAccountsSection } from '../components/ConnectedAccountsSection'
+import { TwoFactorSection } from '../components/TwoFactorSection'
+import { useApp } from '../context'
+import { t } from '../i18n'
+import { PageIntro } from './shared'
+
+
+export function ProfilePage() {
+  const { lang, user } = useApp()
+  // LMP Profile.js: gradient avatar circle with initials, name + role
+  // badge + email in the header, then the account fields as a labelled
+  // read-only form inside a glass card. AutoDS has no profile-update
+  // endpoint and no OAuth, so the fields stay read-only — the same
+  // data as before, presented the LMP way. Two-factor authentication
+  // (TOTP authenticator app) lives in the section below.
+  const name = user?.username || '—'
+  const initials = name
+    .split(/[@\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('') || '?'
+  return (
+    <>
+      <PageIntro title={t(lang, 'profile')} />
+      <div className="profile-container col-span-full">
+        <div className="profile-cards">
+          <section data-testid="profile-card" className="glass-card profile-card" aria-label={t(lang, 'profile')}>
+            <h3>{t(lang, 'profile')}</h3>
+            <div className="avatar-row">
+              <span className="avatar-preview" aria-hidden="true">
+                <span className="avatar-initials">{initials}</span>
+              </span>
+              <div className="avatar-name">
+                <span className="avatar-name-text">{name}</span>
+                {user?.role && <span className="badge badge-accent">{user.role}</span>}
+                {user?.email && <span className="avatar-email">{user.email}</span>}
+              </div>
+            </div>
+            <form className="profile-form" onSubmit={(event) => event.preventDefault()}>
+              <label className="field-label" htmlFor="profile-username">{t(lang, 'username')}</label>
+              <input id="profile-username" type="text" value={user?.username || ''} readOnly />
+              <label className="field-label" htmlFor="profile-email">{t(lang, 'email')}</label>
+              <input id="profile-email" type="email" value={user?.email || ''} readOnly />
+              <label className="field-label" htmlFor="profile-role">{t(lang, 'role')}</label>
+              <input id="profile-role" type="text" value={user?.role || ''} readOnly />
+              <label className="field-label" htmlFor="profile-language">{t(lang, 'language')}</label>
+              <input id="profile-language" type="text" value={lang.toUpperCase()} readOnly />
+            </form>
+          </section>
+          <TwoFactorSection lang={lang} />
+          <ConnectedAccountsSection lang={lang} />
+          <ChangePasswordSection lang={lang} />
+        </div>
+      </div>
+    </>
+  )
+}

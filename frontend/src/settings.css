@@ -1,0 +1,138 @@
+/* dedup-ux round (C): styles for Roles, Settings integrations,
+   Languages, API docs and Connected accounts. Reuses the existing
+   glass-card / settings-form / btn-* vocabulary from styles.css. */
+
+/* Secret status: the stored value is never shown — only a flag. */
+.secret-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.secret-status .secret-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: 0 0 auto;
+}
+.secret-status.not-configured .secret-dot { background: var(--muted-2); }
+
+/* Chip / pill multi-select (LMP chip rule): tappable rounded pills,
+   gradient + check when selected; wraps as whole units (no RTL
+   character-stacking). */
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+.perm-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.perm-chip[aria-pressed="true"] {
+  background: var(--accent-gradient);
+  background-color: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+.perm-chip:disabled { opacity: 0.5; cursor: default; }
+
+/* Simple rows used by Roles / Languages / Connected accounts. */
+.settings-row-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 0;
+}
+.settings-row .row-main { flex: 1 1 auto; min-width: 0; }
+.settings-row .row-title { font-weight: 600; overflow-wrap: break-word; }
+.settings-row .row-sub { color: var(--muted); font-size: 13px; overflow-wrap: break-word; }
+.settings-row .row-actions { display: flex; gap: 8px; margin-inline-start: auto; flex: 0 0 auto; }
+.missing-keys { color: var(--muted); font-size: 13px; }
+.missing-keys.warn { color: #b45309; font-weight: 600; }
+html[data-theme="dark"] .missing-keys.warn { color: #fbbf24; }
+
+/* Translation editor inside the language modal. */
+.lang-editor { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; padding-inline-end: 4px; }
+.lang-editor-row { display: grid; gap: 4px; }
+.lang-editor-row .key-cell { font-size: 13px; color: var(--muted); overflow-wrap: break-word; }
+.lang-editor-search { width: 100%; margin-bottom: 8px; }
+
+/* API docs page. */
+.api-docs-search { width: 100%; margin-bottom: 12px; }
+.api-docs-count { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+.api-docs-group { margin-bottom: 16px; min-width: 0; }
+.api-docs-group-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 8px;
+  text-transform: capitalize;
+}
+.api-route-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.api-route {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-width: 0;
+}
+.api-method {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 52px;
+  text-align: center;
+  border-radius: 6px;
+  padding: 2px 6px;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.api-method-GET { background: #15803d; }
+.api-method-POST { background: #1d4ed8; }
+.api-method-PUT, .api-method-PATCH { background: #b45309; }
+.api-method-DELETE { background: #b91c1c; }
+.api-route-path {
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.api-route-summary { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+
+/* Connected accounts (Profile, LMP social-row style). */
+.connected-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+.connected-row:first-of-type { border-top: 0; padding-top: 0; }
+.connected-provider { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
+.connected-provider .row-title { font-weight: 600; }
+.connected-handle { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.connected-row .btn-ghost, .connected-row .btn-primary { margin-inline-start: auto; }
+
+/* Keep the Profile cards reading as one coherent group (LMP spacing). */
+.profile-cards .glass-card + .glass-card { margin-top: 0; }

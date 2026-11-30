@@ -41,13 +41,12 @@ from core.models_generated import (
 from core.phase3_engine import mask_secrets, mask_structure
 from core.phase3_services import Phase3Error, log_system, policy_resolve, policy_view
 from core.services_audit import Audit
+from core.services_common import ip_str, uuid_str
 from core.services_services import (
     device_to_dict,
     get_device_by_uuid,
     get_service_by_uuid,
-    ip_str,
     service_to_dict,
-    uuid_str,
 )
 
 CHANNEL_TYPES = ("email", "sms", "telegram", "webhook")
@@ -458,9 +457,32 @@ def effective_exhaustion_action(service):
     Returns None when no policy applies at any level.
     """
     resolved = policy_resolve(service)
-    if resolved is not None and resolved.get("scope") == "user":
+    if resolved is not None and resolved.get("scope") in ("user", "service"):
         return {
             "level": "service",
+            "policy": resolved,
+            "steps": _steps_for_policy(resolved["policy_id"]),
+        }
+    if resolved is not None and resolved.get("scope") in (
+            "service_group", "customer_group"):
+        # Group-level policy wins over the inherited level below, but the
+        # group's own default policy (ServiceGroup.default_policy) is
+        # checked first for backwards compatibility with the NfSen round.
+        group = group_for_service(service)
+        if group is not None and group.default_policy_id:
+            policy = NetworkPolicies.objects.filter(
+                id=group.default_policy_id, is_active=True,
+                deleted_at__isnull=True,
+            ).first()
+            if policy is not None:
+                return {
+                    "level": "group",
+                    "group": {"id": group.id, "name": group.name},
+                    "policy": policy_view(policy),
+                    "steps": _steps_for_policy(policy.id),
+                }
+        return {
+            "level": "group",
             "policy": resolved,
             "steps": _steps_for_policy(resolved["policy_id"]),
         }
@@ -876,6 +898,8 @@ def nfsen_source_out(obj):
         "flow_version": obj.flow_version, "v5_enabled": bool(obj.v5_enabled),
         "data_root": obj.data_root, "rotation_seconds": obj.rotation_seconds,
         "sampling_rate": obj.sampling_rate, "is_active": bool(obj.is_active),
+        # §8: NfSen collectors receive NetFlow exports (not SSH-managed).
+        "connection_type": "netflow",
     }
 
 

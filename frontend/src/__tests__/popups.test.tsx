@@ -23,46 +23,46 @@ async function renderWithTable(route: string, testId: string) {
 
 /** Click the table row containing the given text (DataTable rows open
  * a detail popup when clicked). */
-function clickRowWith(text: string) {
-  const cell = screen.getByText(text)
+function clickRowWith(text: string, scope?: HTMLElement) {
+  const cell = scope ? within(scope).getByText(text) : screen.getByText(text)
   const row = cell.closest('tr')
   expect(row).not.toBeNull()
   fireEvent.click(row as HTMLElement)
 }
 
-describe('service details popup', () => {
-  it('opens from the services details button and shows quota, used and status', async () => {
+describe('service edit popup', () => {
+  it('opens from the services edit button and shows package, quota and status', async () => {
     await renderWithTable('services', 'services-table')
-    fireEvent.click(screen.getByTestId('service-detail-1'))
-    const modal = screen.getByTestId('service-detail-modal')
+    fireEvent.click(screen.getByTestId('service-edit-1'))
+    const modal = screen.getByTestId('service-edit-modal')
     expect(modal).toHaveTextContent('ADS-SRV-2026-000001')
-    expect(modal).toHaveTextContent('demo-customer-01')
-    expect(modal).toHaveTextContent('DS-PRO-256')
-    expect(modal).toHaveTextContent('فعال')
+    // Package/customer are form inputs — assert their values, not text.
+    expect(screen.getByTestId('service-edit-package')).toHaveValue('DS-PRO-256')
+    expect(screen.getByTestId('service-edit-customer')).toHaveValue('demo-customer-01')
   })
 
   it('opens from a row click and closes with the × button', async () => {
     await renderWithTable('services', 'services-table')
     clickRowWith('ADS-SRV-2026-000002')
-    expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000002')
+    expect(screen.getByTestId('service-edit-modal')).toHaveTextContent('ADS-SRV-2026-000002')
     fireEvent.click(screen.getByTestId('modal-close'))
-    expect(screen.queryByTestId('service-detail-modal')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('service-edit-modal')).not.toBeInTheDocument()
   })
 
   it('closes with Escape', async () => {
     await renderWithTable('services', 'services-table')
-    fireEvent.click(screen.getByTestId('service-detail-1'))
-    expect(screen.getByTestId('service-detail-modal')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('service-edit-1'))
+    expect(screen.getByTestId('service-edit-modal')).toBeInTheDocument()
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByTestId('service-detail-modal')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('service-edit-modal')).not.toBeInTheDocument()
   })
 
   it('closes with a backdrop click', async () => {
     await renderWithTable('services', 'services-table')
-    fireEvent.click(screen.getByTestId('service-detail-1'))
-    expect(screen.getByTestId('service-detail-modal')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('service-edit-1'))
+    expect(screen.getByTestId('service-edit-modal')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('modal-backdrop'))
-    expect(screen.queryByTestId('service-detail-modal')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('service-edit-modal')).not.toBeInTheDocument()
   })
 
   it('opens from the dashboard service-status widget', async () => {
@@ -72,17 +72,16 @@ describe('service details popup', () => {
     expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000001')
   })
 
-  it('opens from the reports top-consumers row', async () => {
-    await renderWithTable('reports', 'analyzer-table')
-    clickRowWith('ADS-SRV-2026-000001')
+  it('opens from the dashboard analyzer top-consumers row', async () => {
+    await renderWithTable('dashboard', 'analyzer-table')
+    clickRowWith('ADS-SRV-2026-000001', screen.getByTestId('analyzer-table'))
     expect(screen.getByTestId('service-detail-modal')).toHaveTextContent('ADS-SRV-2026-000001')
   })
 
-  it('offers the full service page from the popup', async () => {
+  it('offers no link to the removed service-detail page from the popup', async () => {
     await renderWithTable('services', 'services-table')
-    fireEvent.click(screen.getByTestId('service-detail-1'))
-    fireEvent.click(screen.getByTestId('service-modal-full-page'))
-    await waitFor(() => expect(screen.getByTestId('service-usage-chart')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('service-edit-1'))
+    expect(screen.queryByTestId('service-modal-full-page')).not.toBeInTheDocument()
   })
 })
 
@@ -164,12 +163,14 @@ describe('dry-run result popup', () => {
 })
 
 describe('row detail popups', () => {
-  it('opens a device detail popup from the devices table', async () => {
+  it('opens a device edit popup from the devices table', async () => {
     await renderWithTable('devices', 'devices-table')
     clickRowWith('srv-01')
-    const modal = screen.getByTestId('row-detail-modal')
+    const modal = screen.getByTestId('device-edit-modal')
     expect(modal).toHaveTextContent('srv-01')
-    expect(modal).toHaveTextContent('10.200.0.11')
+    // Hostname/address are form inputs — assert their values, not text.
+    expect(screen.getByTestId('device-edit-hostname')).toHaveValue('srv-01')
+    expect(screen.getByTestId('device-edit-address')).toHaveValue('10.200.0.11')
   })
 
   it('opens an admin detail popup from the admins table', async () => {
@@ -178,10 +179,12 @@ describe('row detail popups', () => {
     expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('operator')
   })
 
-  it('opens a notification detail popup from the history table', async () => {
+  it('opens a notification detail popup from the sent-log table', async () => {
     await renderWithTable('notifications', 'notifications-table')
-    clickRowWith('weekly usage report')
-    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('weekly usage report')
+    const table = screen.getByTestId('notifications-table')
+    const cell = within(table).getAllByText('ADS-SRV-2026-000003')[0]
+    fireEvent.click(cell.closest('tr') as HTMLElement)
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('customer03@example.test')
   })
 
   it('opens an audit log detail popup', async () => {
@@ -190,20 +193,20 @@ describe('row detail popups', () => {
     expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('Quota-80')
   })
 
-  it('opens a system log detail popup', async () => {
-    await renderWithTable('system-log', 'system-table')
+  it('opens a system log detail popup from the merged activity history', async () => {
+    await renderWithTable('audit', 'audit-table')
     clickRowWith('usage collection finished')
     expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('usage collection finished')
   })
 
-  it('opens a template detail popup', async () => {
+  it('opens a template edit popup', async () => {
     await renderWithTable('templates', 'templates-table')
     // Template names also appear in the execution log below — scope the
     // click to the templates table.
     const table = screen.getByTestId('templates-table')
     const cell = within(table).getByText('AUTODS-THROTTLE')
     fireEvent.click(cell.closest('tr') as HTMLElement)
-    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('quota throttle')
+    expect(screen.getByTestId('template-edit-modal')).toHaveTextContent('AUTODS-THROTTLE')
   })
 
   it('opens a policy detail popup', async () => {

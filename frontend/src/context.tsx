@@ -1,14 +1,23 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { dirFor, type Lang } from './i18n'
-import { applyTheme, initialTheme, type Theme } from './theme'
-import { apiPost, clearToken, getToken, setToken } from './api'
+import { dirFor, isCustomLanguage, registerCustomLanguage, type Lang } from './i18n'
+import { applyTheme, initialTheme, syncThemeFromServer, type Theme } from './theme'
+import { getStoredCalendarSystem, loadCalendarSystemFromServer, saveCalendarSystem } from './calendarPrefs'
+import { type CalendarSystem } from './calendar'
+import { apiGet, apiPost, clearToken, getToken, setToken } from './api'
+
+const LANG_KEY = 'autods.lang'
+
+function initialLang(): Lang {
+  const stored = window.localStorage.getItem(LANG_KEY)
+  return stored ? stored : 'fa'
+}
 
 export type Route =
-  | 'login' | 'dashboard' | 'services' | 'usage'
+  | 'login' | 'dashboard' | 'services'
   | 'reports' | 'profile' | 'nfsen' | 'templates' | 'policies'
-  | 'service-detail' | 'customers' | 'service-groups' | 'devices' | 'admins' | 'settings'
-  | 'notifications' | 'audit' | 'system-log' | 'reset-password'
+  | 'customers' | 'service-groups' | 'devices' | 'admins' | 'settings'
+  | 'notifications' | 'audit' | 'reset-password' | 'api-docs'
 
 export type LoggedInUser = {
   username: string
@@ -28,6 +37,11 @@ type AppState = {
   user: LoggedInUser | null
   signIn: (token: string, user: LoggedInUser) => void
   signOut: () => void
+  /** Header calendar popover (user, 2026-11-30): the active calendar
+   * system, persisted per admin (server in real mode, localStorage in
+   * demo/mock mode — see calendarPrefs.ts). */
+  calendarSystem: CalendarSystem
+  setCalendarSystem: (system: CalendarSystem) => void
   /** WHMCS SSO client mode: only this service is visible, read-only. */
   ssoService: string | null
 }
@@ -38,10 +52,10 @@ const USER_KEY = 'autods.user'
 const SSO_SERVICE_KEY = 'autods.sso_service'
 
 const ALL_ROUTES: Route[] = [
-  'login', 'dashboard', 'services', 'usage',
+  'login', 'dashboard', 'services',
   'reports', 'profile', 'nfsen', 'templates', 'policies',
-  'service-detail', 'customers', 'service-groups', 'devices', 'admins', 'settings',
-  'notifications', 'audit', 'system-log', 'reset-password',
+  'customers', 'service-groups', 'devices', 'admins', 'settings',
+  'notifications', 'audit', 'reset-password', 'api-docs',
 ]
 
 function routeFromHash(): Route {
@@ -84,8 +98,10 @@ function initialSession(): { authenticated: boolean; user: LoggedInUser | null }
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<Lang>('fa')
+  const [lang, setLang] = useState<Lang>(initialLang)
+  const [langVersion, setLangVersion] = useState(0)
   const [theme, setTheme] = useState<Theme>(initialTheme)
+  const [calendarSystem, setCalendarSystemState] = useState<CalendarSystem>(getStoredCalendarSystem)
   const [route, setRoute] = useState<Route>(routeFromHash)
   const [authenticated, setAuthenticated] = useState<boolean>(() => initialSession().authenticated)
   const [user, setUser] = useState<LoggedInUser | null>(() => initialSession().user)
@@ -125,9 +141,53 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement
     root.lang = lang
     root.dir = dirFor(lang)
+  }, [lang, langVersion])
+
+  useEffect(() => {
+    window.localStorage.setItem(LANG_KEY, lang)
   }, [lang])
 
+  // §13: managed languages — fetch the list once at boot (when a token
+  // exists) and register every custom language so the header toggle
+  // offers it; a fetch failure leaves fa/en only. Also listen for
+  // register/unregister events (e.g. a language deleted in Settings):
+  // if the active language was unregistered, fall back to fa.
+  useEffect(() => {
+    if (initialSession().authenticated) {
+      apiGet<{ languages?: Array<{ code: string; name: string; direction: string; strings?: Record<string, string> }> }>('/languages')
+        .then((response) => {
+          for (const language of response.data.languages ?? []) {
+            if (language.code === 'fa' || language.code === 'en') continue
+            if (language.direction !== 'rtl' && language.direction !== 'ltr') continue
+            registerCustomLanguage(language.code, language.name, language.direction, language.strings ?? {})
+          }
+        })
+        .catch(() => undefined)
+    }
+    const onChange = () => {
+      setLangVersion((value) => value + 1)
+      setLang((current) => (
+        current !== 'fa' && current !== 'en' && !isCustomLanguage(current) ? 'fa' : current
+      ))
+    }
+    window.addEventListener('autods-language-change', onChange)
+    return () => window.removeEventListener('autods-language-change', onChange)
+  }, [])
+
   useEffect(() => applyTheme(theme), [theme])
+
+  // §17: boot with a stored token — pull the server theme (the
+  // applyTheme effect above runs first with the local theme; the fetch
+  // overwrites it when it resolves, so the server wins cross-device).
+  // Same for the calendar system (header popover, user 2026-11-30).
+  useEffect(() => {
+    if (initialSession().authenticated) {
+      void syncThemeFromServer()
+      void loadCalendarSystemFromServer().then((system) => {
+        if (system) setCalendarSystemState(system)
+      })
+    }
+  }, [])
 
   useEffect(() => {
     const onHash = () => setRoute(routeFromHash())
@@ -153,6 +213,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.localStorage.setItem(USER_KEY, JSON.stringify(nextUser))
       setUser(nextUser)
       setAuthenticated(true)
+      // §17: the server theme wins after login (no-op in demo/mock mode).
+      void syncThemeFromServer()
+      void loadCalendarSystemFromServer().then((system) => {
+        if (system) setCalendarSystemState(system)
+      })
     },
     signOut: () => {
       clearToken()
@@ -165,7 +230,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setRoute('login')
     },
     ssoService,
-  }), [lang, theme, route, authenticated, user, ssoService])
+    calendarSystem,
+    setCalendarSystem: (system: CalendarSystem) => {
+      setCalendarSystemState(system)
+      saveCalendarSystem(system)
+    },
+  }), [lang, langVersion, theme, route, authenticated, user, ssoService, calendarSystem])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

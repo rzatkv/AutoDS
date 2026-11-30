@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Activity, Bell, FileText, Terminal } from 'lucide-react'
 import { apiPost } from '../api'
 import { DEMO_TOKEN, DEMO_USER, isDemoMode } from '../config'
 import { demoPassword, mockTwoFaEnabled } from '../mockData'
@@ -99,9 +100,22 @@ type LoginResponse = {
   pending_token?: string
 }
 
+/** One icon per hero slide, paired with its text (2026-11-30: the
+ * slides were text-only, so no icon could be wrong — each slide now
+ * carries the icon its text means): live traffic → Activity, quota
+ * alerts → Bell, policies/commands → Terminal, reports → FileText. */
+const HERO_ICONS = [
+  <Activity key="traffic" size={30} aria-hidden="true" />,
+  <Bell key="alerts" size={30} aria-hidden="true" />,
+  <Terminal key="policies" size={30} aria-hidden="true" />,
+  <FileText key="reports" size={30} aria-hidden="true" />,
+]
+
 export function LoginPage() {
   const { lang, signIn, navigate } = useApp()
-  const labels = LABELS[lang]
+  // The login page has its own fa/en copy; a custom language falls back
+  // to fa here (its strings live in the managed-language registry).
+  const labels = LABELS[lang === 'en' ? 'en' : 'fa']
   const demoMode = isDemoMode()
   // LMP's demo login pre-fills the demo credentials; the demo box below
   // shows them too, so the demo is enterable without guessing.
@@ -247,6 +261,7 @@ export function LoginPage() {
           <div className="login-hero-slides" aria-live="polite">
             {labels.hero.map((line, i) => (
               <p key={line} className={i === slide ? 'login-hero-slide active' : 'login-hero-slide'}>
+                <span className="login-hero-slide-icon" aria-hidden="true">{HERO_ICONS[i]}</span>
                 {line}
               </p>
             ))}

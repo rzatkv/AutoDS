@@ -1,3 +1,6 @@
+import { apiGet, apiPut, getToken, isMockMode } from './api'
+import { isDemoMode } from './config'
+
 /**
  * AutoDS theme system — ported from LicenseManagerPro
  * (~/workspace/license-manager-pro/frontend/src/theme.js, v3.0.5).
@@ -28,6 +31,15 @@
 
 export type Theme = 'light' | 'dark' // resolved theme (legacy, context.tsx)
 export type ThemeMode = 'light' | 'dark' | 'auto'
+
+/** Per-admin theme preferences, stored server-side (GET/PUT
+ * /users/me/preferences) in real mode. Demo mode stays localStorage-only
+ * (§17: the demo has no backend to sync with). */
+export interface ThemePreferences {
+  theme_mode: ThemeMode
+  theme_preset: string
+  theme_custom: CustomTheme
+}
 
 export interface ThemeVariant {
   accent: string
@@ -325,6 +337,14 @@ export function initialCustom(): CustomTheme {
   return out
 }
 
+/** The currently applied theme preferences, for callers that PUT the
+ * full preferences object (the calendar-system save reuses the theme
+ * fields so the server-side PUT validation — theme_mode + theme_preset
+ * required — stays satisfied). */
+export function getCurrentThemePrefs(): ThemePreferences {
+  return { theme_mode: initialMode(), theme_preset: initialPreset(), theme_custom: initialCustom() }
+}
+
 export function resolveMode(mode: ThemeMode): Theme {
   if (mode === 'dark') return 'dark'
   if (mode === 'light') return 'light'
@@ -399,6 +419,96 @@ function dispatchThemeChange(): void {
   }
 }
 
+/**
+ * Server-side theme sync (§17, 2026-11-30): the user's report was that
+ * the admin theme did not survive logout/login. Reproduction showed the
+ * localStorage path itself works on one device (mode + preset + custom
+ * survive logout, re-login and reload), so the gap is cross-device:
+ * localStorage never leaves the device. Real mode therefore syncs the
+ * theme per-admin to the backend (GET/PUT /users/me/preferences, same
+ * contract as LMP's /users/me/preferences); demo mode stays
+ * localStorage-only — the demo has no backend and the brief requires
+ * demo changes to stay session-local.
+ *
+ * Ordering rules (do not "simplify" these — each one prevents a
+ * clobber):
+ * - The server is the source of truth AFTER login: syncThemeFromServer
+ *   runs on sign-in and on boot with a stored token, and overwrites
+ *   the local theme with the server values.
+ * - The legacy applyTheme() path never pushes: on boot it applies the
+ *   local theme first, and pushing there would overwrite the server
+ *   prefs with stale local defaults on a second device. Only
+ *   applyThemeFull() (an explicit user change via the picker or the
+ *   header toggle) pushes.
+ * - Pushes are deduplicated against the last synced snapshot, so a
+ *   server pull never echoes back as a push.
+ */
+function prefsSnapshot(mode: ThemeMode, preset: string, custom: CustomTheme): string {
+  return JSON.stringify({ theme_mode: mode, theme_preset: preset, theme_custom: custom })
+}
+
+/** Last snapshot known to be on the server (null = unknown). */
+let lastSyncedSnapshot: string | null = null
+
+function serverSyncAllowed(): boolean {
+  if (typeof window === 'undefined') return false
+  if (isDemoMode() || isMockMode()) return false
+  return getToken() !== null
+}
+
+function validMode(value: unknown): ThemeMode | null {
+  return value === 'light' || value === 'dark' || value === 'auto' ? value : null
+}
+
+function validPreset(value: unknown): string | null {
+  return typeof value === 'string' && THEME_PRESET_IDS.includes(value) ? value : null
+}
+
+function validCustom(value: unknown): CustomTheme | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Partial<CustomTheme>
+  const out: CustomTheme = { ...DEFAULT_CUSTOM }
+  for (const k of CUSTOM_FIELDS) {
+    if (typeof v[k] === 'string' && HEX_RE.test(v[k] as string)) out[k] = v[k] as string
+    else return null
+  }
+  return out
+}
+
+/** Pull the admin's saved theme from the server and apply it. Returns
+ * true when server prefs were applied, false when sync is unavailable
+ * (demo/mock mode, no token) or the fetch failed — the local theme
+ * stays untouched in every false case. */
+export async function syncThemeFromServer(): Promise<boolean> {
+  if (!serverSyncAllowed()) return false
+  try {
+    const { data } = await apiGet<Partial<ThemePreferences>>('/users/me/preferences')
+    const mode = validMode(data?.theme_mode) ?? initialMode()
+    const preset = validPreset(data?.theme_preset) ?? initialPreset()
+    const custom = validCustom(data?.theme_custom) ?? initialCustom()
+    lastSyncedSnapshot = prefsSnapshot(mode, preset, custom)
+    applyThemeFull(mode, preset, custom)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Push the current local theme to the server when it differs from the
+ * last synced snapshot. Fire-and-forget; a failed push clears the
+ * snapshot so the next change retries. No-op in demo/mock mode or
+ * without a token. */
+export function syncThemeToServer(): void {
+  if (!serverSyncAllowed()) return
+  const snapshot = prefsSnapshot(initialMode(), initialPreset(), initialCustom())
+  if (snapshot === lastSyncedSnapshot) return
+  lastSyncedSnapshot = snapshot
+  const prefs = JSON.parse(snapshot) as ThemePreferences
+  apiPut('/users/me/preferences', prefs).catch(() => {
+    lastSyncedSnapshot = null
+  })
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -431,6 +541,8 @@ export function applyThemeFull(mode: ThemeMode, preset: string, custom: CustomTh
     /* storage unavailable (private mode, etc.) — theme still applies */
   }
   dispatchThemeChange()
+  // Explicit user change: push to the server in real mode (§17).
+  syncThemeToServer()
 }
 
 /**

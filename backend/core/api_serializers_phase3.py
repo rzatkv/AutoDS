@@ -5,7 +5,7 @@ from core.phase3_engine import VARIABLE_RULES
 
 FLOW_VERSIONS = ("v9", "ipfix", "v5")
 POLICY_ACTIONS = ("throttle", "block_internet", "shutdown_interface", "custom")
-POLICY_SCOPES = ("user", "customer_group", "service_profile", "global")
+POLICY_SCOPES = ("user", "customer_group", "service_profile", "global", "service", "service_group", "customer")
 ALERT_THRESHOLDS = (50, 80, 90, 95, 100)
 
 
@@ -46,6 +46,10 @@ class NfsenUpdateSerializer(serializers.Serializer):
 class TemplateCreateSerializer(serializers.Serializer):
     name = serializers.RegexField(r"^[A-Za-z][A-Za-z0-9_-]{1,63}$")
     device_type = serializers.ChoiceField(choices=("cisco_ios",), default="cisco_ios")
+    device_model = serializers.CharField(max_length=100, required=False,
+                                         default="", allow_blank=True)
+    action = serializers.CharField(max_length=40, required=False,
+                                   default="", allow_blank=True)
     purpose = serializers.CharField(max_length=200)
     body = serializers.CharField(trim_whitespace=False)
     variables = serializers.ListField(
@@ -58,6 +62,10 @@ class TemplateCreateSerializer(serializers.Serializer):
 class TemplateUpdateSerializer(serializers.Serializer):
     name = serializers.RegexField(r"^[A-Za-z][A-Za-z0-9_-]{1,63}$", required=False)
     purpose = serializers.CharField(max_length=200, required=False)
+    device_model = serializers.CharField(max_length=100, required=False,
+                                         allow_blank=True)
+    action = serializers.CharField(max_length=40, required=False,
+                                   allow_blank=True)
     is_active = serializers.BooleanField(required=False)
     body = serializers.CharField(trim_whitespace=False, required=False)
     variables = serializers.ListField(

@@ -27,6 +27,8 @@ from rest_framework.response import Response
 
 from core.api_serializers_services import (
     ChangePackageSerializer,
+    DeviceUpdateSerializer,
+    ManualServiceCreateSerializer,
     PolicyRequestSerializer,
     RenewSerializer,
     ReportExportSerializer,
@@ -48,8 +50,11 @@ from core.services_services import (
     apply_policy_service,
     change_package_service,
     create_correction,
+    create_manual_service,
     create_operation,
     create_service,
+    delete_device,
+    delete_service,
     device_to_dict,
     export_report,
     get_device_by_uuid,
@@ -59,6 +64,7 @@ from core.services_services import (
     near_quota_services,
     nfsen_health,
     patch_service,
+    update_device,
     peak_analysis,
     rank_consumers,
     renew_service,
@@ -186,6 +192,17 @@ def services_list_create(request):
     if _admin(request) is None:
         return _auth_error()
     if request.method == "POST":
+        # Manual create (§6 follow-up): origin="manual" takes the manual
+        # path (package + quota + customer only; ids/period generated
+        # server-side). Anything else is the WHMCS-identified create.
+        if isinstance(request.data, dict) and request.data.get("origin") == "manual":
+            ser = ManualServiceCreateSerializer(data=request.data)
+            ser.is_valid(raise_exception=True)
+            try:
+                svc = create_manual_service(ser.validated_data, _admin(request))
+            except ServicesError as exc:
+                return _err(exc)
+            return Response(ServiceSerializer(svc).data, status=201)
         ser = ServiceCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         try:
@@ -242,7 +259,7 @@ def services_list_create(request):
     })
 
 
-@api_view(["GET", "PATCH"])
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
 @authentication_classes([BearerSessionAuthentication])
 @permission_classes([_MethodPerm])
 def service_detail(request, service_id):
@@ -253,6 +270,13 @@ def service_detail(request, service_id):
         return error
     if request.method == "GET":
         return Response(service_to_dict(svc))
+    if request.method == "DELETE":
+        # §6: admin delete archives the service (never hard-deleted).
+        try:
+            svc = delete_service(svc, _admin(request))
+        except ServicesError as exc:
+            return _err(exc)
+        return Response({"status": "deleted", "service_id": service_id})
     ser = ServicePatchSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     try:
@@ -531,13 +555,25 @@ def report_peak_analysis_view(request):
     return Response(result)
 
 
-@api_view(["POST"])
+@api_view(["GET", "POST"])
 @authentication_classes([BearerSessionAuthentication])
 @permission_classes([_perm("reports.read")])
 def report_export_view(request):
+    """§3: /reports/export with date-range + scope filters (user group /
+    single user / single service) and a JSON format option. GET reads the
+    filters from the query string and returns the rows directly; POST keeps
+    the historical operation-ref contract (202)."""
     if _admin(request) is None:
         return _auth_error()
-    data = dict(request.data) if isinstance(request.data, dict) else {}
+    if request.method == "GET":
+        # NOTE: the GET filter is named ``output``, not ``format``: DRF
+        # treats ``?format=csv`` as a renderer override and 404s because
+        # no CSV renderer exists. POST keeps ``format`` in the JSON body.
+        data = request.query_params.dict()
+        if "output" in data:
+            data["format"] = data.pop("output")
+    else:
+        data = dict(request.data) if isinstance(request.data, dict) else {}
     # ``from`` is a Python keyword; the serializer field is named ``from_``.
     if "from" in data:
         data["from_"] = data.pop("from")
@@ -546,16 +582,28 @@ def report_export_view(request):
     ser = ReportExportSerializer(data=data)
     ser.is_valid(raise_exception=True)
     values = ser.validated_data
+    scope = {k: values.get(k) for k in
+             ("customer_group_id", "customer_id", "user_id", "service_id")}
+    scope = {k: v for k, v in scope.items() if v is not None}
     try:
-        csv_text, row_count = export_report(
+        content, row_count = export_report(
             values["type"], values["format"],
-            values.get("from_"), values.get("to_"))
+            values.get("from_"), values.get("to_"), scope or None)
     except ServicesError as exc:
         return _err(exc)
-    ref = create_operation("report_export", None, "succeeded", {
-        "type": values["type"], "format": values["format"],
-        "rows": row_count, "csv_bytes": len(csv_text.encode("utf-8")),
-    })
+    if request.method == "GET":
+        if values["format"] == "json":
+            return Response({"type": values["type"], "format": "json",
+                             "rows": content, "row_count": row_count})
+        from django.http import HttpResponse
+        return HttpResponse(content, content_type="text/csv; charset=utf-8")
+    result = {"type": values["type"], "format": values["format"],
+              "rows": row_count}
+    if values["format"] == "json":
+        result["data"] = content
+    else:
+        result["csv_bytes"] = len(content.encode("utf-8"))
+    ref = create_operation("report_export", None, "succeeded", result)
     return Response(ref, status=202)
 
 
@@ -573,15 +621,30 @@ def devices_list(request):
     return Response({"data": [device_to_dict(d) for d in rows]})
 
 
-@api_view(["GET"])
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
 @authentication_classes([BearerSessionAuthentication])
-@permission_classes([_perm("services.read")])
+@permission_classes([_MethodPerm])
 def device_detail(request, device_id):
     if _admin(request) is None:
         return _auth_error()
     dev = get_device_by_uuid(device_id)
     if dev is None:
         return _missing("device")
+    if request.method == "GET":
+        return Response(device_to_dict(dev))
+    if request.method == "DELETE":
+        # §7: admin delete soft-deletes the device (deleted_at).
+        try:
+            delete_device(dev, _admin(request))
+        except ServicesError as exc:
+            return _err(exc)
+        return Response({"status": "deleted", "device_id": device_id})
+    ser = DeviceUpdateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        dev = update_device(dev, ser.validated_data, _admin(request))
+    except ServicesError as exc:
+        return _err(exc)
     return Response(device_to_dict(dev))
 
 

@@ -20,6 +20,12 @@ const baseUrl = (): string =>
 const useMock = (): boolean =>
   (import.meta.env.VITE_USE_MOCK as string | undefined) !== 'false'
 
+/** Public read of the mock-mode flag (theme.ts server sync, etc.):
+ * in mock mode there is no real backend to sync with. */
+export function isMockMode(): boolean {
+  return useMock()
+}
+
 export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
   if (useMock()) {
     return { data: mockGet(path) as T, source: 'mock' }
@@ -41,6 +47,25 @@ export async function apiPut<T>(path: string, body: unknown): Promise<ApiRespons
   const token = getToken()
   const response = await fetch(`${baseUrl()}${path}`, {
     method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw new Error(`API ${response.status}`)
+  }
+  return { data: (await response.json()) as T, source: 'api' }
+}
+
+export async function apiPatch<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
+  if (useMock()) {
+    return { data: mockGet(path, body) as T, source: 'mock' }
+  }
+  const token = getToken()
+  const response = await fetch(`${baseUrl()}${path}`, {
+    method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
