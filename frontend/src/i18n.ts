@@ -304,6 +304,10 @@ export const strings = {
   telegramChatId: { fa: 'چت آی‌دی', en: 'Chat ID' },
   smsSettings: { fa: 'تنظیمات پیامک', en: 'SMS settings' },
   widgetSettings: { fa: 'تنظیمات ویجت‌ها', en: 'Widget settings' },
+  // Settings tabs (user, 2026-11-30): the Settings page is split into
+  // tabs like LMP's — one tab visible at a time, split not squeezed.
+  settingsTabGeneral: { fa: 'عمومی', en: 'General' },
+  settingsTabSecurity: { fa: 'امنیت', en: 'Security' },
   widgetRowsVisible: { fa: 'تعداد ردیف‌های نمایشی', en: 'Visible list rows' },
   widgetRowsVisibleHint: { fa: 'تعداد ردیف‌هایی که ویجت‌های فهرستی پیش از اسکرول داخلی نشان می‌دهند.', en: 'How many rows list widgets show before scrolling inside.' },
   // Header calendar popover (user, 2026-11-30): fully offline, custom.

@@ -212,7 +212,9 @@ describe('row detail popups', () => {
   it('opens a policy detail popup', async () => {
     await renderWithTable('policies', 'policies-table')
     clickRowWith('Quota-80')
-    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('throttle')
+    // Popups round: the raw-row popup and the inline steps/assignments
+    // panels merged into ONE policy detail modal.
+    expect(screen.getByTestId('policy-detail-modal')).toHaveTextContent('throttle')
   })
 })
 

@@ -133,6 +133,7 @@ describe('round: identifier-only service create', () => {
 describe('round: email + site settings', () => {
   it('saves SMTP settings and sends a test email', async () => {
     renderAuthed('settings')
+    fireEvent.click(screen.getByTestId('settings-tab-email'))
     await waitFor(() => expect(screen.getByTestId('email-settings-form')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('email-smtp-host'), { target: { value: 'smtp.example.test' } })
     fireEvent.change(screen.getByTestId('email-from-address'), { target: { value: 'noreply@example.test' } })

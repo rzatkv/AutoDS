@@ -1,4 +1,5 @@
 import { apiGet } from '../api'
+import { Modal } from '../components/Modal'
 import { Card, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { formatBytes, t } from '../i18n'
@@ -20,6 +21,7 @@ export function ReportsPage() {
   const [scopeKind, setScopeKind] = useState<ScopeKind>('')
   const [scopeId, setScopeId] = useState('')
   const [format, setFormat] = useState<'csv' | 'json'>('csv')
+  const [exportOpen, setExportOpen] = useState(false)
   // The backend returns {data:[{public_id, used_bytes, ...}]} for
   // top-consumers; the demo mock returns {rows:[{public_id,
   // bytes_total}]} — accept both.
@@ -109,9 +111,25 @@ export function ReportsPage() {
           </p>
         )}
       </Card>
-      <div className="col-span-full glass-card chart-card">
-        <h3 className="chart-title">{t(lang, 'exportReport')}</h3>
+      {/* Popups round (user, 2026-11-30): the report-export panel
+          (date range + scope + format) opens as a portaled modal
+          from an Export button — it is an action flow, not list
+          content. The list itself stays on the page. */}
+      <div className="col-span-full">
         <div className="toolbar">
+          <button
+            type="button"
+            data-testid="report-export-open"
+            className="btn-primary"
+            onClick={() => setExportOpen(true)}
+          >
+            {t(lang, 'exportReport')}
+          </button>
+        </div>
+      </div>
+      {exportOpen && (
+        <Modal title={t(lang, 'exportReport')} onClose={() => setExportOpen(false)} testId="report-export-modal">
+          <div className="toolbar">
           <label className="settings-meta" htmlFor="report-from">{t(lang, 'dateFrom')}</label>
           <input id="report-from" data-testid="report-from" type="date" value={from}
             onChange={(event) => setFrom(event.target.value)} />
@@ -168,7 +186,8 @@ export function ReportsPage() {
           {exported && <span data-testid="export-result" className="success-message">{exported}</span>}
           {error && <span data-testid="export-error" role="alert" className="error-message">{t(lang, 'loadError')}: {error}</span>}
         </div>
-      </div>
+        </Modal>
+      )}
       <div className="col-span-full">
         <LoadState loading={consumers.loading} error={consumers.error} onRetry={consumers.retry} />
         {!consumers.loading && !consumers.error && (

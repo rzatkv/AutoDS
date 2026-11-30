@@ -1,3 +1,4 @@
+import { Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { formatBytes, t } from '../i18n'
@@ -72,9 +73,11 @@ export function CustomersPage() {
           )
         )}
       </div>
+      {/* Popups round (user, 2026-11-30): a customer's services open
+          as a portaled modal (row detail, like ServiceDetailModal),
+          not as an inline panel under the table. */}
       {selectedId !== null && detail.data.customer && (
-        <div className="col-span-full glass-card chart-card">
-          <h3 className="chart-title">{detail.data.customer.display_name}</h3>
+        <Modal title={detail.data.customer.display_name} onClose={() => setSelectedId(null)} testId="customer-detail-modal">
           <LoadState loading={detail.loading} error={detail.error} onRetry={detail.retry} />
           {!detail.loading && !detail.error && (
             <div className="table-wrap">
@@ -111,7 +114,7 @@ export function CustomersPage() {
               </table>
             </div>
           )}
-        </div>
+        </Modal>
       )}
     </>
   )

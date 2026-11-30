@@ -35,21 +35,36 @@ function renderAuthed(route: string) {
 describe('dedup-ux (C): settings integrations', () => {
   it('renders Telegram, SMS, webhooks, social login, captcha and languages sections', async () => {
     renderAuthed('settings')
-    for (const id of [
-      'telegram-settings-section', 'sms-settings-section', 'webhooks-settings-section',
-      'social-login-settings-section', 'captcha-settings-section', 'languages-section',
-      'email-settings-section', 'site-settings-section',
-    ]) {
+    // Popups round: sections live behind tabs now — open each tab and
+    // check its section renders (site settings live in General).
+    for (const [tab, id] of [
+      ['telegram', 'telegram-settings-section'],
+      ['sms', 'sms-settings-section'],
+      ['webhooks', 'webhooks-settings-section'],
+      ['social', 'social-login-settings-section'],
+      ['captcha', 'captcha-settings-section'],
+      ['languages', 'languages-section'],
+      ['email', 'email-settings-section'],
+      ['general', 'site-settings-section'],
+    ] as const) {
+      fireEvent.click(screen.getByTestId(`settings-tab-${tab}`))
       await waitFor(() => expect(screen.getByTestId(id)).toBeInTheDocument())
     }
     // Secrets are never prefilled: the token inputs stay empty.
+    fireEvent.click(screen.getByTestId('settings-tab-telegram'))
+    await waitFor(() => expect(screen.getByTestId('telegram-settings-section')).toBeInTheDocument())
     expect(screen.getByTestId('telegram-bot-token')).toHaveValue('')
+    fireEvent.click(screen.getByTestId('settings-tab-sms'))
+    await waitFor(() => expect(screen.getByTestId('sms-settings-section')).toBeInTheDocument())
     expect(screen.getByTestId('sms-api-key')).toHaveValue('')
+    fireEvent.click(screen.getByTestId('settings-tab-webhooks'))
+    await waitFor(() => expect(screen.getByTestId('webhooks-settings-section')).toBeInTheDocument())
     expect(screen.getByTestId('webhook-secret')).toHaveValue('')
   })
 
   it('captcha: custom provider shows LMP models, reCAPTCHA v2 shows site key', async () => {
     renderAuthed('settings')
+    fireEvent.click(screen.getByTestId('settings-tab-captcha'))
     await waitFor(() => expect(screen.getByTestId('captcha-settings-section')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('captcha-provider'), { target: { value: 'custom' } })
     expect(screen.getByTestId('captcha-models')).toBeInTheDocument()
@@ -60,6 +75,7 @@ describe('dedup-ux (C): settings integrations', () => {
 
   it('saving telegram settings calls the backend update path without the token when empty', async () => {
     renderAuthed('settings')
+    fireEvent.click(screen.getByTestId('settings-tab-telegram'))
     await waitFor(() => expect(screen.getByTestId('telegram-settings-section')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('telegram-chat-id'), { target: { value: '12345' } })
     fireEvent.click(screen.getByTestId('telegram-settings-save'))
@@ -73,6 +89,7 @@ describe('dedup-ux (C): settings integrations', () => {
 
   it('languages: fa/en seeded with zero missing keys; a custom language can be added', async () => {
     renderAuthed('settings')
+    fireEvent.click(screen.getByTestId('settings-tab-languages'))
     await waitFor(() => expect(screen.getByTestId('languages-section')).toBeInTheDocument())
     expect(screen.getByTestId('language-fa')).toBeInTheDocument()
     expect(screen.getByTestId('language-en')).toBeInTheDocument()

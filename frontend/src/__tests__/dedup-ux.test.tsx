@@ -186,6 +186,9 @@ describe('dedup-ux §3: reports list + export', () => {
   it('exports a service-scoped json report', async () => {
     renderAuthed('reports')
     await waitFor(() => expect(screen.getByTestId('reports-table')).toBeInTheDocument())
+    // Popups round: the export panel opens as a modal now.
+    fireEvent.click(screen.getByTestId('report-export-open'))
+    await waitFor(() => expect(screen.getByTestId('report-export-modal')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('report-scope-kind'), { target: { value: 'service' } })
     fireEvent.change(screen.getByTestId('report-scope-id'), { target: { value: 'ADS-SRV-2026-000001' } })
     fireEvent.click(screen.getByTestId('export-json'))
@@ -318,6 +321,10 @@ describe('dedup-ux §10: policy scoping', () => {
     // Seeded service-level assignment for service 3.
     expect(screen.getByTestId('policy-assignments-table')).toHaveTextContent('suspend')
     fireEvent.click(screen.getByTestId('modal-close'))
+    // Popups round: closing the policy modal unmounts the assign form —
+    // reopen the same policy to continue the assignment flow.
+    clickRowWith('Quota-100')
+    await waitFor(() => expect(screen.getByTestId('policy-assignments-table')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('assign-scope'), { target: { value: 'product_group' } })
     fireEvent.change(screen.getByTestId('assign-scope-id'), { target: { value: '2' } })
     fireEvent.click(screen.getByTestId('assign-add'))

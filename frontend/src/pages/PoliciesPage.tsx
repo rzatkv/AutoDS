@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPost } from '../api'
-import { ConfirmDialog, RowDetailModal } from '../components/Modal'
+import { ConfirmDialog, Modal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { t } from '../i18n'
@@ -41,9 +41,6 @@ export function PoliciesPage() {
   const [disabled, setDisabled] = useState(false)
   const [disableOpen, setDisableOpen] = useState(false)
   const [selected, setSelected] = useState<Row | null>(null)
-  // The row-detail popup is separate from the steps selection: closing
-  // the popup must not hide the steps section underneath it.
-  const [detailRow, setDetailRow] = useState<Row | null>(null)
   // Exhaustion actions (2026-11-29): each policy carries an ordered,
   // configurable list of steps — notify / throttle / shell / suspend —
   // that run when a service's traffic runs out.
@@ -83,6 +80,15 @@ export function PoliciesPage() {
   } | null>(null)
   const levelKey: Record<string, 'levelService' | 'levelGroup' | 'levelInherited' | 'levelNone'> = {
     service: 'levelService', group: 'levelGroup', inherited: 'levelInherited', none: 'levelNone',
+  }
+
+  /** Closing the policy modal clears the selection — and the
+   * assignment/effective results with it, so a stale answer never
+   * shows for the next policy. */
+  function closeDetail() {
+    setSelected(null)
+    setAssigned(false)
+    setEffective(null)
   }
   async function addStep() {
     if (!selectedId) return
@@ -184,7 +190,7 @@ export function PoliciesPage() {
             rows={data.policies}
             testId="policies-table"
             caption={t(lang, 'policies')}
-            onRowClick={(row) => { setSelected(row); setDetailRow(row) }}
+            onRowClick={(row) => { setSelected(row) }}
           />
         )}
         <button data-testid="policy-toggle" type="button"
@@ -193,9 +199,25 @@ export function PoliciesPage() {
         {disabled && <p data-testid="policy-disabled" className="success-message">{t(lang, 'disabledDone')}</p>}
         {notice && <p data-testid="policy-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
       </div>
+      {/* Popups round (user, 2026-11-30): the selected policy's
+          working panel (steps + assignments + effective check) opens
+          as ONE portaled modal — the old design showed the same
+          panels inline under the table AND a separate raw-row popup
+          on top of them. The raw row fields stay at the top of the
+          modal as a stat list. */}
       {selected && (
-        <div className="col-span-full glass-card chart-card">
-          <h3 className="chart-title">{t(lang, 'exhaustionActions')}: {String(selected.name)}</h3>
+        <Modal title={String(selected.name)} onClose={closeDetail} testId="policy-detail-modal">
+          <dl className="stat-list">
+            {Object.entries(selected)
+              .filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
+              .map(([key, value]) => (
+                <div key={key} className="stat-row">
+                  <dt>{key}</dt>
+                  <dd className="key-cell">{String(value)}</dd>
+                </div>
+              ))}
+          </dl>
+          <h3 className="chart-title">{t(lang, 'exhaustionActions')}</h3>
           <LoadState loading={steps.loading} error={steps.error} onRetry={steps.retry} />
           {!steps.loading && !steps.error && (
             steps.data.steps.length === 0 ? (
@@ -257,11 +279,7 @@ export function PoliciesPage() {
             <button data-testid="step-add" type="button" onClick={addStep}
               className="btn-primary">{t(lang, 'addStep')}</button>
           </div>
-        </div>
-      )}
-      {selected && (
-        <div className="col-span-full glass-card chart-card">
-          <h3 className="chart-title">{t(lang, 'assignments')}: {String(selected.name)}</h3>
+          <h3 className="chart-title">{t(lang, 'assignments')}</h3>
           <p className="settings-meta">{t(lang, 'precedenceNote')}</p>
           <LoadState loading={assignments.loading} error={assignments.error} onRetry={assignments.retry} />
           {!assignments.loading && !assignments.error && (
@@ -331,7 +349,7 @@ export function PoliciesPage() {
               {effective.steps.length > 0 ? ` (${effective.steps.map((s) => s.kind).join(' → ')})` : ''}
             </p>
           )}
-        </div>
+        </Modal>
       )}
       {disableOpen && (
         <ConfirmDialog
@@ -351,9 +369,6 @@ export function PoliciesPage() {
               .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)))
           }}
         />
-      )}
-      {detailRow && (
-        <RowDetailModal title={t(lang, 'rowDetails')} row={detailRow} onClose={() => setDetailRow(null)} />
       )}
     </>
   )

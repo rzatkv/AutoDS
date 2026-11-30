@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import QRCode from 'qrcode'
 import { apiGet, apiPost } from '../api'
+import { Modal } from './Modal'
 import { t, type Lang, type TranslationKey } from '../i18n'
 
 /**
@@ -164,48 +165,65 @@ export function TwoFactorSection({ lang }: { lang: Lang }) {
           </button>
         </div>
       )}
+      {/* Popups round (user, 2026-11-30): the activation flow (QR +
+          manual secret + confirm code) opens as a portaled modal like
+          LMP's Profile 2FA setup — inline it pushed the whole card
+          down the page on phones. Recovery codes stay inline in the
+          card after success (LMP parity), as do disable/regenerate. */}
       {setup && (
-        <form className="profile-form" onSubmit={confirmSetup}>
-          <p>{t(lang, 'twofaScanQr')}</p>
-          {setup.qr ? (
-            <img data-testid="twofa-qr" src={setup.qr} alt="QR" width={200} height={200} />
-          ) : (
-            <code className="key-cell">{setup.uri}</code>
-          )}
-          <p>{t(lang, 'twofaManualSecret')}</p>
-          <code data-testid="twofa-secret" className="key-cell">
-            {setup.secret}
-          </code>
-          <label className="field-label" htmlFor="twofa-verify-code">
-            {t(lang, 'twofaEnterCode')}
-          </label>
-          <input
-            id="twofa-verify-code"
-            data-testid="twofa-verify-code"
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            value={verifyCode}
-            onChange={(event) => setVerifyCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-            required
-          />
-          <div className="toolbar">
-            <button type="submit" data-testid="twofa-verify-submit" className="btn-primary" disabled={busy}>
-              {t(lang, 'twofaConfirmEnable')}
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => {
-                setSetup(null)
-                setError(null)
-              }}
-            >
-              {t(lang, 'cancel')}
-            </button>
-          </div>
-        </form>
+        <Modal
+          title={t(lang, 'twofaSetup')}
+          onClose={() => { setSetup(null); setError(null); setVerifyCode('') }}
+          testId="twofa-setup-modal"
+        >
+          <form className="profile-form" onSubmit={confirmSetup}>
+            <p>{t(lang, 'twofaScanQr')}</p>
+            {setup.qr ? (
+              <img data-testid="twofa-qr" src={setup.qr} alt="QR" width={200} height={200} />
+            ) : (
+              <code className="key-cell">{setup.uri}</code>
+            )}
+            <p>{t(lang, 'twofaManualSecret')}</p>
+            <code data-testid="twofa-secret" className="key-cell">
+              {setup.secret}
+            </code>
+            <label className="field-label" htmlFor="twofa-verify-code">
+              {t(lang, 'twofaEnterCode')}
+            </label>
+            <input
+              id="twofa-verify-code"
+              data-testid="twofa-verify-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={verifyCode}
+              onChange={(event) => setVerifyCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              required
+            />
+            {error && (
+              <p data-testid="twofa-setup-error" role="alert" className="error-message">
+                {t(lang, error)}
+              </p>
+            )}
+            <div className="toolbar">
+              <button type="submit" data-testid="twofa-verify-submit" className="btn-primary" disabled={busy}>
+                {t(lang, 'twofaConfirmEnable')}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setSetup(null)
+                  setError(null)
+                  setVerifyCode('')
+                }}
+              >
+                {t(lang, 'cancel')}
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
       {enabled === true && (
         <>

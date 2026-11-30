@@ -4,11 +4,11 @@ import { SecuritySection } from '../components/SecuritySection'
 import { ThemePicker } from '../components/ThemePicker'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { registerCustomLanguage, strings, type Lang, unregisterCustomLanguage } from '../i18n'
+import { registerCustomLanguage, strings, type Lang, type TranslationKey, unregisterCustomLanguage } from '../i18n'
 import { t } from '../i18n'
 import { LoadState, PageIntro } from './shared'
 import { type FormEvent } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 
 type EmailSettingsShape = {
@@ -913,6 +913,53 @@ function LanguagesSection({ lang }: { lang: Lang }) {
 }
 
 
+/** Settings tabs (user, 2026-11-30) — one Settings page, split into
+ * tabs like LMP's Settings (general, language, languages, theme,
+ * widgets, security, sms, email, telegram, ...): content is split by
+ * tabs, never compressed. The active tab persists two ways: the URL
+ * carries it (?tab=, deep-linkable like LMP) and localStorage keeps
+ * it across visits; the hash query wins when both are present. */
+type SettingsTab = 'general' | 'security' | 'email' | 'sms' | 'telegram'
+  | 'webhooks' | 'social' | 'captcha' | 'widgets' | 'languages'
+
+const SETTINGS_TABS: Array<{ id: SettingsTab; label: TranslationKey }> = [
+  { id: 'general', label: 'settingsTabGeneral' },
+  { id: 'security', label: 'settingsTabSecurity' },
+  { id: 'email', label: 'emailSettings' },
+  { id: 'sms', label: 'smsSettings' },
+  { id: 'telegram', label: 'telegramSettings' },
+  { id: 'webhooks', label: 'webhookSettings' },
+  { id: 'social', label: 'socialLoginSettings' },
+  { id: 'captcha', label: 'captchaSettings' },
+  { id: 'widgets', label: 'widgetSettings' },
+  { id: 'languages', label: 'languages' },
+]
+
+const SETTINGS_TAB_KEY = 'autods.settings.tab'
+
+function tabFromHash(): SettingsTab | null {
+  try {
+    const query = new URLSearchParams(window.location.hash.split('?')[1] || '')
+    const tab = query.get('tab')
+    return SETTINGS_TABS.some((entry) => entry.id === tab) ? (tab as SettingsTab) : null
+  } catch {
+    return null
+  }
+}
+
+function initialSettingsTab(): SettingsTab {
+  const fromHash = tabFromHash()
+  if (fromHash) return fromHash
+  try {
+    const stored = window.localStorage.getItem(SETTINGS_TAB_KEY)
+    if (SETTINGS_TABS.some((entry) => entry.id === stored)) return stored as SettingsTab
+  } catch {
+    // Storage unavailable — fall through to the default tab.
+  }
+  return 'general'
+}
+
+
 export function SettingsPage() {
   const { lang, setLang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{
@@ -922,6 +969,28 @@ export function SettingsPage() {
   const [savedSource, setSavedSource] = useState<'mock' | 'api' | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [tab, setTabState] = useState<SettingsTab>(initialSettingsTab)
+
+  function setTab(next: SettingsTab) {
+    setTabState(next)
+    try {
+      window.localStorage.setItem(SETTINGS_TAB_KEY, next)
+    } catch {
+      // Storage unavailable — the URL still carries the tab.
+    }
+    window.location.hash = `/settings?tab=${next}`
+  }
+
+  // Deep links (?tab=email, ...) switch the tab while the page is
+  // open; a plain #/settings keeps the current tab.
+  useEffect(() => {
+    const onHash = () => {
+      const fromHash = tabFromHash()
+      if (fromHash) setTabState(fromHash)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
 
   async function submit() {
     setSavedSource(null)
@@ -938,6 +1007,25 @@ export function SettingsPage() {
   return (
     <>
       <PageIntro title={t(lang, 'settings')} />
+      <div className="col-span-full">
+        <div className="settings-tabs" role="tablist" aria-label={t(lang, 'settings')}>
+          {SETTINGS_TABS.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === entry.id}
+              data-testid={`settings-tab-${entry.id}`}
+              className={`settings-tab${tab === entry.id ? ' active' : ''}`}
+              onClick={() => setTab(entry.id)}
+            >
+              {t(lang, entry.label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      {tab === 'general' && (
+        <>
       <div className="col-span-full glass-card chart-card">
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (
@@ -978,35 +1066,55 @@ export function SettingsPage() {
         {saveError && <p data-testid="settings-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
       </div>
       <div className="col-span-full">
-        <SecuritySection lang={lang} />
-      </div>
-      <div className="col-span-full">
-        <EmailSection lang={lang} />
-      </div>
-      <div className="col-span-full">
         <SiteSection lang={lang} />
       </div>
-      <div className="col-span-full">
-        <TelegramSection lang={lang} />
-      </div>
-      <div className="col-span-full">
-        <SmsSection lang={lang} />
-      </div>
-      <div className="col-span-full">
-        <WebhooksSection lang={lang} />
-      </div>
-      <div className="col-span-full">
-        <SocialLoginSection lang={lang} />
-      </div>
-      <div className="col-span-full">
-        <CaptchaSection lang={lang} />
-      </div>
-      <div className="col-span-full">
-        <WidgetSettingsSection lang={lang} />
-      </div>
-      <div className="col-span-full">
-        <LanguagesSection lang={lang} />
-      </div>
+        </>
+      )}
+      {tab === 'security' && (
+        <div className="col-span-full">
+          <SecuritySection lang={lang} />
+        </div>
+      )}
+      {tab === 'email' && (
+        <div className="col-span-full">
+          <EmailSection lang={lang} />
+        </div>
+      )}
+      {tab === 'sms' && (
+        <div className="col-span-full">
+          <SmsSection lang={lang} />
+        </div>
+      )}
+      {tab === 'telegram' && (
+        <div className="col-span-full">
+          <TelegramSection lang={lang} />
+        </div>
+      )}
+      {tab === 'webhooks' && (
+        <div className="col-span-full">
+          <WebhooksSection lang={lang} />
+        </div>
+      )}
+      {tab === 'social' && (
+        <div className="col-span-full">
+          <SocialLoginSection lang={lang} />
+        </div>
+      )}
+      {tab === 'captcha' && (
+        <div className="col-span-full">
+          <CaptchaSection lang={lang} />
+        </div>
+      )}
+      {tab === 'widgets' && (
+        <div className="col-span-full">
+          <WidgetSettingsSection lang={lang} />
+        </div>
+      )}
+      {tab === 'languages' && (
+        <div className="col-span-full">
+          <LanguagesSection lang={lang} />
+        </div>
+      )}
       {confirmOpen && (
         <ConfirmDialog
           title={t(lang, 'save')}

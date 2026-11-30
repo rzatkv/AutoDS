@@ -96,6 +96,9 @@ describe('rendering all pages', () => {
   it('renders reports page', async () => {
     renderAuthed('reports')
     await waitFor(() => expect(screen.getByTestId('reports-table')).toBeInTheDocument())
+    // Popups round: the export panel opens as a modal now.
+    fireEvent.click(screen.getByTestId('report-export-open'))
+    await waitFor(() => expect(screen.getByTestId('report-export-modal')).toBeInTheDocument())
     expect(screen.getByTestId('export-json')).toBeInTheDocument()
   })
 
@@ -175,12 +178,16 @@ describe('user interaction', () => {
 
   it('exports json report', async () => {
     renderAuthed('reports')
+    fireEvent.click(screen.getByTestId('report-export-open'))
+    await waitFor(() => expect(screen.getByTestId('report-export-modal')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('export-json'))
     await waitFor(() => expect(screen.getByTestId('export-result')).toHaveTextContent('mock:json'))
   })
 
   it('exports csv report', async () => {
     renderAuthed('reports')
+    fireEvent.click(screen.getByTestId('report-export-open'))
+    await waitFor(() => expect(screen.getByTestId('report-export-modal')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('export-csv'))
     await waitFor(() => expect(screen.getByTestId('export-result')).toHaveTextContent('mock:csv'))
   })

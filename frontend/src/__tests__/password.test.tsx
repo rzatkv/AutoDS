@@ -37,6 +37,9 @@ async function loginDemo() {
 }
 
 async function fillChange(current: string, next: string, confirm: string) {
+  // Popups round: the form lives in a modal now — open it first.
+  fireEvent.click(screen.getByTestId('change-password-open'))
+  await waitFor(() => expect(screen.getByTestId('change-password-modal')).toBeInTheDocument())
   fireEvent.change(screen.getByTestId('change-current'), { target: { value: current } })
   fireEvent.change(screen.getByTestId('change-new'), { target: { value: next } })
   fireEvent.change(screen.getByTestId('change-confirm'), { target: { value: confirm } })
@@ -145,6 +148,8 @@ describe('sign-in security settings (demo)', () => {
   it('shows the policy form with the defaults and saves new values', async () => {
     await loginDemo()
     goTo('settings')
+    await waitFor(() => expect(screen.getByTestId('settings-tab-security')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('settings-tab-security'))
     await waitFor(() => expect(screen.getByTestId('security-section')).toBeInTheDocument())
     await waitFor(() => expect(screen.getByTestId('security-max-failures')).toHaveValue(5))
     expect(screen.getByTestId('security-lock-minutes')).toHaveValue(15)
@@ -160,6 +165,8 @@ describe('sign-in security settings (demo)', () => {
   it('rejects out-of-range values', async () => {
     await loginDemo()
     goTo('settings')
+    await waitFor(() => expect(screen.getByTestId('settings-tab-security')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('settings-tab-security'))
     await waitFor(() => expect(screen.getByTestId('security-section')).toBeInTheDocument())
     await waitFor(() => expect(screen.getByTestId('security-max-failures')).toHaveValue(5))
     // 0 is below the input's min=1: native validation blocks the submit,
@@ -174,6 +181,8 @@ describe('sign-in security settings (demo)', () => {
     seedMockBannedIp('203.0.113.7')
     await loginDemo()
     goTo('settings')
+    await waitFor(() => expect(screen.getByTestId('settings-tab-security')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('settings-tab-security'))
     await waitFor(() => expect(screen.getByTestId('security-ban-row')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('security-unban-203.0.113.7'))
     await waitFor(() => expect(screen.getByTestId('security-bans-empty')).toBeInTheDocument())

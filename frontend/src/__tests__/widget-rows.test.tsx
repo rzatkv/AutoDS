@@ -35,12 +35,14 @@ function renderAuthed(route: string) {
 describe('widget rows (user, 2026-11-30): capped lists + Widget Settings', () => {
   it('settings shows the Widget Settings section with the default 5 rows', async () => {
     renderAuthed('settings')
+    fireEvent.click(screen.getByTestId('settings-tab-widgets'))
     await waitFor(() => expect(screen.getByTestId('widget-settings-section')).toBeInTheDocument())
     expect(screen.getByTestId('widget-rows-visible')).toHaveValue(5)
   })
 
   it('saving 4 rows calls PUT /settings/widgets/update with rows_visible 4', async () => {
     renderAuthed('settings')
+    fireEvent.click(screen.getByTestId('settings-tab-widgets'))
     await waitFor(() => expect(screen.getByTestId('widget-rows-visible')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('widget-rows-visible'), { target: { value: '4' } })
     fireEvent.click(screen.getByTestId('widget-settings-save'))

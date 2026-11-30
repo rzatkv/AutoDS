@@ -566,7 +566,7 @@ class SettingsLanguagesTests(BaseRound2):
         # Regenerated 2026-11-30 from frontend/src/i18n.ts (was 246 — the
         # seed had gone stale as B/C added keys; see
         # backend/scripts/regenerate_languages_seed.py).
-        self.assertEqual(len(langs["fa"]["strings"]), 491)
+        self.assertEqual(len(langs["fa"]["strings"]), 493)
         self.assertEqual(langs["fa"]["strings"]["dashboard"], "داشبورد")
         created = self.client.post(
             "/api/v1/languages/create",

@@ -36,6 +36,7 @@ describe('dedup-ux (C): custom languages in the header toggle', () => {
   it('a language added in Settings appears in the header toggle and can be selected', async () => {
     window.location.hash = '#/settings'
     render(<App />)
+    fireEvent.click(screen.getByTestId('settings-tab-languages'))
     await waitFor(() => expect(screen.getByTestId('languages-section')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('language-add'))
     fireEvent.change(screen.getByTestId('language-code'), { target: { value: 'de' } })

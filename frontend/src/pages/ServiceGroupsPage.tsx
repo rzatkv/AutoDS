@@ -88,9 +88,11 @@ export function ServiceGroupsPage() {
         {created && <p data-testid="group-created" className="success-message">{t(lang, 'groupCreated')}</p>}
         {notice && <p data-testid="group-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
       </div>
+      {/* Popups round (user, 2026-11-30): a group's members +
+          effective action open as a portaled modal (row detail),
+          not as an inline panel under the table. */}
       {selectedId !== null && detail.data.group && (
-        <div className="col-span-full glass-card chart-card">
-          <h3 className="chart-title">{detail.data.group.name}</h3>
+        <Modal title={detail.data.group.name} onClose={() => setSelectedId(null)} testId="group-detail-modal">
           <LoadState loading={detail.loading} error={detail.error} onRetry={detail.retry} />
           {!detail.loading && !detail.error && (
             <>
@@ -150,7 +152,7 @@ export function ServiceGroupsPage() {
               </div>
             </>
           )}
-        </div>
+        </Modal>
       )}
       {createOpen && (
         <Modal title={t(lang, 'createGroup')} onClose={() => setCreateOpen(false)} testId="group-create-modal">
