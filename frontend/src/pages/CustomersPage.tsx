@@ -7,7 +7,7 @@ import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 
-type CustomerRow = {
+export type CustomerRow = {
   id: number; whmcs_client_id: number; whmcs_user_id: number; display_name: string
   full_name: string; email: string; mobile: string; status: string
   service_count: number; total_quota_bytes: number; used_bytes: number

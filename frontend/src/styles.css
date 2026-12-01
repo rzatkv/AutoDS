@@ -527,6 +527,25 @@ td.actions-cell { min-width: 148px; }
 }
 .search-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
+/* Toolbar selects and date inputs share the form-control look
+ * (glass surface, 14px radius, accent focus ring) — bare native
+ * selects looked unstyled next to the search input (LMP parity). */
+.toolbar select, .toolbar input[type="date"] {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.toolbar select:focus, .toolbar input[type="date"]:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
 /* Chip / pill multi-select (chips, never checkbox groups). */
 .chip-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .chip {

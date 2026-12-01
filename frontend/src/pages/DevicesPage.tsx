@@ -21,7 +21,7 @@ export type ShellRow = {
  * (GET /devices) returns {data:[{id: uuid, name, device_type,
  * mgmt_ip, is_active}]} — accept both. The id stays a UUID string
  * in real mode (shells/detail endpoints take the UUID). */
-type BackendDeviceRow = {
+export type BackendDeviceRow = {
   id?: number | string; uuid?: string; name?: string; hostname?: string
   device_type?: string; role?: string; mgmt_ip?: string; address?: string
   is_active?: boolean; status?: string

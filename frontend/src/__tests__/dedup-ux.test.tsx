@@ -233,7 +233,14 @@ describe('dedup-ux §6: services manual CRUD', () => {
     expect(screen.getByTestId('service-manual-modal')).toBeInTheDocument()
     fireEvent.change(screen.getByTestId('service-manual-package'), { target: { value: 'DS-MANUAL-99' } })
     fireEvent.change(screen.getByTestId('service-manual-quota'), { target: { value: '64' } })
-    fireEvent.change(screen.getByTestId('service-manual-customer'), { target: { value: 'demo-customer-01' } })
+    // Customer + router device are dropdowns now (user, 2026-12-01):
+    // the customer value is the WHMCS client id, the device the hostname.
+    await waitFor(() => expect(screen.getByTestId('service-manual-customer')).toHaveTextContent('Demo Customer 01'))
+    fireEvent.change(screen.getByTestId('service-manual-customer'), { target: { value: '810001' } })
+    expect(screen.getByTestId('service-manual-customer')).toHaveValue('810001')
+    await waitFor(() => expect(screen.getByTestId('service-manual-router')).toHaveTextContent('srv-01'))
+    fireEvent.change(screen.getByTestId('service-manual-router'), { target: { value: 'srv-01' } })
+    expect(screen.getByTestId('service-manual-router')).toHaveValue('srv-01')
     fireEvent.click(screen.getByTestId('service-manual-submit'))
     await waitFor(() => expect(screen.getByTestId('service-created')).toHaveTextContent('ADS-SRV-2026-000007'))
     expect(screen.getByTestId('services-table')).toHaveTextContent('DS-MANUAL-99')

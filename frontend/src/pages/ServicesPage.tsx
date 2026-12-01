@@ -5,6 +5,8 @@ import { useApp } from '../context'
 import { formatBytes, t } from '../i18n'
 import { type ServiceItem } from '../mockData'
 import { usedPercentOf } from '../mockData'
+import { type CustomerRow } from './CustomersPage'
+import { type BackendDeviceRow, normalizeDevice, type DeviceRow } from './DevicesPage'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
@@ -124,6 +126,20 @@ export function ServicesPage() {
   }
   const [manualOpen, setManualOpen] = useState(false)
   const [manualForm, setManualForm] = useState<ServiceForm>(emptyForm())
+  // Manual-create dropdowns (user, 2026-12-01): customer and router
+  // device are picked from lists, not typed freehand. Customer options
+  // carry the WHMCS client id — that is what the backend's customer_id
+  // means (see api_serializers_services.py) — and device options carry
+  // the inventory hostname, which is what router_device stores.
+  // Fetched only while the manual modal is open.
+  const customersQuery = useLiveQuery<{ customers: CustomerRow[] }>(
+    manualOpen ? '/customers' : '', { customers: [] },
+  )
+  const customerOptions = customersQuery.data.customers ?? []
+  const devicesQuery = useLiveQuery<{ devices?: DeviceRow[]; data?: BackendDeviceRow[] }>(
+    manualOpen ? '/devices' : '', { devices: [] },
+  )
+  const deviceOptions = (devicesQuery.data.devices ?? devicesQuery.data.data ?? []).map(normalizeDevice)
   const [notice, setNotice] = useState<string | null>(null)
   function openEdit(service: ServiceItem) {
     setEditForm(formOf(service))
@@ -161,7 +177,8 @@ export function ServicesPage() {
     try {
       // POST /services with origin 'manual' (backend contract): package
       // + quota (GB alias) + customer by name or existing WHMCS client
-      // id. The server generates the public_id + 30-day period and sets
+      // id — the form's customer dropdown sends the WHMCS client id.
+      // The server generates the public_id + 30-day period and sets
       // status 'pending'; no WHMCS ids or dates are sent.
       const customer = manualForm.customer.trim()
       const response = await apiPost<{ service: ServiceItem } | ServiceItem>('/services', {
@@ -366,8 +383,13 @@ export function ServicesPage() {
             </div>
             <div className="form-group">
               <label htmlFor="service-manual-customer">{t(lang, 'customer')}</label>
-              <input id="service-manual-customer" data-testid="service-manual-customer"
-                value={manualForm.customer} onChange={(event) => setManualForm({ ...manualForm, customer: event.target.value })} />
+              <select id="service-manual-customer" data-testid="service-manual-customer"
+                value={manualForm.customer} onChange={(event) => setManualForm({ ...manualForm, customer: event.target.value })}>
+                <option value="">{t(lang, 'selectCustomer')}</option>
+                {customerOptions.map((c) => (
+                  <option key={c.id} value={String(c.whmcs_client_id)}>{c.display_name} · {c.email}</option>
+                ))}
+              </select>
             </div>
             <div className="form-group">
               <label htmlFor="service-manual-id">{t(lang, 'serviceId')}</label>
@@ -380,8 +402,13 @@ export function ServicesPage() {
             </div>
             <div className="form-group">
               <label htmlFor="service-manual-router">{t(lang, 'routerDevice')}</label>
-              <input id="service-manual-router" data-testid="service-manual-router"
-                value={manualForm.router_device} onChange={(event) => setManualForm({ ...manualForm, router_device: event.target.value })} />
+              <select id="service-manual-router" data-testid="service-manual-router"
+                value={manualForm.router_device} onChange={(event) => setManualForm({ ...manualForm, router_device: event.target.value })}>
+                <option value="">{t(lang, 'selectDevice')}</option>
+                {deviceOptions.map((d) => (
+                  <option key={String(d.id)} value={d.hostname}>{d.hostname} ({d.role} · {d.address})</option>
+                ))}
+              </select>
             </div>
             <div className="form-group">
               <label htmlFor="service-manual-shaped">{t(lang, 'shapedBandwidth')}</label>

@@ -8,16 +8,20 @@ type SentRow = {
   id: number; server: string; owner: string; channel: string; time: string; status: string
 }
 
-/** Sent notifications (widgets round): list with filter + separation —
- * filter by channel / customer / status, separated by channel with a
- * count per channel. Source: GET /notifications/sent. */
+/** Sent notifications: one tab per channel (email/sms in the demo),
+ * each tab its own table, with a search box and owner/status/date
+ * filters above the tabs. The channel is picked by tab now, so the old
+ * channel select is gone; owner/status still filter server-side.
+ * Source: GET /notifications/sent. */
 export function SentNotificationsPage() {
   const { lang } = useApp()
-  const [channel, setChannel] = useState('')
+  const [search, setSearch] = useState('')
   const [owner, setOwner] = useState('')
   const [status, setStatus] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [activeChannel, setActiveChannel] = useState('')
   const params = new URLSearchParams()
-  if (channel) params.set('channel', channel)
   if (owner) params.set('owner', owner)
   if (status) params.set('status', status)
   const query = params.toString()
@@ -31,20 +35,27 @@ export function SentNotificationsPage() {
     list.push(item)
     byChannel.set(item.channel, list)
   }
+  const channels = [...byChannel.keys()]
+  const channel = activeChannel && byChannel.has(activeChannel) ? activeChannel : channels[0] ?? ''
+  // Client-side filters inside the active tab: free-text search over
+  // service/owner/status/date, plus a date range on the sent date.
+  const q = search.trim().toLowerCase()
+  const rows = (byChannel.get(channel) ?? []).filter((row) => {
+    const haystack = [row.server, row.owner, row.channel, row.status, formatDateTime(row.time, lang)].join(' ').toLowerCase()
+    const day = row.time.slice(0, 10)
+    return (!q || haystack.includes(q))
+      && (!from || day >= from)
+      && (!to || day <= to)
+  })
   return (
     <>
       <PageIntro title={t(lang, 'sentNotifications')} />
       <div className="col-span-full" data-testid="sent-notifications-list">
         <div className="toolbar">
-          <label htmlFor="sent-channel" className="sr-only">{t(lang, 'filterChannel')}</label>
-          <select id="sent-channel" data-testid="sent-filter-channel" value={channel}
-            onChange={(event) => setChannel(event.target.value)}>
-            <option value="">{t(lang, 'all')}</option>
-            <option value="email">email</option>
-            <option value="sms">sms</option>
-            <option value="telegram">telegram</option>
-            <option value="webhook">webhook</option>
-          </select>
+          <label htmlFor="sent-search" className="sr-only">{t(lang, 'search')}</label>
+          <input id="sent-search" data-testid="sent-search" value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={t(lang, 'sentSearchPlaceholder')} className="search-input" />
           <input data-testid="sent-filter-owner" value={owner}
             onChange={(event) => setOwner(event.target.value)}
             placeholder={t(lang, 'filterOwner')} className="search-input" />
@@ -55,43 +66,58 @@ export function SentNotificationsPage() {
             <option value="sent">{t(lang, 'sent')}</option>
             <option value="failed">{t(lang, 'failed')}</option>
           </select>
+          <label htmlFor="sent-from" className="settings-meta">{t(lang, 'dateFrom')}</label>
+          <input id="sent-from" data-testid="sent-filter-from" type="date" value={from}
+            onChange={(event) => setFrom(event.target.value)} />
+          <label htmlFor="sent-to" className="settings-meta">{t(lang, 'dateTo')}</label>
+          <input id="sent-to" data-testid="sent-filter-to" type="date" value={to}
+            onChange={(event) => setTo(event.target.value)} />
         </div>
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (
           items.length === 0 ? (
             <EmptyState testId="sent-notifications-empty" label={t(lang, 'noSentNotifications')} />
           ) : (
-            [...byChannel.entries()].map(([ch, rows]) => (
-              <div key={ch}>
-                <h3 className="chart-title" data-testid={`sent-channel-${ch}`}>
-                  {ch} · {rows.length}
-                </h3>
-                <div className="table-wrap">
-                <table data-testid={`sent-notifications-table-${ch}`}>
-                  <thead>
-                    <tr>
-                      <th scope="col">{t(lang, 'service')}</th>
-                      <th scope="col">{t(lang, 'owner')}</th>
-                      <th scope="col">{t(lang, 'channel')}</th>
-                      <th scope="col">{t(lang, 'sentAt')}</th>
-                      <th scope="col">{t(lang, 'status')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={row.id}>
-                        <td className="key-cell">{row.server}</td>
-                        <td className="key-cell">{row.owner}</td>
-                        <td>{row.channel}</td>
-                        <td>{formatDateTime(row.time, lang)}</td>
-                        <td>{t(lang, row.status === 'sent' ? 'sent' : 'failed')}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                </div>
+            <>
+              <div className="docs-tabs" role="tablist" aria-label={t(lang, 'filterChannel')}>
+                {channels.map((ch) => (
+                  <button key={ch} type="button" role="tab" aria-selected={channel === ch}
+                    data-testid={`sent-tab-${ch}`}
+                    className={`docs-tab${channel === ch ? ' active' : ''}`}
+                    onClick={() => setActiveChannel(ch)}>
+                    {ch} · {(byChannel.get(ch) ?? []).length}
+                  </button>
+                ))}
               </div>
-            ))
+              {rows.length === 0 ? (
+                <EmptyState testId="sent-notifications-empty" label={t(lang, 'noSentNotifications')} />
+              ) : (
+                <div className="table-wrap">
+                  <table data-testid={`sent-notifications-table-${channel}`}>
+                    <thead>
+                      <tr>
+                        <th scope="col">{t(lang, 'service')}</th>
+                        <th scope="col">{t(lang, 'owner')}</th>
+                        <th scope="col">{t(lang, 'channel')}</th>
+                        <th scope="col">{t(lang, 'sentAt')}</th>
+                        <th scope="col">{t(lang, 'status')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={row.id}>
+                          <td className="key-cell">{row.server}</td>
+                          <td className="key-cell">{row.owner}</td>
+                          <td>{row.channel}</td>
+                          <td>{formatDateTime(row.time, lang)}</td>
+                          <td>{t(lang, row.status === 'sent' ? 'sent' : 'failed')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )
         )}
       </div>
