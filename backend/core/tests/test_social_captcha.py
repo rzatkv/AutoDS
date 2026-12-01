@@ -29,6 +29,7 @@ from core.rate_limit import reset_rate_limits
 
 BOT_TOKEN = "123456:TEST-BOT-TOKEN"
 GOOGLE_SECRET = "google-client-secret"
+GITHUB_SECRET = "github-client-secret"
 
 
 def _telegram_payload(bot_token, telegram_id=987654321, username="demo-admin"):
@@ -84,6 +85,16 @@ class BaseSocialCaptcha(TestCase):
             ConnectedAccount.objects.create(
                 admin=self.admin, provider="google", handle="google-sub-123")
 
+    def _enable_github(self, link=True):
+        cfg, _ = SocialLoginSettings.objects.get_or_create(id=1)
+        cfg.github_enabled = True
+        cfg.github_client_id = "Iv1.github-client-id"
+        cfg.github_client_secret_enc = encrypt(GITHUB_SECRET.encode("utf-8"))
+        cfg.save()
+        if link:
+            ConnectedAccount.objects.create(
+                admin=self.admin, provider="github", handle="424242")
+
     def _enable_custom_captcha(self, model="math"):
         cfg, _ = CaptchaSettings.objects.get_or_create(id=1)
         cfg.enabled = True
@@ -123,6 +134,7 @@ class SocialConfigTests(BaseSocialCaptcha):
     def test_public_social_config_never_returns_secrets(self):
         self._enable_telegram()
         self._enable_google()
+        self._enable_github()
         resp = self.client.get("/api/v1/auth/social-config")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
@@ -130,13 +142,17 @@ class SocialConfigTests(BaseSocialCaptcha):
         self.assertTrue(data["telegram_configured"])
         self.assertTrue(data["google_enabled"])
         self.assertTrue(data["google_configured"])
+        self.assertTrue(data["github_enabled"])
+        self.assertTrue(data["github_configured"])
         self.assertEqual(data["telegram_bot_username"], "autods_bot")
         self.assertEqual(
             data["google_client_id"],
             "google-client-id.apps.googleusercontent.com")
+        self.assertEqual(data["github_client_id"], "Iv1.github-client-id")
         blob = resp.content.decode()
         self.assertNotIn(BOT_TOKEN, blob)
         self.assertNotIn(GOOGLE_SECRET, blob)
+        self.assertNotIn(GITHUB_SECRET, blob)
 
     def test_public_social_config_unconfigured(self):
         resp = self.client.get("/api/v1/auth/social-config")
@@ -144,8 +160,10 @@ class SocialConfigTests(BaseSocialCaptcha):
         data = resp.json()
         self.assertFalse(data["telegram_enabled"])
         self.assertFalse(data["google_enabled"])
+        self.assertFalse(data["github_enabled"])
         self.assertFalse(data["telegram_configured"])
         self.assertFalse(data["google_configured"])
+        self.assertFalse(data["github_configured"])
 
     def test_public_captcha_config_never_returns_secret(self):
         cfg, _ = CaptchaSettings.objects.get_or_create(id=1)
@@ -296,6 +314,63 @@ class GoogleLoginTests(BaseSocialCaptcha):
         resp = self.client.post(
             "/api/v1/auth/social/google",
             {"code": "x", "redirect_uri": "https://panel.example/cb"},
+            content_type="application/json")
+        self.assertEqual(resp.status_code, 400)
+
+
+class GitHubLoginTests(BaseSocialCaptcha):
+    def test_github_login_linked_admin(self):
+        self._enable_github()
+        with mock.patch(
+            "core.auth_social_captcha.exchange_github_code",
+            return_value=({"id": 424242, "login": "demo-admin"}, "someone-else@example.com"),
+        ):
+            resp = self.client.post(
+                "/api/v1/auth/social/github",
+                {"code": "auth-code", "redirect_uri": "https://panel.example/"},
+                content_type="application/json")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()["status"], "ok")
+        self.assertIn("token", resp.json())
+
+    def test_github_login_matches_by_id_not_email(self):
+        """A GitHub account with the admin's email but a different user
+        id must NOT log in (LMP v3.0.14 rule)."""
+        self._enable_github()
+        with mock.patch(
+            "core.auth_social_captcha.exchange_github_code",
+            return_value=({"id": 999999, "login": "attacker"}, "scadmin@autods.test"),
+        ):
+            resp = self.client.post(
+                "/api/v1/auth/social/github",
+                {"code": "auth-code", "redirect_uri": "https://panel.example/"},
+                content_type="application/json")
+        self.assertEqual(resp.status_code, 401)
+
+    def test_github_login_exchange_failure_rejected(self):
+        self._enable_github()
+        with mock.patch(
+            "core.auth_social_captcha.exchange_github_code",
+            side_effect=ValueError("GitHub login failed: bad code"),
+        ):
+            resp = self.client.post(
+                "/api/v1/auth/social/github",
+                {"code": "bad", "redirect_uri": "https://panel.example/"},
+                content_type="application/json")
+        self.assertEqual(resp.status_code, 401)
+
+    def test_github_login_missing_code_rejected(self):
+        self._enable_github()
+        resp = self.client.post(
+            "/api/v1/auth/social/github",
+            {"code": "", "redirect_uri": "https://panel.example/"},
+            content_type="application/json")
+        self.assertEqual(resp.status_code, 400)
+
+    def test_github_login_not_configured(self):
+        resp = self.client.post(
+            "/api/v1/auth/social/github",
+            {"code": "x", "redirect_uri": "https://panel.example/"},
             content_type="application/json")
         self.assertEqual(resp.status_code, 400)
 

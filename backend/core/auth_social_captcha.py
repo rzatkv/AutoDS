@@ -147,6 +147,73 @@ def verify_google_id_token(id_token, client_id):
 
 
 # ---------------------------------------------------------------------------
+# GitHub
+# ---------------------------------------------------------------------------
+
+GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token"
+GITHUB_USER_URL = "https://api.github.com/user"
+GITHUB_EMAILS_URL = "https://api.github.com/user/emails"
+
+
+def exchange_github_code(code, client_id, client_secret, redirect_uri):
+    """Exchange a GitHub authorization code for (user dict, primary
+    verified email | None) — LMP's social_auth.exchange_github_code,
+    re-implemented on urllib like exchange_google_code above. The email
+    is fetched but NEVER used for matching — login matches by GitHub
+    user id only. Transport failure raises ValueError saying GitHub is
+    unreachable; a non-200 response raises ValueError with the
+    provider's message. The monkeypatch point for tests."""
+    token_body = urllib.parse.urlencode({
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "code": code,
+        "redirect_uri": redirect_uri,
+    }).encode("utf-8")
+    try:
+        req = urllib.request.Request(
+            GITHUB_TOKEN_URL, data=token_body,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            token_resp = json.loads(resp.read().decode("utf-8") or "{}")
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise ValueError("GitHub is unreachable from this server") from exc
+    access_token = token_resp.get("access_token") if isinstance(token_resp, dict) else None
+    if not access_token:
+        detail = ""
+        if isinstance(token_resp, dict):
+            detail = token_resp.get("error_description") or token_resp.get("error") or ""
+        raise ValueError(
+            f"GitHub login failed: {detail}" if detail else "GitHub did not return an access token"
+        )
+    headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/vnd.github+json"}
+    try:
+        req = urllib.request.Request(GITHUB_USER_URL, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            user = json.loads(resp.read().decode("utf-8") or "{}")
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise ValueError("GitHub is unreachable from this server") from exc
+    if not isinstance(user, dict) or user.get("id") is None:
+        raise ValueError("GitHub did not return a user id")
+    email = None
+    try:
+        req = urllib.request.Request(GITHUB_EMAILS_URL, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            emails = json.loads(resp.read().decode("utf-8") or "[]")
+    except (urllib.error.URLError, OSError, ValueError):
+        emails = None
+    if isinstance(emails, list):
+        for entry in emails:
+            if isinstance(entry, dict) and entry.get("primary") and entry.get("verified"):
+                email = entry.get("email")
+                break
+    return user, email
+
+
+# ---------------------------------------------------------------------------
 # Custom captcha (offline)
 # ---------------------------------------------------------------------------
 
@@ -250,6 +317,10 @@ def public_social_config():
         "google_client_id": cfg.google_client_id or "",
         "google_configured": bool(cfg.google_enabled)
         and bool(cfg.google_client_id) and bool(cfg.google_client_secret_enc),
+        "github_enabled": bool(cfg.github_enabled) and bool(cfg.github_client_id),
+        "github_client_id": cfg.github_client_id or "",
+        "github_configured": bool(cfg.github_enabled)
+        and bool(cfg.github_client_id) and bool(cfg.github_client_secret_enc),
     }
 
 

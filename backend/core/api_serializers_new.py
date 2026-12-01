@@ -64,6 +64,9 @@ class SocialLoginSettingsSerializer(serializers.Serializer):
     google_enabled = serializers.BooleanField(required=False)
     google_client_id = serializers.CharField(max_length=190, required=False, allow_blank=True)
     google_client_secret = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    github_enabled = serializers.BooleanField(required=False)
+    github_client_id = serializers.CharField(max_length=190, required=False, allow_blank=True)
+    github_client_secret = serializers.CharField(required=False, allow_blank=True, write_only=True)
 
 
 class CaptchaSettingsSerializer(serializers.Serializer):

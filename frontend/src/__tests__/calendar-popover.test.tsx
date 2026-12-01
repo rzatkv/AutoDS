@@ -105,6 +105,30 @@ describe('header calendar popover', () => {
     await waitFor(() => expect(screen.getByTestId('calendar-occasions').textContent).toContain('نوروز'))
   })
 
+  it('converter: Shamsi 1405/9/9 typed in Persian digits converts (live-check defect, 2026-12-01)', async () => {
+    await openPopover()
+    fireEvent.click(screen.getByTestId('calendar-converter-source-jalali'))
+    fireEvent.change(screen.getByTestId('calendar-converter-year'), { target: { value: '۱۴۰۵' } })
+    fireEvent.change(screen.getByTestId('calendar-converter-month'), { target: { value: '۹' } })
+    fireEvent.change(screen.getByTestId('calendar-converter-day'), { target: { value: '۹' } })
+    await waitFor(() => expect(screen.getByTestId('calendar-converter-result-gregorian')).toBeInTheDocument())
+    expect(screen.getByTestId('calendar-converter-result-gregorian').textContent).toContain('۲۰۲۶')
+    expect(screen.queryByTestId('calendar-converter-error')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('calendar-convert'))
+    expect(document.querySelector('.cal-day.selected')?.getAttribute('data-testid')).toBe('calendar-day-1405-09-09')
+  })
+
+  it('converter: Hijri 1448/6/21 converts from Hijri source (live-check defect, 2026-12-01)', async () => {
+    await openPopover()
+    fireEvent.click(screen.getByTestId('calendar-converter-source-hijri'))
+    fireEvent.change(screen.getByTestId('calendar-converter-year'), { target: { value: '1448' } })
+    fireEvent.change(screen.getByTestId('calendar-converter-month'), { target: { value: '6' } })
+    fireEvent.change(screen.getByTestId('calendar-converter-day'), { target: { value: '21' } })
+    await waitFor(() => expect(screen.getByTestId('calendar-converter-result-gregorian')).toBeInTheDocument())
+    expect(screen.getByTestId('calendar-converter-result-jalali').textContent).toContain('آذر')
+    expect(screen.queryByTestId('calendar-converter-error')).not.toBeInTheDocument()
+  })
+
   it('converter: invalid input shows an inline error and does not jump', async () => {
     await openPopover()
     const titleBefore = screen.getByTestId('calendar-title').textContent

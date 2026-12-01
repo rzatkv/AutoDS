@@ -18,6 +18,7 @@ import {
   occasionKeysForJdn,
   shiftMonth,
   toJdn,
+  toLatinDigits,
   todayIn,
   weekdayOfJdn,
   type CalDate,
@@ -93,6 +94,15 @@ describe('calendar conversions', () => {
     expect(exact).toBeGreaterThanOrEqual(4)
     // The user-facing anchor is exact: 2026-11-30 = 20 Jumada II 1448.
     expect(jdnToHijri(gregorianToJdn(2026, 11, 30))).toEqual({ y: 1448, m: 6, d: 20 })
+  })
+
+  it('toLatinDigits: Persian + Arabic-Indic digits become Latin (live-check defect, 2026-12-01 — ۱۴۰۵/۹/۹ was rejected as invalid because Number("۱۴۰۵") is NaN)', () => {
+    expect(toLatinDigits('۱۴۰۵')).toBe('1405')
+    expect(toLatinDigits('۹')).toBe('9')
+    expect(toLatinDigits('٢٠٢٦')).toBe('2026')
+    expect(toLatinDigits('1405')).toBe('1405')
+    expect(toLatinDigits('')).toBe('')
+    expect(toLatinDigits('۱۴۰۵-۰۹-۰۹')).toBe('1405-09-09')
   })
 
   it('round-trips every system through JDN', () => {

@@ -772,6 +772,7 @@ let nextWebhookDeliveryId = 9
 let mockSocialLoginSettings = {
   telegram_enabled: false, telegram_bot_username: '', telegram_bot_token_configured: false,
   google_enabled: false, google_client_id: '', google_client_secret_configured: false,
+  github_enabled: false, github_client_id: '', github_client_secret_configured: false,
 }
 let mockCaptchaSettings = {
   // Custom (offline, no keys) captcha is ON by default so the login
@@ -866,6 +867,7 @@ function resetMockSystemState(): void {
   mockSocialLoginSettings = {
     telegram_enabled: false, telegram_bot_username: '', telegram_bot_token_configured: false,
     google_enabled: false, google_client_id: '', google_client_secret_configured: false,
+    github_enabled: false, github_client_id: '', github_client_secret_configured: false,
   }
   mockCaptchaSettings = {
     enabled: true, provider: 'custom', recaptcha_site_key: '',
@@ -2582,13 +2584,16 @@ export function mockGet(path: string, body?: unknown): unknown {
   }
   if (clean.includes('/settings/webhooks')) return { ...webhooksOut() }
   if (clean.includes('/settings/social-login/update')) {
-    const b = body as { telegram_enabled?: boolean; telegram_bot_username?: string; telegram_bot_token?: string; google_enabled?: boolean; google_client_id?: string; google_client_secret?: string } | undefined
+    const b = body as { telegram_enabled?: boolean; telegram_bot_username?: string; telegram_bot_token?: string; google_enabled?: boolean; google_client_id?: string; google_client_secret?: string; github_enabled?: boolean; github_client_id?: string; github_client_secret?: string } | undefined
     if (b?.telegram_enabled !== undefined) mockSocialLoginSettings.telegram_enabled = b.telegram_enabled
     if (b?.telegram_bot_username !== undefined) mockSocialLoginSettings.telegram_bot_username = b.telegram_bot_username
     if (b?.telegram_bot_token) mockSocialLoginSettings.telegram_bot_token_configured = true
     if (b?.google_enabled !== undefined) mockSocialLoginSettings.google_enabled = b.google_enabled
     if (b?.google_client_id !== undefined) mockSocialLoginSettings.google_client_id = b.google_client_id
     if (b?.google_client_secret) mockSocialLoginSettings.google_client_secret_configured = true
+    if (b?.github_enabled !== undefined) mockSocialLoginSettings.github_enabled = b.github_enabled
+    if (b?.github_client_id !== undefined) mockSocialLoginSettings.github_client_id = b.github_client_id
+    if (b?.github_client_secret) mockSocialLoginSettings.github_client_secret_configured = true
     return { ...mockSocialLoginSettings }
   }
   if (clean.includes('/settings/social-login')) return { ...mockSocialLoginSettings }
@@ -2748,6 +2753,9 @@ export function mockGet(path: string, body?: unknown): unknown {
       google_enabled: mockSocialLoginSettings.google_enabled && mockSocialLoginSettings.google_client_id !== '',
       google_client_id: mockSocialLoginSettings.google_client_id,
       google_configured: mockSocialLoginSettings.google_enabled && mockSocialLoginSettings.google_client_id !== '' && mockSocialLoginSettings.google_client_secret_configured,
+      github_enabled: mockSocialLoginSettings.github_enabled && mockSocialLoginSettings.github_client_id !== '',
+      github_client_id: mockSocialLoginSettings.github_client_id,
+      github_configured: mockSocialLoginSettings.github_enabled && mockSocialLoginSettings.github_client_id !== '' && mockSocialLoginSettings.github_client_secret_configured,
     }
   }
   if (clean.includes('/auth/captcha/config')) {

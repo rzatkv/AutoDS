@@ -255,6 +255,18 @@ export function toLocaleDigits(value: number | string, lang: Lang): string {
   return s.replace(/[0-9]/g, (ch) => FA_DIGITS[Number(ch)])
 }
 
+/** The reverse of toLocaleDigits: Persian digits (۰-۹) and Arabic-Indic
+ * digits (٠-٩) back to Latin (0-9), so numbers typed on a Persian or
+ * Arabic keyboard parse like Latin ones. The date converter (and any
+ * other numeric input) must accept them: a Persian user types ۱۴۰۵,
+ * and Number('۱۴۰۵') is NaN, so without this the converter rejects a
+ * perfectly valid date as "invalid" (live-check defect, 2026-12-01). */
+export function toLatinDigits(value: string): string {
+  return String(value)
+    .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+}
+
 const MONTH_KEYS: Record<CalendarSystem, string[]> = {
   jalali: ['monthJalali1', 'monthJalali2', 'monthJalali3', 'monthJalali4', 'monthJalali5', 'monthJalali6', 'monthJalali7', 'monthJalali8', 'monthJalali9', 'monthJalali10', 'monthJalali11', 'monthJalali12'],
   gregorian: ['monthGregorian1', 'monthGregorian2', 'monthGregorian3', 'monthGregorian4', 'monthGregorian5', 'monthGregorian6', 'monthGregorian7', 'monthGregorian8', 'monthGregorian9', 'monthGregorian10', 'monthGregorian11', 'monthGregorian12'],

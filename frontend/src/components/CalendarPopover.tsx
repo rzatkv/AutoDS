@@ -26,6 +26,7 @@ import {
   occasionKeysForJdn,
   shiftMonth,
   toJdn,
+  toLatinDigits,
   toLocaleDigits,
   todayIn,
   todayJdn,
@@ -140,11 +141,13 @@ export function CalendarButton() {
 
   // --- date converter (user, 2026-11-30): any system to any system;
   // converting jumps the grid to the entered date and selects it.
+  // Persian/Arabic digits are accepted (live-check defect, 2026-12-01:
+  // ۱۴۰۵/۹/۹ was rejected as invalid because Number('۱۴۰۵') is NaN).
   const parsedConv = (): CalDate | null => {
     if (!convYear.trim() || !convMonth.trim() || !convDay.trim()) return null
-    const y = Number(convYear)
-    const m = Number(convMonth)
-    const d = Number(convDay)
+    const y = Number(toLatinDigits(convYear.trim()))
+    const m = Number(toLatinDigits(convMonth.trim()))
+    const d = Number(toLatinDigits(convDay.trim()))
     if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null
     return { y, m, d }
   }

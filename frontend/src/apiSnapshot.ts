@@ -42,6 +42,7 @@ export const API_ROUTES_SNAPSHOT: ApiRouteSnapshot[] = [
   { method: "GET", path: "/api/v1/auth/security/settings", summary: "security_settings_get", tag: "auth" },
   { method: "PUT", path: "/api/v1/auth/security/settings/update", summary: "security_settings_put", tag: "auth" },
   { method: "GET", path: "/api/v1/auth/social-config", summary: "social_config", tag: "auth" },
+  { method: "POST", path: "/api/v1/auth/social/github", summary: "social_github", tag: "auth" },
   { method: "POST", path: "/api/v1/auth/social/google", summary: "social_google", tag: "auth" },
   { method: "POST", path: "/api/v1/auth/social/telegram", summary: "social_telegram", tag: "auth" },
   { method: "GET", path: "/api/v1/command-executions", summary: "command_executions_list", tag: "command-executions" },

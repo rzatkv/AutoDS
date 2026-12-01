@@ -40,11 +40,12 @@ function solveQuestion(text: string): string {
 }
 
 describe('social login on the login page (GAP 1)', () => {
-  it('shows Telegram + Google buttons in demo mode and no captcha when disabled', async () => {
+  it('shows Telegram + Google + GitHub buttons in demo mode and no captcha when disabled', async () => {
     disableCaptcha()
     renderLogin()
     await waitFor(() => expect(screen.getByTestId('login-social-telegram')).toBeInTheDocument())
     expect(screen.getByTestId('login-social-google')).toBeInTheDocument()
+    expect(screen.getByTestId('login-social-github')).toBeInTheDocument()
     expect(screen.queryByTestId('login-captcha')).not.toBeInTheDocument()
     expect(screen.queryByTestId('login-social-unavailable')).not.toBeInTheDocument()
   })
@@ -65,11 +66,38 @@ describe('social login on the login page (GAP 1)', () => {
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
   })
 
+  it('signs in as the demo user via the GitHub button (mock social login; live-check defect, 2026-12-01)', async () => {
+    renderLogin()
+    await waitFor(() => expect(screen.getByTestId('login-social-github')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('login-social-github'))
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
+    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
+  })
+
   it('shows the "not configured" state when nothing is configured (non-demo)', async () => {
     renderLogin(false)
     await waitFor(() => expect(screen.getByTestId('login-social-unavailable')).toBeInTheDocument())
     expect(screen.queryByTestId('login-social-telegram')).not.toBeInTheDocument()
     expect(screen.queryByTestId('login-social-google')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('login-social-github')).not.toBeInTheDocument()
+  })
+
+  it('GitHub OAuth callback with a matching state signs in (demo mock; live-check defect, 2026-12-01)', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    window.sessionStorage.setItem('autods-oauth-state', 'github:login:abc123nonce')
+    window.location.hash = '#/login?code=test-code&state=github:login:abc123nonce'
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
+    expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
+  })
+
+  it('GitHub OAuth callback with a mismatched state is refused', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    window.sessionStorage.setItem('autods-oauth-state', 'github:login:other-nonce')
+    window.location.hash = '#/login?code=test-code&state=github:login:abc123nonce'
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('login-social-error')).toBeInTheDocument())
+    expect(screen.queryByTestId('dashboard-summary')).not.toBeInTheDocument()
   })
 })
 

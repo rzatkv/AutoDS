@@ -178,8 +178,8 @@ describe('dedup-ux (C): API docs page', () => {
     // and is paginated (jsdom viewport → 6 rows per page).
     fireEvent.click(screen.getByTestId('api-docs-tab-endpoints'))
     // Round 3 (2026-12-01, worker I): snapshot regenerated to the full
-    // backend route table — 259 routes (was 196).
-    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('259')
+    // backend route table — 260 routes (was 196; +1 for POST /auth/social/github, 2026-12-01).
+    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('260')
     expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(6)
     fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: '/roles/create' } })
     expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(1)
