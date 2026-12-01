@@ -542,12 +542,44 @@ export function applyThemeFull(mode: ThemeMode, preset: string, custom: CustomTh
 }
 
 /**
+ * Apply a *resolved* theme to the DOM only — no localStorage writes,
+ * no server push. Used by the AppProvider effect, which re-applies
+ * the resolved theme on mount and whenever the resolved value
+ * changes. It MUST NOT persist: applyTheme() writes the resolved
+ * value into `autods.theme.mode`, and on mount that silently
+ * converts a stored 'auto' mode into 'light'/'dark' — destroying the
+ * admin's auto choice on every boot (random-theme-change report,
+ * user 2026-12-01). The stored mode is only ever changed by an
+ * explicit picker/toggle action (applyThemeFull).
+ */
+export function applyResolvedTheme(theme: Theme): void {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  if (!prefersReducedMotion()) {
+    root.classList.add('theme-animating')
+    void root.offsetWidth
+    window.setTimeout(() => root.classList.remove('theme-animating'), 450)
+  }
+  root.classList.toggle('dark', theme === 'dark')
+  root.dataset.theme = theme
+  const preset = initialPreset()
+  root.dataset.preset = preset
+  applyPresetVars(root, preset, theme, initialCustom())
+  dispatchThemeChange()
+}
+
+/**
  * Legacy entry point (context.tsx): apply a *resolved* theme. The
  * header toggle flips light/dark, so it also becomes the stored mode
  * (an explicit light/dark choice), the stored preset's variant for
  * the new resolved mode is re-applied, and the picker is notified so
  * it can sync. Keeps the old contract: class + dataset.theme +
  * `autods.theme` in localStorage.
+ *
+ * NOTE: do NOT call this from a mount/boot effect with a resolved
+ * value — it would overwrite a stored 'auto' mode (see
+ * applyResolvedTheme above). Only call it for an explicit
+ * light/dark choice.
  */
 export function applyTheme(theme: Theme): void {
   if (typeof document === 'undefined') return

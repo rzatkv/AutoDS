@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fireEvent, render, screen } from '@testing-library/react'
@@ -6,6 +6,7 @@ import App from '../App'
 import {
   DEFAULT_CUSTOM,
   THEME_PRESETS,
+  applyResolvedTheme,
   applyTheme,
   applyThemeFull,
   initialCustom,
@@ -373,5 +374,108 @@ describe('server-side theme sync (§17)', () => {
     expect(body.theme_mode).toBe('dark')
     expect(body.theme_preset).toBe('forest')
     expect(body.theme_custom.accent).toBe('#16A34A')
+  })
+})
+
+/**
+ * Random theme change (user report, 2026-12-01): the theme changed to
+ * something else at random even though the admin did not set it. Two
+ * causes in AutoDS:
+ * 1. The AppProvider mount effect called applyTheme() with the
+ *    *resolved* theme, which overwrote a stored 'auto' mode with
+ *    light/dark on every boot.
+ * 2. The ThemePicker kept a live matchMedia('(prefers-color-scheme:
+ *    dark)') 'change' listener in auto mode, so an OS dark-mode flip
+ *    (phone schedule / battery saver) re-applied the theme mid-session
+ *    with no admin action.
+ * Both are fixed: the mount effect is DOM-only (applyResolvedTheme),
+ * and auto resolves the OS theme only at apply/load time.
+ */
+describe('random theme change (user, 2026-12-01)', () => {
+  const originalMatchMedia =
+    typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : undefined
+  let osDark = true
+  let changeHandlers: Array<() => void> = []
+
+  beforeEach(() => {
+    osDark = true
+    changeHandlers = []
+    window.localStorage.removeItem('autods.theme.mode')
+    window.localStorage.removeItem('autods.theme.preset')
+    window.localStorage.removeItem('autods.theme.custom')
+    window.localStorage.removeItem('autods.theme')
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes('prefers-color-scheme: dark') ? osDark : false,
+      media: query,
+      addEventListener: (_type: string, fn: () => void) => {
+        changeHandlers.push(fn)
+      },
+      removeEventListener: (_type: string, fn: () => void) => {
+        changeHandlers = changeHandlers.filter((h) => h !== fn)
+      },
+      addListener: (fn: () => void) => {
+        changeHandlers.push(fn)
+      },
+      removeListener: (fn: () => void) => {
+        changeHandlers = changeHandlers.filter((h) => h !== fn)
+      },
+      dispatchEvent: () => false,
+      onchange: null,
+    })) as unknown as typeof window.matchMedia
+  })
+
+  afterEach(() => {
+    if (originalMatchMedia) window.matchMedia = originalMatchMedia
+    else delete (window as unknown as Record<string, unknown>).matchMedia
+    window.localStorage.removeItem('autods.theme.mode')
+    window.localStorage.removeItem('autods.theme.preset')
+    window.localStorage.removeItem('autods.theme.custom')
+    window.localStorage.removeItem('autods.theme')
+  })
+
+  it('applyResolvedTheme changes the DOM without touching the stored mode', () => {
+    window.localStorage.setItem('autods.theme.mode', 'auto')
+    window.localStorage.setItem('autods.theme.preset', 'ocean')
+    applyResolvedTheme('light')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(window.localStorage.getItem('autods.theme.mode')).toBe('auto')
+    expect(window.localStorage.getItem('autods.theme.preset')).toBe('ocean')
+  })
+
+  it('boot does not destroy a stored auto mode', () => {
+    window.localStorage.setItem('autods.theme.mode', 'auto')
+    window.localStorage.setItem('autods.theme.preset', 'ocean')
+    renderAuthed('dashboard')
+    // Resolved from the (mocked dark) OS at load, but the stored mode
+    // stays 'auto' — the old mount effect rewrote it to 'dark'.
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.dataset.preset).toBe('ocean')
+    expect(window.localStorage.getItem('autods.theme.mode')).toBe('auto')
+  })
+
+  it('an OS flip while the app is open does not change the theme in auto mode', () => {
+    window.localStorage.setItem('autods.theme.mode', 'auto')
+    window.localStorage.setItem('autods.theme.preset', 'ocean')
+    renderAuthed('settings')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    // No live listener is registered on the OS query any more.
+    expect(changeHandlers).toHaveLength(0)
+    // Flip the OS to light and fire anything that was registered.
+    osDark = false
+    for (const fn of [...changeHandlers]) fn()
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(window.localStorage.getItem('autods.theme.mode')).toBe('auto')
+  })
+
+  it('auto still re-resolves from the OS on the next load', () => {
+    window.localStorage.setItem('autods.theme.mode', 'auto')
+    window.localStorage.setItem('autods.theme.preset', 'ocean')
+    const first = renderAuthed('dashboard')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    first.unmount()
+    osDark = false
+    renderAuthed('dashboard')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(window.localStorage.getItem('autods.theme.mode')).toBe('auto')
   })
 })

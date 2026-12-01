@@ -62,18 +62,15 @@ export function ThemePicker() {
     return () => window.removeEventListener(THEME_CHANGE_EVENT, sync)
   }, [])
 
-  // In auto mode, follow the OS theme.
-  useEffect(() => {
-    if (mode !== 'auto' || typeof window.matchMedia !== 'function') return
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => applyThemeFull('auto', preset, custom)
-    if (mq.addEventListener) mq.addEventListener('change', onChange)
-    else if (typeof mq.addListener === 'function') mq.addListener(onChange)
-    return () => {
-      if (mq.removeEventListener) mq.removeEventListener('change', onChange)
-      else if (typeof mq.removeListener === 'function') mq.removeListener(onChange)
-    }
-  }, [mode, preset, custom])
+  // Auto mode resolves the OS theme ONCE, when the theme is applied
+  // (boot, or an explicit picker/toggle change via applyThemeFull).
+  // There used to be a live matchMedia('(prefers-color-scheme: dark)')
+  // 'change' listener here that re-applied the theme whenever the OS
+  // flipped — on a phone that fires on the OS dark-mode schedule /
+  // battery saver, so the theme changed "at random" with no admin
+  // action (user report 2026-12-01). The listener is gone on purpose:
+  // the theme only changes when the admin changes it; the saved mode
+  // is what loads. A reload re-resolves auto from the OS at that time.
 
   const changeMode = (next: ThemeMode) => {
     setMode(next)

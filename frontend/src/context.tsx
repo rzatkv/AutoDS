@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { dirFor, isCustomLanguage, registerCustomLanguage, type Lang } from './i18n'
-import { applyTheme, initialTheme, syncThemeFromServer, type Theme } from './theme'
+import { applyResolvedTheme, initialTheme, syncThemeFromServer, type Theme } from './theme'
 import { getStoredCalendarSystem, loadCalendarSystemFromServer, saveCalendarSystem } from './calendarPrefs'
 import { type CalendarSystem } from './calendar'
 import { apiGet, apiPost, clearToken, getToken, setToken } from './api'
@@ -180,7 +180,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('autods-language-change', onChange)
   }, [])
 
-  useEffect(() => applyTheme(theme), [theme])
+  // Re-apply the resolved theme on mount / when it changes — DOM only.
+  // This MUST NOT persist the resolved value (see applyResolvedTheme):
+  // the old applyTheme() call here overwrote a stored 'auto' mode with
+  // the resolved light/dark on every boot.
+  useEffect(() => applyResolvedTheme(theme), [theme])
 
   // §17: boot with a stored token — pull the server theme (the
   // applyTheme effect above runs first with the local theme; the fetch
