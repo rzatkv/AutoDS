@@ -424,15 +424,12 @@ def social_login_settings_out(cfg):
         "google_enabled": bool(cfg.google_enabled),
         "google_client_id": cfg.google_client_id,
         "google_client_secret_configured": _configured(cfg.google_client_secret_enc),
-        "github_enabled": bool(cfg.github_enabled),
-        "github_client_id": cfg.github_client_id,
-        "github_client_secret_configured": _configured(cfg.github_client_secret_enc),
     }
 
 
 def update_social_login_settings(data, admin=None):
     cfg = _singleton(SocialLoginSettings)
-    for field in ("telegram_enabled", "google_enabled", "github_enabled"):
+    for field in ("telegram_enabled", "google_enabled"):
         if field in data:
             setattr(cfg, field, bool(data[field]))
     if "telegram_bot_username" in data:
@@ -443,10 +440,6 @@ def update_social_login_settings(data, admin=None):
         cfg.google_client_id = str(data["google_client_id"])[:190]
     if data.get("google_client_secret"):
         cfg.google_client_secret_enc = _enc(data["google_client_secret"])
-    if "github_client_id" in data:
-        cfg.github_client_id = str(data["github_client_id"])[:190]
-    if data.get("github_client_secret"):
-        cfg.github_client_secret_enc = _enc(data["github_client_secret"])
     cfg.updated_by_id = getattr(admin, "id", None)
     cfg.save()
     return cfg
@@ -637,7 +630,7 @@ def connected_accounts_out(admin):
 
 def link_connected_account(admin, provider, handle=""):
     if provider not in ConnectedAccount.PROVIDERS:
-        raise ServicesError("provider must be telegram, google or github", 400)
+        raise ServicesError("provider must be telegram or google", 400)
     row, _ = ConnectedAccount.objects.update_or_create(
         admin=admin, provider=provider,
         defaults={"handle": (handle or "")[:190]})
@@ -647,7 +640,7 @@ def link_connected_account(admin, provider, handle=""):
 
 def unlink_connected_account(admin, provider):
     if provider not in ConnectedAccount.PROVIDERS:
-        raise ServicesError("provider must be telegram, google or github", 400)
+        raise ServicesError("provider must be telegram or google", 400)
     deleted, _ = ConnectedAccount.objects.filter(
         admin=admin, provider=provider).delete()
     if not deleted:

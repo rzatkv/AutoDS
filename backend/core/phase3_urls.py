@@ -28,12 +28,10 @@ urlpatterns = [
     path("command-templates/<int:template_id>/versions/<int:version>/execute",
          v.template_execute_view, name="phase3-template-execute"),
     path("command-executions", v.command_executions_list, name="phase3-executions-list"),
-    path("command-executions/<int:execution_id>", v.command_execution_detail, name="phase3-execution-detail"),
 
     # Policies
     path("policies", v.policies_list, name="phase3-policies-list"),
     path("policies/create", v.policies_create, name="phase3-policies-create"),
-    path("policies/resolve", v.policy_resolve_view, name="phase3-policy-resolve"),
     path("policies/<int:policy_id>", v.policy_detail, name="phase3-policy-detail"),
     path("policies/<int:policy_id>/update", v.policy_update_view, name="phase3-policy-update"),
     path("policies/<int:policy_id>/delete", v.policy_delete_view, name="phase3-policy-delete"),
@@ -44,10 +42,9 @@ urlpatterns = [
     path("policies/<int:policy_id>/nfsen-sources",
          v.policy_link_nfsen_view, name="phase3-policy-nfsen-link"),
 
-    # Command queue (simulated / sandbox only)
-    path("command-queue", v.queue_list_view, name="phase3-queue-list"),
-    path("command-queue/dispatch", v.queue_dispatch_view, name="phase3-queue-dispatch"),
-    path("command-queue/<int:event_id>", v.queue_detail_view, name="phase3-queue-detail"),
+    # Command queue (simulated / sandbox only) — list/detail/dispatch
+    # removed 2026-12-01 (cleanup round): no UI, module or test ever
+    # called them. Retry stays (pinned by test_phase3).
     path("command-queue/<int:event_id>/retry", v.queue_retry_view, name="phase3-queue-retry"),
 
     # Searchable logs

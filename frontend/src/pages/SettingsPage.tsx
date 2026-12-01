@@ -723,7 +723,6 @@ function SocialLoginSection({ lang }: { lang: Lang }) {
   const fallback = {
     telegram_enabled: false, telegram_bot_username: '', telegram_bot_token_configured: false,
     google_enabled: false, google_client_id: '', google_client_secret_configured: false,
-    github_enabled: false, github_client_id: '', github_client_secret_configured: false,
   }
   const { data, loading, error, retry } = useLiveQuery<typeof fallback>('/settings/social-login', fallback)
   const cfg = { ...fallback, ...data }
@@ -733,9 +732,6 @@ function SocialLoginSection({ lang }: { lang: Lang }) {
   const [googleEnabled, setGoogleEnabled] = useState(false)
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
-  const [githubEnabled, setGithubEnabled] = useState(false)
-  const [githubClientId, setGithubClientId] = useState('')
-  const [githubClientSecret, setGithubClientSecret] = useState('')
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -750,13 +746,9 @@ function SocialLoginSection({ lang }: { lang: Lang }) {
         google_enabled: googleEnabled || cfg.google_enabled,
         google_client_id: clientId || cfg.google_client_id,
         ...(clientSecret ? { google_client_secret: clientSecret } : {}),
-        github_enabled: githubEnabled || cfg.github_enabled,
-        github_client_id: githubClientId || cfg.github_client_id,
-        ...(githubClientSecret ? { github_client_secret: githubClientSecret } : {}),
       })
       setBotToken('')
       setClientSecret('')
-      setGithubClientSecret('')
       setSaved(true)
       retry()
     } catch (err) {
@@ -806,26 +798,6 @@ function SocialLoginSection({ lang }: { lang: Lang }) {
               placeholder={cfg.google_client_secret_configured ? '••••••••' : ''} />
             <SecretFlag configured={cfg.google_client_secret_configured} lang={lang} />
             <p className="settings-meta">{t(lang, 'secretHint')}</p>
-          </div>
-          <div className="form-group">
-            <label>
-              <input type="checkbox" checked={githubEnabled || cfg.github_enabled} onChange={(event) => setGithubEnabled(event.target.checked)} />
-              {' '}{t(lang, 'githubLogin')}
-            </label>
-          </div>
-          <div className="form-group">
-            <label htmlFor="social-github-client-id">{t(lang, 'githubClientId')}</label>
-            <input id="social-github-client-id" data-testid="social-github-client-id" value={githubClientId || cfg.github_client_id}
-              onChange={(event) => setGithubClientId(event.target.value)} />
-          </div>
-          <div className="form-group">
-            <label htmlFor="social-github-client-secret">{t(lang, 'githubClientSecret')}</label>
-            <input id="social-github-client-secret" data-testid="social-github-client-secret" type="password" value={githubClientSecret}
-              onChange={(event) => setGithubClientSecret(event.target.value)} autoComplete="new-password"
-              placeholder={cfg.github_client_secret_configured ? '••••••••' : ''} />
-            <SecretFlag configured={cfg.github_client_secret_configured} lang={lang} />
-            <p className="settings-meta">{t(lang, 'secretHint')}</p>
-            <p className="settings-meta">{t(lang, 'githubCallbackHint')} <code>{`${window.location.origin}${import.meta.env.BASE_URL}`}</code></p>
           </div>
           <button data-testid="social-login-settings-save" type="submit" className="btn-primary">{t(lang, 'save')}</button>
         </form>

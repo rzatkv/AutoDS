@@ -37,7 +37,6 @@ from core.phase3_services import (
     Phase3Error,
     RealExecutionError,
     audit_logs,
-    dispatch_due,
     enqueue,
     nfsen_create,
     nfsen_delete,
@@ -55,13 +54,11 @@ from core.phase3_services import (
     policy_link_nfsen,
     policy_list,
     policy_nfsen_policies,
-    policy_resolve,
     policy_toggle,
     policy_unassign,
     policy_update,
     policy_view,
     queue_get,
-    queue_list,
     queue_retry,
     queue_view,
     system_logs,
@@ -555,18 +552,6 @@ def command_executions_list(request):
     return Response({"executions": [_execution_out(e) for e in qs[:200]]})
 
 
-@api_view(["GET"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("templates.read")])
-def command_execution_detail(request, execution_id):
-    if _need_auth(request) is None:
-        return Response({"detail": "authentication required"}, status=401)
-    obj = CommandExecutions.objects.filter(id=execution_id).first()
-    if obj is None:
-        return _not_found("command execution")
-    return Response(_execution_out(obj))
-
-
 # ------------------------------------------------------------- Policies ----
 
 @api_view(["GET"])
@@ -722,43 +707,10 @@ def policy_link_nfsen_view(request, policy_id):
     }, status=201)
 
 
-@api_view(["GET"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("policies.read")])
-def policy_resolve_view(request):
-    if _need_auth(request) is None:
-        return Response({"detail": "authentication required"}, status=401)
-    service_id = request.query_params.get("service_id")
-    service = Services.objects.filter(id=service_id, archived_at__isnull=True).first()
-    if service is None:
-        return _not_found("service")
-    result = policy_resolve(service)
-    return Response({"service_id": service.id, "policy": result})
-
-
 # --------------------------------------------------------------- Queue ----
-
-@api_view(["GET"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("templates.read")])
-def queue_list_view(request):
-    if _need_auth(request) is None:
-        return Response({"detail": "authentication required"}, status=401)
-    return Response({"events": [queue_view(e) for e in
-                               queue_list(request.query_params.get("status"))]})
-
-
-@api_view(["GET"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("templates.read")])
-def queue_detail_view(request, event_id):
-    if _need_auth(request) is None:
-        return Response({"detail": "authentication required"}, status=401)
-    event = queue_get(event_id)
-    if event is None:
-        return _not_found("queue event")
-    return Response(queue_view(event))
-
+# NOTE (cleanup round 2026-12-01): queue_list_view / queue_detail_view /
+# queue_dispatch_view were removed — no UI, module or test ever called
+# them. queue_retry_view stays (pinned by test_phase3).
 
 @api_view(["POST"])
 @authentication_classes([SessionAuthentication])
@@ -775,25 +727,6 @@ def queue_retry_view(request, event_id):
     except Phase3Error as exc:
         return _err(exc)
     return Response(queue_view(event))
-
-
-@api_view(["POST"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("templates.execute")])
-def queue_dispatch_view(request):
-    admin = _need_auth(request)
-    if admin is None:
-        return Response({"detail": "authentication required"}, status=401)
-    processed, recovered = dispatch_due()
-    Audit(
-        actor_type="admin", actor_id=admin.id, action="command.dispatch",
-        object_type="command_queue", object_id="",
-    )
-    return Response({
-        "processed": [queue_view(e) for e in processed],
-        "recovered": [queue_view(e) for e in recovered],
-        "real_device_contacted": False,
-    })
 
 
 # ---------------------------------------------------------------- Logs ----

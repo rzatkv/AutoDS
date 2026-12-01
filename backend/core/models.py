@@ -324,7 +324,7 @@ class ConnectedAccount(models.Model):
     round: only the provider, a display handle and the link time are
     stored — no real OAuth flow, no tokens."""
 
-    PROVIDERS = ("telegram", "google", "github")
+    PROVIDERS = ("telegram", "google")
 
     id = models.BigAutoField(primary_key=True, db_column="id")
     admin = models.ForeignKey(
@@ -418,7 +418,7 @@ class WebhookSettings(_SecretSingleton):
 
 
 class SocialLoginSettings(_SecretSingleton):
-    """Telegram + Google + GitHub login settings (§12). Secrets encrypted, never returned."""
+    """Telegram + Google login settings (§12). Secrets encrypted, never returned."""
 
     telegram_enabled = models.BooleanField(default=False, db_column="telegram_enabled")
     telegram_bot_username = models.CharField(max_length=64, default="", db_column="telegram_bot_username")
@@ -426,13 +426,6 @@ class SocialLoginSettings(_SecretSingleton):
     google_enabled = models.BooleanField(default=False, db_column="google_enabled")
     google_client_id = models.CharField(max_length=190, default="", db_column="google_client_id")
     google_client_secret_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="google_client_secret_enc")
-    # GitHub OAuth (live-check defect, 2026-12-01 — round 3 item 11
-    # shipped Telegram + Google buttons only; the login page had no
-    # GitHub button at all because no handler existed). Same pattern
-    # as Google: client id is public, secret encrypted at rest.
-    github_enabled = models.BooleanField(default=False, db_column="github_enabled")
-    github_client_id = models.CharField(max_length=190, default="", db_column="github_client_id")
-    github_client_secret_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="github_client_secret_enc")
 
     class Meta:
         db_table = "social_login_settings"

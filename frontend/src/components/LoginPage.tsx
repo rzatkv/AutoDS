@@ -54,7 +54,6 @@ const LABELS = {
     socialTitle: 'یا با حساب اجتماعی وارد شوید',
     socialTelegram: 'ورود با تلگرام',
     socialGoogle: 'ورود با گوگل',
-    socialGitHub: 'ورود با گیت‌هاب',
     socialNotConfigured: 'ورود اجتماعی پیکربندی نشده است؛ از رایانامه و رمز عبور استفاده کنید.',
     socialFailed: 'ورود اجتماعی ناموفق بود؛ دوباره تلاش کنید.',
     socialTelegramHint: 'برای ادامه، روی دکمه تلگرام که نمایش داده می‌شود کلیک کنید.',
@@ -101,7 +100,6 @@ const LABELS = {
     socialTitle: 'Or sign in with a social account',
     socialTelegram: 'Sign in with Telegram',
     socialGoogle: 'Sign in with Google',
-    socialGitHub: 'Sign in with GitHub',
     socialNotConfigured: 'Social sign-in is not configured; use email and password.',
     socialFailed: 'Social sign-in failed; try again.',
     socialTelegramHint: 'Click the Telegram button that appears to continue.',
@@ -148,9 +146,6 @@ type SocialConfig = {
   google_enabled: boolean
   google_client_id: string
   google_configured: boolean
-  github_enabled: boolean
-  github_client_id: string
-  github_configured: boolean
 }
 
 type CaptchaConfig = {
@@ -188,68 +183,16 @@ function socialWindow(): WindowSocial {
   return window as unknown as WindowSocial
 }
 
-/** The redirect URI registered in the GitHub OAuth app (LMP's
- * getSocialRedirectUri, utils/socialAuth.js): the app root, derived
- * from the current origin, so it is right on any domain — the demo
- * registers https://rzatkv.github.io/AutoDS/ and the panel its own
- * origin. GitHub redirects back here with ?code= & ?state=. */
-function getSocialRedirectUri(): string {
-  return `${window.location.origin}${import.meta.env.BASE_URL}`
-}
-
-function makeOAuthNonce(): string {
-  try {
-    const bytes = new Uint8Array(16)
-    window.crypto.getRandomValues(bytes)
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-  } catch {
-    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
-  }
-}
-
-/** Read ?code= / ?state= / ?error= from the query string or from the
- * hash query (LMP SocialCallback.js: the demo uses a HashRouter, so
- * the provider's query may live after the "#"). */
-function parseOAuthCallback(): { code: string | null; state: string | null; error: string | null } {
-  const fromSearch = new URLSearchParams(window.location.search)
-  if (fromSearch.get('code') || fromSearch.get('state') || fromSearch.get('error')) {
-    return {
-      code: fromSearch.get('code'),
-      state: fromSearch.get('state'),
-      error: fromSearch.get('error'),
-    }
-  }
-  if (window.location.hash.includes('?')) {
-    const fromHash = new URLSearchParams(window.location.hash.split('?')[1])
-    return {
-      code: fromHash.get('code'),
-      state: fromHash.get('state'),
-      error: fromHash.get('error'),
-    }
-  }
-  return { code: null, state: null, error: null }
-}
-
 /** Brand marks for the social login buttons (round 3, item 11; user,
- * 2026-12-01): same style as LicenseManagerPro's Telegram/Google/
- * GitHub buttons (LMP frontend/src/components/SocialBrandIcons.js,
+ * 2026-12-01): same style as LicenseManagerPro's Telegram/Google
+ * buttons (LMP frontend/src/components/SocialBrandIcons.js,
  * v3.0.15) — small inline SVGs, no new dependency; lucide-react has no
  * brand icons. Google's G keeps its four brand colours; Telegram's
- * plane uses currentColor so the button's brand colour drives it;
- * GitHub's octocat mark is LMP's (fill currentColor on the dark
- * #181717 button). */
+ * plane uses currentColor so the button's brand colour drives it. */
 function TelegramIcon({ size = 20 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
-    </svg>
-  )
-}
-
-function GitHubIcon({ size = 20 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
     </svg>
   )
 }
@@ -311,21 +254,6 @@ const SOCIAL_BRANDS = {
       boxShadow: '0 10px 24px rgba(60, 64, 67, 0.24)',
     },
   },
-  // LMP SocialButtons.css .social-btn-github: near-black button, white
-  // mark — the same dark button in both themes.
-  github: {
-    base: {
-      background: '#181717',
-      border: '1px solid rgba(255, 255, 255, 0.18)',
-      color: '#fff',
-      boxShadow: '0 6px 18px rgba(0, 0, 0, 0.35)',
-    },
-    hover: {
-      background: '#000',
-      borderColor: 'rgba(255, 255, 255, 0.18)',
-      boxShadow: '0 10px 24px rgba(0, 0, 0, 0.45)',
-    },
-  },
 } as const
 
 function SocialButton({
@@ -335,7 +263,7 @@ function SocialButton({
   onClick,
   children,
 }: {
-  provider: 'telegram' | 'google' | 'github'
+  provider: 'telegram' | 'google'
   testId: string
   disabled: boolean
   onClick: () => void
@@ -413,7 +341,7 @@ export function LoginPage() {
   // the mock config is used and the buttons sign in as the demo user.
   const [socialConfig, setSocialConfig] = useState<SocialConfig | null>(null)
   const [socialError, setSocialError] = useState(false)
-  const [socialBusy, setSocialBusy] = useState<'telegram' | 'google' | 'github' | null>(null)
+  const [socialBusy, setSocialBusy] = useState<'telegram' | 'google' | null>(null)
   const [telegramWidgetShown, setTelegramWidgetShown] = useState(false)
   const [googleWidgetShown, setGoogleWidgetShown] = useState(false)
   const telegramContainerRef = useRef<HTMLDivElement | null>(null)
@@ -433,7 +361,6 @@ export function LoginPage() {
 
   const telegramAvailable = demoMode || (socialConfig?.telegram_configured ?? false)
   const googleAvailable = demoMode || (socialConfig?.google_configured ?? false)
-  const githubAvailable = demoMode || (socialConfig?.github_configured ?? false)
   const captchaEnabled = captchaConfig?.enabled ?? false
   const captchaIsCustom = captchaEnabled && captchaConfig?.provider === 'custom'
   const captchaIsRecaptcha = captchaEnabled
@@ -448,51 +375,6 @@ export function LoginPage() {
       .then((r) => { if (!cancelled) setCaptchaConfig(r.data) })
       .catch(() => { if (!cancelled) setCaptchaConfig(null) })
     return () => { cancelled = true }
-  }, [])
-
-  // GitHub OAuth callback (live-check defect, 2026-12-01 — round 3
-  // item 11): GitHub redirects back to the app root with ?code= &
-  // ?state=github:login:<nonce>. The nonce is verified against the
-  // state stored in sessionStorage before the redirect; a mismatch
-  // means the round-trip is not ours and the login is refused. The
-  // code is single-use, so the query is scrubbed from the URL right
-  // after the exchange so a refresh cannot replay it.
-  useEffect(() => {
-    const { code, state, error } = parseOAuthCallback()
-    if (error || !code || !state) return
-    const [provider, intent, nonce] = state.split(':')
-    if (provider !== 'github' || intent !== 'login' || !nonce) return
-    let stored: string | null = null
-    try {
-      stored = window.sessionStorage.getItem('autods-oauth-state')
-      window.sessionStorage.removeItem('autods-oauth-state')
-    } catch { /* private mode */ }
-    if (!stored || stored !== state) { setSocialError(true); return }
-    const cleanUrl = () => {
-      try {
-        window.history.replaceState(null, '', window.location.pathname + window.location.hash)
-      } catch { /* ignore */ }
-    }
-    if (demoMode) {
-      // Demo: no backend to exchange the code with — a valid
-      // round-trip signs in as the demo user, like the mock button.
-      cleanUrl()
-      signIn(DEMO_TOKEN, {
-        username: DEMO_USER.username,
-        role: DEMO_USER.role,
-        email: DEMO_USER.email,
-      })
-      navigate('dashboard')
-      return
-    }
-    setSocialBusy('github')
-    apiPost<LoginResponse>('/auth/social/github', { code, redirect_uri: getSocialRedirectUri() })
-      .then((r) => { cleanUrl(); handleSocialResponse(r.data) })
-      .catch(() => { cleanUrl(); setSocialError(true) })
-      .finally(() => setSocialBusy(null))
-    // Runs once on mount; handleSocialResponse/signIn/navigate are
-    // stable for this page's lifetime.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   async function fetchChallenge() {
@@ -570,7 +452,7 @@ export function LoginPage() {
     })
   }
 
-  async function socialLogin(provider: 'telegram' | 'google' | 'github') {
+  async function socialLogin(provider: 'telegram' | 'google') {
     setSocialError(false)
     if (demoMode) {
       // Mock social login (demo): same demo session as the password
@@ -585,23 +467,6 @@ export function LoginPage() {
     }
     setSocialBusy(provider)
     try {
-      if (provider === 'github') {
-        // GitHub has no JS widget: OAuth redirect flow (LMP v3.0.14
-        // pattern). The state nonce is kept in sessionStorage and
-        // verified when GitHub redirects back to the app root — the
-        // login page exchanges the code below (see the callback
-        // effect). The redirect URI is the app root, so the admin
-        // registers exactly this URL in the GitHub OAuth app.
-        const clientId = socialConfig?.github_client_id
-        if (!clientId) throw new Error('github not configured')
-        const nonce = makeOAuthNonce()
-        const state = `github:login:${nonce}`
-        try { window.sessionStorage.setItem('autods-oauth-state', state) } catch { /* private mode */ }
-        const redirectUri = getSocialRedirectUri()
-        const url = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent('read:user user:email')}&state=${encodeURIComponent(state)}`
-        window.location.assign(url)
-        return
-      }
       if (provider === 'telegram') {
         const username = socialConfig?.telegram_bot_username
         if (!username) throw new Error('telegram not configured')
@@ -1076,17 +941,7 @@ export function LoginPage() {
                     </div>
                   </>
                 )}
-                {githubAvailable && (
-                  <SocialButton
-                    provider="github"
-                    testId="login-social-github"
-                    disabled={socialBusy !== null}
-                    onClick={() => void socialLogin('github')}
-                  >
-                    <GitHubIcon /> {labels.socialGitHub}
-                  </SocialButton>
-                )}
-                {!demoMode && socialConfig && !telegramAvailable && !googleAvailable && !githubAvailable && (
+                {!demoMode && socialConfig && !telegramAvailable && !googleAvailable && (
                   <p data-testid="login-social-unavailable" className="login-subtitle">
                     {labels.socialNotConfigured}
                   </p>

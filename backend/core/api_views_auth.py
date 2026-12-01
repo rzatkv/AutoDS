@@ -382,53 +382,6 @@ def social_google(request):
 
 
 @api_view(["POST"])
-@authentication_classes([])
-@permission_classes([])
-def social_github(request):
-    """GitHub sign-in (live-check defect, 2026-12-01 — round 3 item 11):
-    OAuth code flow only (GitHub has no JS widget like Google) — the
-    login page redirects to github.com/login/oauth/authorize and posts
-    the returned ``code`` + ``redirect_uri`` here. The admin is matched
-    by GitHub user ``id`` ONLY — never by email (LMP v3.0.14 rule)."""
-    ip = _client_ip(request)
-    if check_bruteforce(ip) == "banned":
-        return Response(
-            {"detail": "too many failed attempts; try later"},
-            status=status.HTTP_429_TOO_MANY_REQUESTS,
-        )
-    from core.models import SocialLoginSettings
-
-    cfg = SocialLoginSettings.objects.get_or_create(id=1)[0]
-    if not cfg.github_enabled or not cfg.github_client_id or not cfg.github_client_secret_enc:
-        return Response(
-            {"detail": "GitHub login is not configured"},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    code = (request.data.get("code") or "").strip()
-    redirect_uri = (request.data.get("redirect_uri") or "").strip()
-    if not code or not redirect_uri:
-        return Response(
-            {"detail": "code + redirect_uri is required"},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    try:
-        secret = decrypt(bytes(cfg.github_client_secret_enc)).decode("utf-8")
-        user, _email = social_captcha.exchange_github_code(
-            code, cfg.github_client_id, secret, redirect_uri)
-    except ValueError as exc:
-        record_auth_failure(ip, "github", "bad_github_auth")
-        return Response({"detail": str(exc)}, status=status.HTTP_401_UNAUTHORIZED)
-    admin = _linked_admin("github", user.get("id"))
-    if admin is None:
-        record_auth_failure(ip, "github", "social_unlinked")
-        return Response(
-            {"detail": "no account is linked to this GitHub account"},
-            status=status.HTTP_401_UNAUTHORIZED,
-        )
-    return _social_session_response(admin, request)
-
-
-@api_view(["POST"])
 @authentication_classes([SessionAuthentication])
 @permission_classes([])
 def logout(request):

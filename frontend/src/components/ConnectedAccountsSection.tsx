@@ -11,11 +11,11 @@ type ConnectedAccount = {
   linked_at: string | null
 }
 
-const PROVIDERS = ['telegram', 'google', 'github'] as const
+const PROVIDERS = ['telegram', 'google'] as const
 
 /**
  * Connected accounts (social-row style): link/unlink
- * buttons for Telegram, Google and GitHub, connected / not-connected
+ * buttons for Telegram and Google, connected / not-connected
  * status, directly under the 2FA section.
  *
  * Demo link only: the link call stores provider + linked_at + display
@@ -92,7 +92,7 @@ export function ConnectedAccountsSection({ lang }: { lang: Lang }) {
       {!loading && accounts.map((account) => (
         <div key={account.provider} className="connected-row">
           <div className="connected-provider">
-            <span className="row-title">{account.provider === 'telegram' ? 'Telegram' : account.provider === 'github' ? 'GitHub' : 'Google'}</span>
+            <span className="row-title">{account.provider === 'telegram' ? 'Telegram' : 'Google'}</span>
             <span className={`status-pill ${account.linked ? 'status-active' : 'status-inactive'}`}>
               {account.linked ? t(lang, 'linked') : t(lang, 'notLinked')}
             </span>

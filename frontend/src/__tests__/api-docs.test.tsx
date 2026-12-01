@@ -99,7 +99,8 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
     openTab('endpoints')
-    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('260')
+    // Cleanup round (2026-12-01): 251 routes (was 260; −8 dead, −1 GitHub).
+    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('251')
     // jsdom viewport → 6 rows per page.
     expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(6)
     fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: 'activity-log' } })
@@ -161,7 +162,6 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
       API_ROUTES_SNAPSHOT.some((r) => r.method === method && r.path === path)
     // Task-listed endpoints, verified against the backend URL configs.
     const required: [string, string][] = [
-      ['POST', '/api/v1/auth/social/github'],
       ['POST', '/api/v1/services/{service_id}/provision'],
       ['POST', '/api/v1/whmcs/services/{service_id}/provision'],
       ['POST', '/api/v1/devices/{device_id}/test-connection'],
@@ -247,7 +247,7 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     // No duplicate rows.
     const keys = API_ROUTES_SNAPSHOT.map((r) => `${r.method} ${r.path}`)
     expect(new Set(keys).size).toBe(keys.length)
-    expect(API_ROUTES_SNAPSHOT.length).toBe(260)
+    expect(API_ROUTES_SNAPSHOT.length).toBe(251)
   })
 
   it('samples tab: every op renders a real body in every language', async () => {

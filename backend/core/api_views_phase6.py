@@ -25,8 +25,6 @@ from core.phase6_services import (
     channel_list,
     channel_toggle,
     channel_update,
-    dispatch_notifications,
-    fail_notification,
     history_output,
     notification_history,
     prefs_get,
@@ -230,48 +228,9 @@ def send_view(request):
     }, status=200 if not created else 202)
 
 
-@api_view(["GET"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("usage.read")])
-def queue_view_list(request):
-    if _admin(request) is None:
-        return _auth_error()
-    events = OutboxEvents.objects.filter(aggregate_type="notification").order_by("id")
-    return Response({"events": [{
-        "id": e.id, "status": queue_status(e), "attempts": int(e.attempts),
-        "last_error": e.last_error, "next_attempt_at": e.next_attempt_at,
-        "event_type": e.event_type,
-    } for e in events[:200]]})
-
-
-@api_view(["POST"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("usage.write")])
-def dispatch_view(request):
-    admin = _admin(request)
-    if admin is None:
-        return _auth_error()
-    processed, recovered = dispatch_notifications()
-    return Response({
-        "processed": [e.id for e in processed],
-        "recovered": [e.id for e in recovered],
-        "real_delivery": False,
-    })
-
-
-@api_view(["POST"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("usage.write")])
-def fail_view(request, event_id):
-    if _admin(request) is None:
-        return _auth_error()
-    event = OutboxEvents.objects.filter(id=event_id, aggregate_type="notification").first()
-    if event is None:
-        return _missing("notification event")
-    event = fail_notification(event, request.data.get("error", "mock channel error"))
-    return Response({"id": event.id, "status": queue_status(event),
-                     "attempts": event.attempts})
-
+# NOTE (cleanup round 2026-12-01): queue_view_list / dispatch_view /
+# fail_view were removed — no UI, module or test ever called them.
+# retry_view stays (pinned by test_phase6).
 
 @api_view(["POST"])
 @authentication_classes([SessionAuthentication])

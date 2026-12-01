@@ -10,7 +10,6 @@ urlpatterns = [
     path("auth/captcha/challenge", v.captcha_challenge, name="auth-captcha-challenge"),
     path("auth/social/telegram", v.social_telegram, name="auth-social-telegram"),
     path("auth/social/google", v.social_google, name="auth-social-google"),
-    path("auth/social/github", v.social_github, name="auth-social-github"),
     path("auth/logout", v.logout, name="auth-logout"),
     path("auth/refresh", v.refresh, name="auth-refresh"),
     path("auth/change-password", v.change_password, name="auth-change-password"),
