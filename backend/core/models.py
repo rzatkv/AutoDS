@@ -124,6 +124,12 @@ class SiteSettings(models.Model):
 
     id = models.SmallIntegerField(primary_key=True, db_column="id")
     panel_domain = models.CharField(max_length=255, default="", db_column="panel_domain")
+    # Customisable panel display name (round 3, 2026-12-01): shown in the
+    # header/sidebar brand, login page, About page and browser title, in
+    # the UI language. Empty means "use the built-in default" (fa
+    # «سامانه پایش ترافیک AutoDS», en "AutoDS Traffic Monitoring System").
+    panel_name_fa = models.CharField(max_length=190, default="", db_column="panel_name_fa")
+    panel_name_en = models.CharField(max_length=190, default="", db_column="panel_name_en")
     updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
     updated_by_id = models.BigIntegerField(null=True, blank=True, db_column="updated_by_id")
 
@@ -141,6 +147,13 @@ class ServiceGroup(models.Model):
     id = models.BigAutoField(primary_key=True, db_column="id")
     name = models.CharField(max_length=100, unique=True, db_column="name")
     description = models.CharField(max_length=500, default="", db_column="description")
+    # Round 3 (2026-12-01, traffic basis cascade): the group's explicit
+    # basis for member services that inherit from it — 'download' /
+    # 'upload' / 'both'. Default 'both'.
+    traffic_basis = models.CharField(
+        max_length=8, db_column="traffic_basis", default="both",
+        choices=[("download", "download"), ("upload", "upload"), ("both", "both")],
+    )
     default_policy = models.ForeignKey(
         "NetworkPolicies", on_delete=models.SET_NULL, null=True, blank=True,
         db_column="default_policy_id", related_name="service_groups",

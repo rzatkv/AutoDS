@@ -24,10 +24,18 @@ export function Modal({ title, onClose, size, testId, children, footer }: {
 }) {
   const { lang } = useApp()
   const panelRef = useRef<HTMLDivElement>(null)
+  // Durable typing fix (round 3, 2026-12-01): this effect MUST be
+  // mount-only. It used to depend on `onClose`, and callers pass fresh
+  // inline arrows, so every keystroke re-ran it and stole focus from
+  // the input back to the panel (only the first typed character kept).
+  // A ref holds the latest onClose so Escape still calls the current
+  // handler without ever re-running the effect.
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') onCloseRef.current()
     }
     window.addEventListener('keydown', onKey)
     const prevOverflow = document.body.style.overflow
@@ -37,7 +45,7 @@ export function Modal({ title, onClose, size, testId, children, footer }: {
       window.removeEventListener('keydown', onKey)
       document.body.style.overflow = prevOverflow
     }
-  }, [onClose])
+  }, [])
 
   return createPortal(
     <div className="modal-root" data-testid={testId || 'modal'}>

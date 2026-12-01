@@ -46,12 +46,15 @@ function methodClass(method: string): string {
 
 function DocsSample({ label, code, testId }: { label: string; code: string; testId?: string }) {
   return (
-    <div className="docs-sample" data-testid={testId}>
+    // minWidth: 0 on the sample and its <pre>: a long unbroken code line
+    // must scroll inside the <pre> (overflow-x: auto), never force an
+    // ancestor wider — see the root div below.
+    <div className="docs-sample" data-testid={testId} style={{ minWidth: 0 }}>
       <div className="docs-sample-head">
         <span className="docs-sample-lang">{label}</span>
         <CopyButton text={code} />
       </div>
-      <pre className="docs-code">{code}</pre>
+      <pre className="docs-code" style={{ minWidth: 0 }}>{code}</pre>
     </div>
   )
 }
@@ -236,11 +239,15 @@ const EXAMPLE_BODIES: Record<string, ExampleEntry> = {
       name: 'edge-router-01',
       mgmt_ip: '192.0.2.1',
       mgmt_port: 22,
+      role: 'router',
       ios_version: '15.2',
       model: 'Cisco 7606',
-      netflow_version: 9,
+      netflow_version: 'v9',
       export_destination: '192.0.2.10:9995',
       sampling_rate: 1000,
+      ssh_username: 'autods',
+      ssh_password: '<device-password>',
+      nfsen_source_id: '11111111-2222-3333-4444-555555555555',
       is_active: true,
     },
   },
@@ -249,11 +256,15 @@ const EXAMPLE_BODIES: Record<string, ExampleEntry> = {
       name: 'edge-router-01',
       mgmt_ip: '192.0.2.1',
       mgmt_port: 22,
+      role: 'router',
       ios_version: '15.2',
       model: 'Cisco 7606',
-      netflow_version: 9,
+      netflow_version: 'v9',
       export_destination: '192.0.2.10:9995',
       sampling_rate: 1000,
+      ssh_username: 'autods',
+      ssh_password: '<device-password>',
+      nfsen_source_id: '11111111-2222-3333-4444-555555555555',
       is_active: true,
     },
   },
@@ -301,6 +312,192 @@ const EXAMPLE_BODIES: Record<string, ExampleEntry> = {
       next_due_date: '2026-12-31',
     },
   },
+  // -- round 3 (2026-12-01): provision / release / quota-check --------
+  // POST provision takes no body; the Shape shell (if a Shape limit is
+  // set) runs on the service's router over SSH, otherwise the service
+  // is marked provisioned with no shell. 202 + operation ref.
+  'POST /api/v1/services/{service_id}/provision': {
+    response:
+      '{\n  "provisioned": true,\n  "shell_executed": true,\n  "execution_id": 42,\n  "output_tail": "service-policy output 100m"\n}',
+  },
+  'POST /api/v1/services/{service_id}/release': {
+    response:
+      '{\n  "released": false,\n  "reason_code": "no_limiting_action",\n  "reason": "no limiting action fired for this service",\n  "execution_id": null\n}',
+  },
+  'POST /api/v1/services/{service_id}/quota-check': {
+    response: '{\n  "fired": false,\n  "reason": "usage below quota"\n}',
+  },
+  // PATCH service: the seized flow (status seized REQUIRES a reason;
+  // leaving 'seized' clears the stored reason). quota_direction is
+  // the service's explicit traffic basis ('in' / 'out' / 'total' /
+  // 'inherit_customer' / 'inherit_group'); null clears it back to the
+  // system default. The response carries the resolved basis.
+  'PATCH /api/v1/services/{service_id}': {
+    body: { status: 'seized', seized_reason: 'court order 1403/12345' },
+    response:
+      '{\n  "service_public_id": "ADS-SRV-2026-000001",\n  "status": "seized",\n  "seized_reason": "court order 1403/12345",\n  "traffic_basis": {\n    "direction": "total",\n    "basis": "both",\n    "resolved_from": "service_group"\n  }\n}',
+  },
+  // -- round 3: device connection test ---------------------------------
+  // Per-device test takes no body (stored credentials are used when
+  // present); the ad-hoc test takes the unsaved form's address. HTTP
+  // 200 always — the test ran; `ok` carries the outcome.
+  'POST /api/v1/devices/{device_id}/test-connection': {
+    response:
+      '{\n  "device_id": "11111111-2222-3333-4444-555555555555",\n  "host": "192.0.2.1",\n  "port": 22,\n  "ok": true,\n  "method": "tcp",\n  "ssh_attempted": false,\n  "ssh_available": true,\n  "tcp_reachable": true,\n  "ssh_banner": "SSH-2.0-OpenSSH_9.3"\n}',
+  },
+  'POST /api/v1/devices/test-connection': {
+    body: { mgmt_ip: '192.0.2.1', mgmt_port: 22 },
+    response:
+      '{\n  "device_id": null,\n  "host": "192.0.2.1",\n  "port": 22,\n  "ok": true,\n  "method": "tcp",\n  "ssh_attempted": false,\n  "ssh_available": true,\n  "tcp_reachable": true,\n  "ssh_banner": "SSH-2.0-OpenSSH_9.3"\n}',
+  },
+  // -- round 3: traffic-basis cascade ----------------------------------
+  // The system default a service with no explicit basis resolves from:
+  // 'service_group' (initial default) / 'customer' / 'download' /
+  // 'upload' / 'both'. Resolution order: service explicit ->
+  // customer -> customer group -> service group -> system default.
+  'GET /api/v1/settings/default-traffic-basis': {
+    response:
+      '{\n  "default_traffic_basis": "service_group",\n  "choices": ["service_group", "customer", "download", "upload", "both"]\n}',
+  },
+  'PUT /api/v1/settings/default-traffic-basis': {
+    body: { default_traffic_basis: 'service_group' },
+    response:
+      '{\n  "default_traffic_basis": "service_group",\n  "choices": ["service_group", "customer", "download", "upload", "both"]\n}',
+  },
+  // -- round 3: API keys (secret shown only once, at creation) ---------
+  'POST /api/v1/settings/api-keys': {
+    body: {
+      name: 'whmcs-module',
+      scopes: ['whmcs', 'services.read'],
+      expires_at: '2027-12-01T00:00:00Z',
+    },
+    response:
+      '{\n  "id": 1,\n  "key_id": "ak_0123456789abcdef01234567",\n  "name": "whmcs-module",\n  "scopes": ["whmcs", "services.read"],\n  "expires_at": "2027-12-01T00:00:00Z",\n  "is_active": true,\n  "secret": "<secret-shown-once>"\n}',
+  },
+  'GET /api/v1/settings/api-keys': {
+    response:
+      '{\n  "keys": [\n    {\n      "id": 1,\n      "key_id": "ak_0123456789abcdef01234567",\n      "name": "whmcs-module",\n      "scopes": ["whmcs", "services.read"],\n      "is_active": true\n    }\n  ]\n}',
+  },
+  'DELETE /api/v1/settings/api-keys/{key_id}': {
+    response: '{\n  "status": "deleted"\n}',
+  },
+  // -- round 3: panel name (public GET; PUT via site settings) ---------
+  'GET /api/v1/settings/panel-name': {
+    response: '{\n  "panel_name_fa": "AutoDS",\n  "panel_name_en": "AutoDS"\n}',
+  },
+  'PUT /api/v1/settings/site/update': {
+    body: { panel_name_fa: 'AutoDS', panel_name_en: 'AutoDS' },
+  },
+  // -- round 3: admins ---------------------------------------------------
+  'DELETE /api/v1/admins/{admin_id}': {
+    response: '{\n  "status": "deleted"\n}',
+  },
+  // -- round 3: customers / customer groups (basis lives on both) -------
+  'POST /api/v1/customers': {
+    body: {
+      full_name: 'Demo Customer',
+      email: 'demo@example.com',
+      mobile: '09120000000',
+      whmcs_client_id: 456,
+      customer_type: 'individual',
+      traffic_basis: 'both',
+    },
+  },
+  'PUT /api/v1/customers/{customer_id}': {
+    body: { traffic_basis: 'inherit_group' },
+  },
+  'POST /api/v1/customer-groups': {
+    body: { name: 'VIP', description: 'High-priority customers', traffic_basis: 'both' },
+  },
+  'PUT /api/v1/customer-groups/{group_id}': {
+    body: { traffic_basis: 'download' },
+  },
+  'POST /api/v1/customers/{customer_id}/actions': {
+    body: { action_type: 'throttle' },
+    response: '{\n  "customer_id": 7,\n  "action_id": 3,\n  "action_type": "throttle"\n}',
+  },
+  'POST /api/v1/services/{service_id}/actions': {
+    body: { action_type: 'throttle' },
+    response:
+      '{\n  "service_id": 12,\n  "public_id": "ADS-SRV-2026-000001",\n  "action_id": 3,\n  "action_type": "throttle"\n}',
+  },
+  'POST /api/v1/service-groups/{group_id}/actions': {
+    body: { action_type: 'throttle' },
+    response: '{\n  "group_id": 2,\n  "action_id": 3,\n  "action_type": "throttle"\n}',
+  },
+  // -- round 3: per-device action shells ---------------------------------
+  'POST /api/v1/devices/{device_id}/action-shells': {
+    body: {
+      action: 'throttle',
+      action_type: 'throttle',
+      shell: 'show run | include service-policy',
+    },
+  },
+  'PUT /api/v1/devices/{device_id}/action-shells/{shell_id}': {
+    body: { shell: 'show run | include service-policy' },
+  },
+  // -- round 3: WHMCS module lists + service-group assignment -----------
+  'GET /api/v1/whmcs/service-groups': {
+    response:
+      '{\n  "service_groups": [\n    {\n      "id": 2,\n      "name": "Standard",\n      "description": "",\n      "traffic_basis": "both"\n    }\n  ]\n}',
+  },
+  'GET /api/v1/whmcs/devices': {
+    response:
+      '{\n  "devices": [\n    {\n      "name": "edge-router-01",\n      "mgmt_ip": "192.0.2.1",\n      "mgmt_port": 22,\n      "interfaces": [{ "ifname": "GigabitEthernet1/1", "ifindex": 1 }]\n    }\n  ]\n}',
+  },
+  'POST /api/v1/whmcs/services/{service_id}/service-group': {
+    body: { service_group_id: 2 },
+    response:
+      '{\n  "service_group_id": 2,\n  "service_group_name": "Standard",\n  "traffic_basis": {\n    "direction": "total",\n    "basis": "both",\n    "resolved_from": "service_group"\n  }\n}',
+  },
+  'GET /api/v1/whmcs/services/{service_id}/admin': {
+    response:
+      '{\n  "service_public_id": "ADS-SRV-2026-000001",\n  "status": "seized",\n  "seized_reason": "court order 1403/12345"\n}',
+  },
+  'POST /api/v1/whmcs/services/{service_id}/provision': {
+    body: {
+      interface_on_device: 'GigabitEthernet1/1',
+      router_device: 'edge-router-01',
+      shaped_bandwidth_mbps: 100,
+      ip_range: '192.0.2.0/24',
+      interface_type: 'ethernet',
+    },
+    response:
+      '{\n  "provisioned": true,\n  "shell_executed": true,\n  "execution_id": 42\n}',
+  },
+  'POST /api/v1/whmcs/services/{service_id}/shape-check': {
+    body: { policy: 'POLICY-100M', direction: 'input' },
+  },
+  // -- round 3: WHMCS module packages / settings -------------------------
+  'POST /api/v1/whmcs/module/packages': {
+    body: { name: 'PKG-EXTRA-100', traffic_bytes: 107374182400, active: true },
+  },
+  'PUT /api/v1/whmcs/module/settings': {
+    body: { show_usage_graph: true, show_usage_log: true, show_purchase_log: true },
+  },
+  // -- round 3: widget / sync / webhook settings -------------------------
+  'PUT /api/v1/settings/widgets': {
+    body: { rows_visible: 5 },
+  },
+  'PUT /api/v1/settings/sync-interval': {
+    body: { interval_minutes: 5 },
+  },
+  'POST /api/v1/settings/webhooks/test-send': {
+    body: { event: 'usage.push' },
+  },
+  'POST /api/v1/webhooks/inbound': {
+    body: {
+      event: 'service.purchased',
+      sent_at: '2026-12-01T05:00:00Z',
+      whmcs_service_id: 123,
+      whmcs_client_id: 456,
+      service_public_id: 'ADS-SRV-2026-000001',
+      data: { package: 'PKG-STD', monthly_quota_bytes: 107374182400, billing_cycle: 'monthly' },
+    },
+  },
+  'PUT /api/v1/dashboard/layout': {
+    body: { order: ['stats', 'hourly-traffic'], sizes: {}, collapsed: {} },
+  },
 }
 
 // -- Samples tab: curated operations, each in all 5 languages ----------
@@ -314,6 +511,12 @@ const SAMPLE_OPS: SampleOp[] = [
   { id: 'suspendService', key: 'docsSampleOpSuspendService', method: 'POST', path: '/api/v1/services/{service_id}/suspend' },
   { id: 'createDevice', key: 'docsSampleOpCreateDevice', method: 'POST', path: '/api/v1/devices/create' },
   { id: 'usageSummary', key: 'docsSampleOpUsageSummary', method: 'GET', path: '/api/v1/usage/summary' },
+  // Round 3 (2026-12-01): provision, connection test, API-key create,
+  // traffic-basis default — the endpoints this round added/changed.
+  { id: 'provisionService', key: 'docsSampleOpProvisionService', method: 'POST', path: '/api/v1/services/{service_id}/provision' },
+  { id: 'testConnection', key: 'docsSampleOpTestConnection', method: 'POST', path: '/api/v1/devices/test-connection' },
+  { id: 'createApiKey', key: 'docsSampleOpCreateApiKey', method: 'POST', path: '/api/v1/settings/api-keys' },
+  { id: 'setTrafficBasis', key: 'docsSampleOpSetTrafficBasis', method: 'PUT', path: '/api/v1/settings/default-traffic-basis' },
 ]
 
 // -- Webhooks: HMAC verification in every guide language ---------------
@@ -402,10 +605,12 @@ const HMAC_HEADERS: Record<string, string> = {
   'X-AutoDS-Signature': '<hmac-hex>',
 }
 
-/** Login-family calls take no auth header; WHMCS module calls are HMAC
- * signed instead of Bearer. */
+/** Login-family calls take no auth header; WHMCS module calls and the
+ * inbound webhook receiver are HMAC signed instead of Bearer. */
 function headersFor(path: string): { extra?: Record<string, string>; withAuth: boolean } {
-  if (path.startsWith('/api/v1/whmcs/')) return { extra: HMAC_HEADERS, withAuth: false }
+  if (path.startsWith('/api/v1/whmcs/') || path === '/api/v1/webhooks/inbound') {
+    return { extra: HMAC_HEADERS, withAuth: false }
+  }
   if (
     path === '/api/v1/auth/login' ||
     path === '/api/v1/auth/password/forgot' ||
@@ -491,7 +696,20 @@ export function ApiDocsPage() {
   const responseLabel = lang === 'fa' ? 'پاسخ' : 'Response'
 
   return (
-    <div className="docs-page" data-testid="api-docs-page">
+    // ROOT CAUSE (round 3, item 12; user, 2026-12-01): this div is a
+    // direct grid item of .page-grid, and it carries `margin: 0 auto`
+    // from .docs-page in styles.css. Auto inline margins on a grid item
+    // cancel stretch sizing, so the item sized to its max-content width
+    // — the longest unbroken <pre> code line (~584px at 412px viewport).
+    // In RTL the overflow spilled LEFT, .layout-content has
+    // overflow-x: hidden, and there was no scroll path, so the Webhooks
+    // tab was half off-screen and the Guides tab fully off-screen
+    // (x=-128): untappable on a phone, while desktop (track wider than
+    // the max-content width) and jsdom (no layout) never showed it.
+    // width: 100% restores track sizing (auto margins compute to 0);
+    // minWidth: 0 is the belt-and-braces guard for any other layout
+    // context. Long code lines scroll inside their <pre> instead.
+    <div className="docs-page" data-testid="api-docs-page" style={{ minWidth: 0, width: '100%' }}>
       <PageIntro title={t(lang, 'apiDocs')} note={t(lang, 'docsSubtitle')} />
       <div className="docs-tabs" data-testid="api-docs-tabs">
         {(
@@ -568,6 +786,37 @@ export function ApiDocsPage() {
                 code={sampleFor('GET', '/api/v1/auth/me', authLang, undefined, HMAC_HEADERS, false)}
                 testId="docs-apikeys-sample"
               />
+              {/* Round 3: creating a key (the secret is returned only
+                  here — store it now) and revoking one. */}
+              <DocsSample
+                label={SAMPLE_LANGS.find((l) => l.id === authLang)!.label}
+                code={sampleFor(
+                  'POST',
+                  '/api/v1/settings/api-keys',
+                  authLang,
+                  EXAMPLE_BODIES['POST /api/v1/settings/api-keys']!.body,
+                )}
+                testId="docs-apikeys-create-sample"
+              />
+              {EXAMPLE_BODIES['POST /api/v1/settings/api-keys']!.response && (
+                <DocsSample
+                  label={responseLabel}
+                  code={EXAMPLE_BODIES['POST /api/v1/settings/api-keys']!.response}
+                  testId="docs-apikeys-create-response"
+                />
+              )}
+              <DocsSample
+                label={SAMPLE_LANGS.find((l) => l.id === authLang)!.label}
+                code={sampleFor('DELETE', '/api/v1/settings/api-keys/{key_id}', authLang)}
+                testId="docs-apikeys-delete-sample"
+              />
+              {EXAMPLE_BODIES['DELETE /api/v1/settings/api-keys/{key_id}']!.response && (
+                <DocsSample
+                  label={responseLabel}
+                  code={EXAMPLE_BODIES['DELETE /api/v1/settings/api-keys/{key_id}']!.response}
+                  testId="docs-apikeys-delete-response"
+                />
+              )}
             </>
           )}
           {authView === 'moduleAuth' && (
@@ -857,6 +1106,20 @@ export function ApiDocsPage() {
                   false,
                 )}
                 testId="docs-guide-whmcs-sample"
+              />
+              {/* Round 3: the module's «راه اندازی سرویس» button calls
+                  the HMAC provision endpoint (same signing scheme). */}
+              <DocsSample
+                label={SAMPLE_LANGS.find((l) => l.id === guideLang)!.label}
+                code={sampleFor(
+                  'POST',
+                  '/api/v1/whmcs/services/{service_id}/provision',
+                  guideLang,
+                  EXAMPLE_BODIES['POST /api/v1/whmcs/services/{service_id}/provision']!.body,
+                  HMAC_HEADERS,
+                  false,
+                )}
+                testId="docs-guide-whmcs-provision-sample"
               />
               <p>{t(lang, 'docsModuleTest')}</p>
             </>

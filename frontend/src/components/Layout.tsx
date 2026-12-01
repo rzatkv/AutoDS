@@ -41,7 +41,7 @@ import type { Alert, ServiceItem } from '../mockData'
  *
  * Groups (LMP v3.0.6 rationale — ask "what IS this?" per item):
  * Overview = read-only monitoring; Services = the service domain
- * (services, detail, devices, NfSen sources); Management = the
+ * (services, detail, devices, NfSen servers); Management = the
  * take-action areas (templates, policies, admins, system log).
  * Settings and Profile are top-level links, like LMP's Settings.
  */
@@ -105,7 +105,7 @@ const GROUPS: NavGroup[] = [
     items: [
       { route: 'devices', labelKey: 'devices' },
       { route: 'device-actions', labelKey: 'deviceActions' },
-      { route: 'nfsen', labelKey: 'sources' },
+      { route: 'nfsen', labelKey: 'nfsenServers' },
       { route: 'consumed-traffic', labelKey: 'consumedTraffic' },
       { route: 'action-logs', labelKey: 'actionLogs' },
     ],
@@ -642,8 +642,25 @@ export function ProfileMenu() {
   )
 }
 
+/** Panel display name (round 3, item J): the admin-set name from the
+ * public GET /settings/panel-name, resolved per locale — the fa name
+ * only when the UI is Persian, the en name for every other locale
+ * (user, 2026-12-01 ~12:02). While the fetch is pending or fails, the
+ * built-in display name (i18n appName) shows, so the brand never
+ * renders empty. The server already resolves empty stored values to
+ * the defaults; the fallback here covers the pre-fetch state. */
+export function usePanelName(): string {
+  const { lang } = useApp()
+  const { data } = useLiveQuery<{ panel_name_fa: string; panel_name_en: string }>(
+    '/settings/panel-name', { panel_name_fa: '', panel_name_en: '' },
+  )
+  const custom = lang === 'fa' ? data.panel_name_fa : data.panel_name_en
+  return (custom || '').trim() || t(lang, 'appName')
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   const { lang, route, navigate } = useApp()
+  const panelName = usePanelName()
   const { lastUpdated, live } = useLive()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const NAV_GROUPS_KEY = 'autods.nav.groups'
@@ -737,7 +754,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </button>
         <div className="layout-brand">
           <img className="layout-brand-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
-          <span className="gradient-text">{t(lang, 'appName')}</span>
+          <span className="gradient-text">{panelName}</span>
         </div>
         <nav data-testid="main-nav">
           {/* Dashboard always first, above all collapsible groups. */}

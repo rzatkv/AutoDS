@@ -2,8 +2,8 @@ import { apiDelete, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatBytes, t } from '../i18n'
-import { type ServiceItem } from '../mockData'
+import { formatBytes, t, type Lang } from '../i18n'
+import { type ServiceItem, type TrafficBasisResolved } from '../mockData'
 import { usedPercentOf } from '../mockData'
 import { type CustomerRow } from './CustomersPage'
 import { type BackendDeviceRow, normalizeDevice, type DeviceRow } from './DevicesPage'
@@ -16,13 +16,18 @@ type ServiceForm = {
   package: string; quotaGb: string; customer: string; status: string
   interface_on_device: string; router_device: string; shaped_bandwidth_mbps: string
   ip_range: string; interface_type: 'port-channel' | 'vlan' | 'ethernet'
+  seized_reason: string
+  /** Traffic basis (round 3, 2026-12-01): '' = system default (the
+   * service stores null), else an explicit/inherit value. */
+  quota_direction: '' | 'in' | 'out' | 'total' | 'inherit_customer' | 'inherit_group'
 }
 
 function emptyForm(): ServiceForm {
   return {
     package: 'DS-MANUAL-32', quotaGb: '32', customer: '', status: 'active',
     interface_on_device: '', router_device: '', shaped_bandwidth_mbps: '',
-    ip_range: '', interface_type: 'ethernet',
+    ip_range: '', interface_type: 'ethernet', seized_reason: '',
+    quota_direction: '',
   }
 }
 
@@ -37,12 +42,47 @@ function formOf(service: ServiceItem): ServiceForm {
     shaped_bandwidth_mbps: service.shaped_bandwidth_mbps == null ? '' : String(service.shaped_bandwidth_mbps),
     ip_range: service.ip_range || '',
     interface_type: service.interface_type || 'ethernet',
+    seized_reason: service.seized_reason || '',
+    quota_direction: service.quota_direction ?? '',
   }
 }
 
 /** The auto-generated service ID shape, shown read-only on create. */
 function nextServiceIdPreview(): string {
   return `ADS-SRV-${new Date().getFullYear()}-NNNNNN`
+}
+
+/** Traffic-basis labels (round 3, 2026-12-01). The stored direction
+ * follows the backend code: 'in' = download, 'out' = upload,
+ * 'total' = both. */
+export function basisLabel(basis: string | null | undefined, lang: Lang): string {
+  if (basis === 'download' || basis === 'in') return t(lang, 'basisDownload')
+  if (basis === 'upload' || basis === 'out') return t(lang, 'basisUpload')
+  return t(lang, 'basisBoth')
+}
+export function resolvedFromLabel(from: string | null | undefined, lang: Lang): string {
+  if (from === 'service') return t(lang, 'resolvedFromService')
+  if (from === 'customer') return t(lang, 'resolvedFromCustomer')
+  if (from === 'customer_group') return t(lang, 'resolvedFromCustomerGroup')
+  if (from === 'service_group') return t(lang, 'resolvedFromServiceGroup')
+  if (from === 'system_default') return t(lang, 'resolvedFromSystemDefault')
+  return t(lang, 'resolvedFromDefault')
+}
+/** Remaining traffic for a service row: the backend's remaining_bytes
+ * when present, else purchased − used (never below zero) — the same
+ * number the panel popup and the WHMCS module show. */
+export function remainingBytesOf(service: ServiceItem): number {
+  if (service.remaining_bytes !== undefined && service.remaining_bytes !== null) return service.remaining_bytes
+  return Math.max(0, (service.monthly_quota_bytes ?? 0) - (service.used_bytes ?? 0))
+}
+/** The system-default basis label for a basis-select's default
+ * option (e.g. "System default (based on service group)"). */
+export function systemDefaultBasisLabel(systemDefault: string, lang: Lang): string {
+  if (systemDefault === 'customer') return `${t(lang, 'basisSystemDefault')} (${t(lang, 'basisFromCustomer')})`
+  if (systemDefault === 'download') return `${t(lang, 'basisSystemDefault')} (${t(lang, 'basisDownload')})`
+  if (systemDefault === 'upload') return `${t(lang, 'basisSystemDefault')} (${t(lang, 'basisUpload')})`
+  if (systemDefault === 'both') return `${t(lang, 'basisSystemDefault')} (${t(lang, 'basisBoth')})`
+  return `${t(lang, 'basisSystemDefault')} (${t(lang, 'basisFromServiceGroup')})`
 }
 
 /** 'manual' for admin-created services, 'whmcs' otherwise; the backend
@@ -59,10 +99,14 @@ export function serviceOrigin(service: ServiceItem): string {
 type BackendServiceRow = {
   id?: number | string; public_id: string; status: string; package: string
   monthly_quota_bytes: number; customer?: string; client_id?: number | null
-  used_bytes?: number; origin?: string; source?: string
+  used_bytes?: number; remaining_bytes?: number; origin?: string; source?: string
   interface_on_device?: string; router_device?: string
   shaped_bandwidth_mbps?: number | null; ip_range?: string
   interface_type?: 'port-channel' | 'vlan' | 'ethernet'
+  seized_reason?: string | null
+  quota_direction?: 'in' | 'out' | 'total' | 'inherit_customer' | 'inherit_group' | null
+  traffic_basis?: TrafficBasisResolved
+  nfsen_consumption?: ServiceItem['nfsen_consumption']
 }
 function normalizeService(row: ServiceItem | BackendServiceRow): ServiceItem {
   const backend = row as BackendServiceRow
@@ -73,6 +117,7 @@ function normalizeService(row: ServiceItem | BackendServiceRow): ServiceItem {
     package: backend.package,
     monthly_quota_bytes: backend.monthly_quota_bytes,
     used_bytes: backend.used_bytes,
+    remaining_bytes: backend.remaining_bytes ?? Math.max(0, backend.monthly_quota_bytes - (backend.used_bytes ?? 0)),
     origin: backend.origin ?? (backend as ServiceItem).origin,
     source: (backend as ServiceItem).source,
     interface_on_device: backend.interface_on_device ?? (row as ServiceItem).interface_on_device,
@@ -80,9 +125,29 @@ function normalizeService(row: ServiceItem | BackendServiceRow): ServiceItem {
     shaped_bandwidth_mbps: backend.shaped_bandwidth_mbps ?? (row as ServiceItem).shaped_bandwidth_mbps,
     ip_range: backend.ip_range ?? (row as ServiceItem).ip_range,
     interface_type: backend.interface_type ?? (row as ServiceItem).interface_type,
+    seized_reason: backend.seized_reason ?? (row as ServiceItem).seized_reason ?? null,
+    quota_direction: backend.quota_direction ?? (row as ServiceItem).quota_direction ?? null,
+    traffic_basis: backend.traffic_basis ?? (row as ServiceItem).traffic_basis,
+    nfsen_consumption: backend.nfsen_consumption ?? (row as ServiceItem).nfsen_consumption,
     customer: backend.customer ?? (backend.client_id !== null && backend.client_id !== undefined
       ? `WHMCS #${backend.client_id}` : ''),
   }
+}
+
+/** Admin-settable statuses in the edit form (round 3, 2026-12-01).
+ * 'pending' and 'expired' are system states: shown in the list, never
+ * offered as a choice here. */
+export const ADMIN_SERVICE_STATUSES = ['active', 'suspended', 'inactive', 'seized'] as const
+
+/** List label for any service status, including the system states. */
+function statusLabel(status: string, lang: Lang): string {
+  if (status === 'active') return t(lang, 'active')
+  if (status === 'pending') return t(lang, 'pending')
+  if (status === 'suspended') return t(lang, 'suspended')
+  if (status === 'inactive') return t(lang, 'inactive')
+  if (status === 'seized') return t(lang, 'seized')
+  if (status === 'expired') return t(lang, 'expired')
+  return status
 }
 
 export function ServicesPage() {
@@ -140,6 +205,13 @@ export function ServicesPage() {
     manualOpen ? '/devices' : '', { devices: [] },
   )
   const deviceOptions = (devicesQuery.data.devices ?? devicesQuery.data.data ?? []).map(normalizeDevice)
+  // System-wide default traffic basis (round 3, 2026-12-01): the
+  // service form's basis field defaults to it. Fetched only while a
+  // service form is open.
+  const defaultBasisQuery = useLiveQuery<{ default_traffic_basis?: string; choices?: string[] }>(
+    (manualOpen || editing) ? '/settings/default-traffic-basis' : '', { default_traffic_basis: 'service_group' },
+  )
+  const systemDefaultBasis = defaultBasisQuery.data.default_traffic_basis ?? 'service_group'
   const [notice, setNotice] = useState<string | null>(null)
   function openEdit(service: ServiceItem) {
     setEditForm(formOf(service))
@@ -148,11 +220,22 @@ export function ServicesPage() {
   async function saveEdit() {
     if (!editing) return
     setNotice(null)
+    // Client-side guard (the server enforces it too): seizing a
+    // service without a reason is blocked before anything is sent.
+    if (editForm.status === 'seized' && !editForm.seized_reason.trim()) {
+      setNotice(t(lang, 'seizedReasonRequired'))
+      return
+    }
     try {
       // PATCH accepts package / monthly_quota_bytes (bytes, not GB) /
-      // dates / profile / interfaces — customer and status are NOT
-      // patchable fields. A status change goes through the lifecycle
-      // endpoints instead.
+      // dates / profile / interfaces — customer is NOT a patchable
+      // field. The status change rides on the same PATCH now (round 3):
+      // suspend/unsuspend keep their WHMCS sync server-side, and a
+      // seized status carries its mandatory reason with it. Editing the
+      // reason of an already-seized service sends the reason alone.
+      const statusChanged = editForm.status !== editing.status
+      const reasonChanged = editForm.status === 'seized'
+        && editForm.seized_reason.trim() !== (editing.seized_reason || '').trim()
       await apiPatch(`/services/${editing.id}`, {
         package: editForm.package,
         monthly_quota_bytes: Number(editForm.quotaGb) * 1024 ** 3,
@@ -161,10 +244,18 @@ export function ServicesPage() {
         shaped_bandwidth_mbps: editForm.shaped_bandwidth_mbps ? Number(editForm.shaped_bandwidth_mbps) : null,
         ip_range: editForm.ip_range,
         interface_type: editForm.interface_type,
+        // Basis: '' means "no explicit basis" — the service stores
+        // null and resolves from the system default.
+        quota_direction: editForm.quota_direction === '' ? null : editForm.quota_direction,
+        ...(statusChanged || reasonChanged
+          ? {
+              ...(statusChanged ? { status: editForm.status } : {}),
+              ...(editForm.status === 'seized'
+                ? { seized_reason: editForm.seized_reason.trim() }
+                : {}),
+            }
+          : {}),
       })
-      if (editForm.status !== editing.status) {
-        await apiPost(`/services/${editing.id}/${editForm.status === 'suspended' ? 'suspend' : 'unsuspend'}`, {})
-      }
       setNotice(t(lang, 'serviceUpdated'))
       setEditing(null)
       retry()
@@ -189,6 +280,9 @@ export function ServicesPage() {
         shaped_bandwidth_mbps: manualForm.shaped_bandwidth_mbps ? Number(manualForm.shaped_bandwidth_mbps) : null,
         ip_range: manualForm.ip_range,
         interface_type: manualForm.interface_type,
+        // Basis: '' means "no explicit basis" — the service stores
+        // null and resolves from the system default.
+        quota_direction: manualForm.quota_direction === '' ? null : manualForm.quota_direction,
         ...(/^\d+$/.test(customer)
           ? { customer_id: Number(customer) }
           : { customer_name: customer }),
@@ -260,6 +354,7 @@ export function ServicesPage() {
                     <th scope="col">{t(lang, 'quota')}</th>
                     <th scope="col">{t(lang, 'used')}</th>
                     <th scope="col">{t(lang, 'usedPercent')}</th>
+                    <th scope="col">{t(lang, 'trafficBasis')}</th>
                     <th scope="col">{t(lang, 'status')}</th>
                     <th scope="col">{t(lang, 'origin')}</th>
                     <th scope="col"><span className="sr-only">{t(lang, 'details')}</span></th>
@@ -274,10 +369,14 @@ export function ServicesPage() {
                       <td className="nowrap">{formatBytes(row.monthly_quota_bytes, lang)}</td>
                       <td className="nowrap">{formatBytes(row.used_bytes ?? 0, lang)}</td>
                       <td>{usedPercentOf(row)}%</td>
+                      <td data-testid={`service-basis-${row.id}`}
+                        title={row.traffic_basis ? resolvedFromLabel(row.traffic_basis.resolved_from, lang) : undefined}>
+                        {row.traffic_basis ? basisLabel(row.traffic_basis.basis, lang) : '—'}
+                      </td>
                       <td>
                         <StatusPill
                           status={row.status}
-                          label={t(lang, row.status === 'active' ? 'active' : row.status === 'pending' ? 'pending' : 'suspended')}
+                          label={statusLabel(row.status, lang)}
                         />
                       </td>
                       <td>
@@ -430,6 +529,18 @@ export function ServicesPage() {
                 <option value="ethernet">{t(lang, 'interfaceEthernet')}</option>
               </select>
             </div>
+            <div className="form-group">
+              <label htmlFor="service-manual-basis">{t(lang, 'trafficBasis')}</label>
+              <select id="service-manual-basis" data-testid="service-manual-basis"
+                value={manualForm.quota_direction} onChange={(event) => setManualForm({ ...manualForm, quota_direction: event.target.value as ServiceForm['quota_direction'] })}>
+                <option value="">{systemDefaultBasisLabel(systemDefaultBasis, lang)}</option>
+                <option value="total">{t(lang, 'basisBoth')}</option>
+                <option value="in">{t(lang, 'basisDownload')}</option>
+                <option value="out">{t(lang, 'basisUpload')}</option>
+                <option value="inherit_customer">{t(lang, 'basisInheritCustomer')}</option>
+                <option value="inherit_group">{t(lang, 'basisInheritServiceGroup')}</option>
+              </select>
+            </div>
             <p className="settings-meta">{t(lang, 'manualPendingNote')}</p>
             <div className="modal-actions">
               <button type="button" className="btn-ghost" onClick={() => setManualOpen(false)}>
@@ -501,13 +612,66 @@ export function ServicesPage() {
               </select>
             </div>
             <div className="form-group">
+              <label htmlFor="service-edit-basis">{t(lang, 'trafficBasis')}</label>
+              <select id="service-edit-basis" data-testid="service-edit-basis"
+                value={editForm.quota_direction} onChange={(event) => setEditForm({ ...editForm, quota_direction: event.target.value as ServiceForm['quota_direction'] })}>
+                <option value="">{systemDefaultBasisLabel(systemDefaultBasis, lang)}</option>
+                <option value="total">{t(lang, 'basisBoth')}</option>
+                <option value="in">{t(lang, 'basisDownload')}</option>
+                <option value="out">{t(lang, 'basisUpload')}</option>
+                <option value="inherit_customer">{t(lang, 'basisInheritCustomer')}</option>
+                <option value="inherit_group">{t(lang, 'basisInheritServiceGroup')}</option>
+              </select>
+            </div>
+            {editing.traffic_basis && (
+              <p className="settings-meta" data-testid="service-edit-resolved-basis">
+                {t(lang, 'resolvedBasis')}: {basisLabel(editing.traffic_basis.basis, lang)}
+                {' '}({resolvedFromLabel(editing.traffic_basis.resolved_from, lang)})
+              </p>
+            )}
+            <div className="form-group">
               <label htmlFor="service-edit-status">{t(lang, 'status')}</label>
               <select id="service-edit-status" data-testid="service-edit-status"
                 value={editForm.status} onChange={(event) => setEditForm({ ...editForm, status: event.target.value })}>
-                <option value="active">{t(lang, 'active')}</option>
-                <option value="suspended">{t(lang, 'suspended')}</option>
-                {editForm.status === 'pending' && <option value="pending" disabled>{t(lang, 'pending')}</option>}
+                {ADMIN_SERVICE_STATUSES.map((value) => (
+                  <option key={value} value={value}>{statusLabel(value, lang)}</option>
+                ))}
+                {!ADMIN_SERVICE_STATUSES.includes(editForm.status as typeof ADMIN_SERVICE_STATUSES[number]) && (
+                  <option value={editForm.status} disabled>{statusLabel(editForm.status, lang)}</option>
+                )}
               </select>
+            </div>
+            {editForm.status === 'seized' && (
+              <div className="form-group">
+                <label htmlFor="service-edit-seized-reason">{t(lang, 'seizedReason')}</label>
+                <input id="service-edit-seized-reason" data-testid="service-edit-seized-reason"
+                  value={editForm.seized_reason} onChange={(event) => setEditForm({ ...editForm, seized_reason: event.target.value })}
+                  required />
+              </div>
+            )}
+            {/* Remaining traffic (round 3, 2026-12-01): purchased, used
+             * and remaining for the current period, plus the basis the
+             * numbers were calculated on — the same numbers the WHMCS
+             * module shows, from service_to_dict. Remaining is
+             * purchased − used, never below zero. */}
+            <div data-testid="service-remaining-block" className="glass-card">
+              <h4 className="chart-title">{t(lang, 'remainingTraffic')}</h4>
+              <dl className="details-list">
+                <div><dt>{t(lang, 'purchased')}</dt><dd data-testid="service-remaining-purchased">{formatBytes(editing.monthly_quota_bytes, lang)}</dd></div>
+                <div><dt>{t(lang, 'used')}</dt><dd data-testid="service-remaining-used">{formatBytes(editing.used_bytes ?? 0, lang)}</dd></div>
+                <div><dt>{t(lang, 'remaining')}</dt><dd data-testid="service-remaining-value">{formatBytes(remainingBytesOf(editing), lang)}</dd></div>
+                <div><dt>{t(lang, 'trafficBasis')}</dt><dd data-testid="service-remaining-basis">
+                  {editing.traffic_basis
+                    ? `${basisLabel(editing.traffic_basis.basis, lang)} (${resolvedFromLabel(editing.traffic_basis.resolved_from, lang)})`
+                    : basisLabel('both', lang)}
+                </dd></div>
+                {editing.nfsen_consumption?.nfsen_source_name && (
+                  <div><dt>{t(lang, 'nfsenReadVia')}</dt><dd data-testid="service-remaining-nfsen-source">
+                    {editing.nfsen_consumption.nfsen_source_name}
+                    {editing.nfsen_consumption.device_name ? ` (${editing.nfsen_consumption.device_name})` : ''}
+                  </dd></div>
+                )}
+              </dl>
             </div>
             <p className="settings-meta">
               {t(lang, 'origin')}: {t(lang, serviceOrigin(editing) === 'manual' ? 'manualService' : 'whmcsService')}

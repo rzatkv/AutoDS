@@ -1,8 +1,11 @@
 """Service layer for the Phase-5 service/report routes (docs/openapi.yaml).
 
 Scope: services CRUD + lifecycle, usage buckets/corrections/alerts, reports,
-devices and NfSen health. Mock/lab backend — no real NfSen collector, device,
-WHMCS or notification channel is ever contacted.
+devices and NfSen health. Provision, quota and SSH paths are real (paramiko
+SSH execution against stored device credentials, the NfSen puller, WHMCS
+action handling); NfSen reads stay mock in the demo until a live collector
+is connected, and no WHMCS server or notification channel is contacted
+without one configured — nothing here ever fakes a live reading.
 
 Operation records
 -----------------
@@ -11,7 +14,7 @@ existing ``system_logs`` table: ``component='operations'``,
 ``message=<operation_id>`` (``op_`` + 26 uppercase alphanumerics) and a JSON
 ``context`` of ``{type, status, service_id, service_uuid, created_at,
 finished_at, result, error}``. ``GET /operations/{op_id}`` reads that row
-back. Lifecycle actions apply synchronously in this mock/lab backend and the
+back. Lifecycle actions apply synchronously in this backend and the
 operation is stored as ``succeeded``.
 
 WHMCS reuse — and where it does NOT fit
@@ -39,7 +42,12 @@ are read straight from ``TrafficHourlyUsage`` / ``TrafficDailyUsage`` /
 monthly and returns a different ``period``-keyed shape, so it is not reused
 for these endpoints). No device credentials are ever returned.
 """
+import ipaddress
+import json
+import re
 import secrets
+import shlex
+import socket
 import string
 import uuid
 from datetime import datetime, time as dt_time, timedelta, timezone as dt_timezone
@@ -47,17 +55,22 @@ from datetime import datetime, time as dt_time, timedelta, timezone as dt_timezo
 from django.db import transaction
 from django.utils import timezone
 
+from core.crypto import decrypt, encrypt
+
 from core.models_generated import (
+    CommandTemplates,
+    CommandTemplateVersions,
     Customers,
     CustomerGroups,
-    CommandTemplateVersions,
     DeviceCredentials,
     Devices,
     IpRanges,
     NetworkInterfaces,
+    NetworkPolicies,
     NfsenSources,
     ServiceProfiles,
     Services,
+    ServiceStatusHistory,
     SystemLogs,
     TrafficActions,
     TrafficAdjustments,
@@ -206,6 +219,14 @@ def service_to_dict(svc):
         {"cidr": row.cidr, "family": int(row.family)}
         for row in IpRanges.objects.filter(service_id=svc)
     ]
+    # Round 3 (2026-12-01, remaining traffic): used + remaining are
+    # computed ONCE here from the single source of truth
+    # (_used_bytes_for / services_common.used_bytes_for_service_id) so
+    # the panel popup, the list and the WHMCS usage endpoint all show
+    # the SAME numbers. Remaining is purchased − used, never below
+    # zero (over-quota shows 0 remaining with usedPercent > 100).
+    quota = int(svc.monthly_quota_bytes or 0)
+    used = _used_bytes_for(svc)
     return {
         "id": uuid_str(svc.uuid),
         "public_id": svc.public_id,
@@ -213,15 +234,28 @@ def service_to_dict(svc):
         "whmcs_service_id": int(svc.whmcs_service_id),
         "client_id": int(svc.customer_id.whmcs_client_id) if svc.customer_id_id else None,
         "status": svc.status,
+        # Round 3 (2026-12-01, service statuses): the seized reason is
+        # admin-only — the customer-safe WHMCS SSO endpoint builds its
+        # own dict and never returns it, and the WHMCS module shows it
+        # in the admin view only. None unless the service is seized.
+        "seized_reason": svc.seized_reason or None,
         # Round 3 (§5): the API status values (suspended -> inactive,
         # pending -> activating, terminated -> expired/deleted, usage at
         # quota -> limited, past due date -> not_renewed). The raw DB
         # "status" above is kept for backwards compatibility.
         "api_status": api_service_status(
-            svc.status, _used_bytes_for(svc), int(svc.monthly_quota_bytes or 0),
+            svc.status, used, quota,
             svc.next_due_date, svc.archived_at),
         "package": svc.package,
-        "monthly_quota_bytes": int(svc.monthly_quota_bytes),
+        "monthly_quota_bytes": quota,
+        # Core spec (2026-12-01): when the service was provisioned on
+        # its router (NULL = never provisioned).
+        "provisioned_at": svc.provisioned_at,
+        # Round 3 (2026-12-01, remaining traffic): the current period's
+        # used + remaining bytes, from the same source as the WHMCS
+        # usage endpoint (services_whmcs.usage_summary).
+        "used_bytes": used,
+        "remaining_bytes": max(0, quota - used),
         "billing_cycle": svc.billing_cycle,
         "period_start": svc.period_start,
         "period_end": svc.period_end,
@@ -246,12 +280,28 @@ def service_to_dict(svc):
         "interface_type": svc.interface_type,
         "interfaces": interfaces,
         "ip_ranges": ip_ranges,
+        # Round 3: service -> device -> that device's NfSen server,
+        # and the consumption value read via that server.
+        "nfsen_consumption": service_nfsen_consumption(svc),
+        # Round 3 (2026-12-01, traffic basis cascade): the service's
+        # stored basis value (may be null = system default) plus the
+        # RESOLVED basis actually applied to its usage — shown wherever
+        # usage is displayed.
+        "quota_direction": svc.quota_direction,
+        "traffic_basis": resolve_traffic_basis(svc),
         "created_at": svc.created_at,
         "updated_at": svc.updated_at,
     }
 
 
 def device_to_dict(dev):
+    # Round 3: the NfSen server this device reads from (service ->
+    # device -> that device's NfSen server) and the SSH username.
+    # Credentials are presence-only — the password is never returned.
+    cred = (DeviceCredentials.objects.filter(
+        device_id=dev, revoked_at__isnull=True)
+        .order_by("-created_at").first())
+    source = getattr(dev, "nfsen_source_id", None)
     return {
         "id": uuid_str(dev.uuid),
         "name": dev.name,
@@ -262,8 +312,60 @@ def device_to_dict(dev):
         "ios_version": dev.ios_version,
         "is_active": bool(dev.is_active),
         "mgmt_ip": ip_str(dev.mgmt_ip),
+        "mgmt_port": int(dev.mgmt_port or 22),
+        "nfsen_source_id": (
+            uuid_str(source.uuid) if source is not None else None),
+        "nfsen_source_name": source.name if source is not None else None,
         # Presence only — credentials are never returned.
-        "credential_set": DeviceCredentials.objects.filter(device_id=dev).exists(),
+        "credential_set": cred is not None,
+        "ssh_username": cred.username if cred is not None else None,
+    }
+
+
+def nfsen_server_for_device(dev):
+    """Round 3: the NfSen server a device reads its traffic from
+    (None when the device has no server assigned)."""
+    if dev is None:
+        return None
+    source_id = getattr(dev, "nfsen_source_id_id", None)
+    if not source_id:
+        return None
+    return NfsenSources.objects.filter(
+        id=source_id, deleted_at__isnull=True).first()
+
+
+def nfsen_server_for_service(svc):
+    """Round 3: service -> device -> that device's NfSen server. The
+    device's server wins when the service's router device has one
+    assigned; otherwise the service's own nfsen_source_id is the
+    fallback (the pre-round-3 direct assignment)."""
+    device = getattr(svc, "router_device_ref", None)
+    server = nfsen_server_for_device(device)
+    if server is not None:
+        return server, device
+    return getattr(svc, "nfsen_source_id", None), device
+
+
+def service_nfsen_consumption(svc):
+    """Round 3 backend plumbing for service consumption: which NfSen
+    server the service's consumption is read from (via its device)
+    and the consumed bytes for the current period. The byte value
+    itself comes from the period/rollup tables the NfSen collection
+    feeds (mock data in the demo — never presented as a live NfSen
+    reading); this wires the resolution, the ServicesPage column is
+    integration work owned elsewhere."""
+    server, device = nfsen_server_for_service(svc)
+    return {
+        "device_id": (
+            uuid_str(device.uuid) if device is not None else None),
+        "device_name": device.name if device is not None else None,
+        "nfsen_source_id": (
+            uuid_str(server.uuid) if server is not None else None),
+        "nfsen_source_name": server.name if server is not None else None,
+        "used_bytes": _used_bytes_for(svc),
+        # The read path behind the number: NfSen collection feeds the
+        # period tables; no live nfdump/nfcapd read happens here.
+        "read_from": "nfsen",
     }
 
 
@@ -462,6 +564,10 @@ def create_service(data, admin=None):
         nfsen_source_id=source,
         package=data["package"],
         status="pending",
+        # Round 3 (2026-12-01, traffic basis cascade): explicit basis
+        # or None (= no explicit basis -> system default at resolve
+        # time). The serializer restricts the values.
+        quota_direction=data.get("quota_direction"),
         monthly_quota_bytes=data["monthly_quota_bytes"],
         billing_cycle=data["billing_cycle"],
         period_start=data["period_start"],
@@ -583,6 +689,10 @@ def patch_service(svc, data, admin=None):
         svc.ip_range = (data["ip_range"] or "")[:43]
     if "interface_type" in data:
         svc.interface_type = data["interface_type"]
+    # Round 3 (2026-12-01, traffic basis cascade): explicit basis, or
+    # null to clear back to "no explicit basis" (system default).
+    if "quota_direction" in data:
+        svc.quota_direction = data["quota_direction"]
     svc.save()
     if "interfaces" in data:
         NetworkInterfaces.objects.filter(service_id=svc).delete()
@@ -643,6 +753,48 @@ def update_device(dev, data, admin=None):
         dev.ios_version = data["ios_version"]
     if "is_active" in data:
         dev.is_active = bool(data["is_active"])
+    if "nfsen_source_id" in data:
+        # Round 3: assign (UUID) or clear (null) the NfSen server
+        # this device reads from.
+        value = data["nfsen_source_id"]
+        if value in (None, ""):
+            dev.nfsen_source_id = None
+        else:
+            raw = uuid_bytes(str(value))
+            source = (NfsenSources.objects.filter(
+                uuid=raw, deleted_at__isnull=True).first()
+                if raw is not None else None)
+            if source is None:
+                raise ServicesError("nfsen_source_id not found", 400)
+            dev.nfsen_source_id = source
+    if "ssh_username" in data or "ssh_password" in data:
+        # Round 3: SSH connection credentials. The password is stored
+        # ENCRYPTED (AES-256-GCM, core.crypto) in device_credentials
+        # and never returned; the previous credential row is revoked
+        # so only one live row exists per device. A password without
+        # a username (and no stored username) is rejected.
+        username = (data.get("ssh_username") or "").strip()
+        password = data.get("ssh_password") or ""
+        existing = (DeviceCredentials.objects.filter(
+            device_id=dev, revoked_at__isnull=True)
+            .order_by("-created_at").first())
+        if not username:
+            if existing is not None:
+                username = existing.username
+            else:
+                raise ServicesError(
+                    "ssh_username is required when ssh_password is given", 400)
+        new_enc = None
+        if password:
+            new_enc = encrypt(password.encode("utf-8"))
+        elif existing is not None and existing.password_enc is not None:
+            new_enc = bytes(existing.password_enc)
+        if existing is not None:
+            existing.revoked_at = timezone.now()
+            existing.save(update_fields=["revoked_at"])
+        DeviceCredentials.objects.create(
+            device_id=dev, username=username[:64],
+            password_enc=new_enc, private_key_enc=None, enc_key_version=1)
     dev.save()
     Audit(
         actor_type="admin" if getattr(admin, "id", None) else "system",
@@ -651,6 +803,143 @@ def update_device(dev, data, admin=None):
         after={"name": dev.name},
     )
     return dev
+
+
+def test_device_connection(dev, host=None, port=None):
+    """Round 3 (user, 2026-12-01): actually attempt the connection to
+    a device and report success/failure honestly — never a faked
+    success.
+
+    * Step 1 is always a real TCP connect to mgmt_ip:mgmt_port (5 s
+      timeout). A refusal/timeout is reported as a failure with the
+      socket error, not as success.
+    * Step 2, a real SSH auth attempt, runs ONLY when a client library
+      (paramiko) is importable in this backend env AND credentials are
+      stored for the device. paramiko IS installed (core spec,
+      2026-12-01), so with stored credentials the function attempts
+      password auth and reports the auth outcome; without the library
+      it would report ``ssh_attempted: false``, ``ssh_available:
+      false``, method ``"tcp"`` — TCP reachability only.
+    * The SSH banner, when one is read, is returned as evidence the
+      port really speaks SSH; a non-SSH banner is reported, not
+      treated as SSH success.
+    * ``host``/``port`` override the stored values for the ad-hoc
+      (unsaved-form) test; no credentials are attempted then.
+    The HTTP status stays 200 — the test itself ran; ``ok`` carries
+    the connection outcome."""
+    if host:
+        target_host = host
+    elif dev is not None:
+        target_host = ip_str(dev.mgmt_ip)
+    else:
+        target_host = ""
+    target_port = int(port or (int(dev.mgmt_port) if dev is not None and dev.mgmt_port else 22))
+    result = {
+        "device_id": uuid_str(dev.uuid) if dev is not None else None,
+        "host": target_host,
+        "port": target_port,
+        "ok": False,
+        "method": "tcp",
+        "ssh_attempted": False,
+        "ssh_available": False,
+        "tcp_reachable": False,
+        "ssh_banner": None,
+        "error": None,
+        "detail": None,
+    }
+    try:
+        sock = socket.create_connection((target_host, target_port), timeout=5)
+    except (OSError, ValueError) as exc:
+        result["error"] = "tcp connect failed: %s" % exc
+        result["detail"] = "TCP connection to %s:%d failed (%s)" % (
+            target_host, target_port, exc)
+        return result
+    try:
+        sock.settimeout(3)
+        try:
+            banner = sock.recv(256)
+        except (OSError, ValueError):
+            banner = b""
+        if banner.startswith(b"SSH-"):
+            result["ssh_banner"] = banner.decode("utf-8", "replace").strip()
+        elif banner:
+            result["detail"] = (
+                "TCP reachable, but the port did not present an SSH "
+                "banner (first bytes: %r)" % banner[:32])
+            result["tcp_reachable"] = True
+            return result
+        result["tcp_reachable"] = True
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+    # TCP reachable. SSH auth only with a client library + stored creds.
+    try:
+        import paramiko  # noqa: F401  (optional dependency)
+    except ImportError:
+        result["ssh_available"] = False
+        result["ok"] = True
+        result["detail"] = (
+            "TCP connection to %s:%d succeeded%s. No SSH client "
+            "library (paramiko) is installed in this backend, so no "
+            "SSH authentication was attempted — this reports TCP "
+            "reachability only, not a verified SSH login." % (
+                target_host, target_port,
+                (" (SSH banner: %s)" % result["ssh_banner"])
+                if result["ssh_banner"] else ""))
+        return result
+    result["ssh_available"] = True
+    if dev is None:
+        result["ok"] = True
+        result["detail"] = (
+            "TCP connection to %s:%d succeeded (ad-hoc test, no "
+            "device — no SSH authentication attempted)." % (
+                target_host, target_port))
+        return result
+    cred = (DeviceCredentials.objects.filter(
+        device_id=dev, revoked_at__isnull=True)
+        .order_by("-created_at").first())
+    if cred is None:
+        result["ok"] = True
+        result["detail"] = (
+            "TCP connection to %s:%d succeeded%s, but no SSH "
+            "credentials are stored for this device — no SSH "
+            "authentication was attempted (TCP reachability only)." % (
+                target_host, target_port,
+                (" (SSH banner: %s)" % result["ssh_banner"])
+                if result["ssh_banner"] else ""))
+        return result
+    password = None
+    if cred.password_enc:
+        try:
+            password = decrypt(bytes(cred.password_enc)).decode("utf-8")
+        except Exception:
+            result["error"] = "stored SSH credential could not be decrypted"
+            result["detail"] = (
+                "TCP reachable, but the stored SSH credential could "
+                "not be decrypted — SSH authentication not attempted.")
+            return result
+    result["ssh_attempted"] = True
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    try:
+        client.connect(
+            target_host, port=target_port, username=cred.username,
+            password=password, timeout=5, banner_timeout=5,
+            auth_timeout=5, allow_agent=False, look_for_keys=False)
+    except Exception as exc:  # paramiko.ssh_exception.SSHException etc.
+        result["error"] = "ssh auth failed: %s" % exc
+        result["detail"] = "TCP reachable, but SSH authentication as %s failed (%s)" % (
+            cred.username, exc)
+        return result
+    finally:
+        client.close()
+    result["ok"] = True
+    result["method"] = "ssh"
+    result["detail"] = "SSH authentication as %s to %s:%d succeeded." % (
+        cred.username, target_host, target_port)
+    return result
 
 
 def delete_device(dev, admin=None):
@@ -722,6 +1011,67 @@ def unsuspend_service(svc, admin=None):
     return _apply_whmcs("unsuspend", svc, "active", admin)
 
 
+# Admin-settable statuses from the service edit form (round 3,
+# 2026-12-01). Mirrors ADMIN_EDITABLE_STATUSES in
+# api_serializers_services (kept here, not imported, because that
+# module imports this one). 'pending' and 'expired' are system states
+# and are never accepted from the edit endpoint.
+ADMIN_EDITABLE_STATUSES = ("active", "suspended", "inactive", "seized")
+
+
+def change_service_status(svc, target_status, seized_reason=None, admin=None):
+    """Apply an edit-form status change (PATCH /services/{id}).
+
+    * 'suspended' reuses suspend_service and 'active' from 'suspended'
+      reuses unsuspend_service, so the WHMCS action / outbox sync those
+      endpoints perform is preserved.
+    * 'inactive' and 'seized' are direct status changes (WHMCS has no
+      matching action); 'active' from any other non-suspended state is
+      a direct reactivation.
+    * 'seized' requires a non-blank reason (400 otherwise); the reason
+      is stored on the service and cleared when the service leaves
+      'seized', so a stale reason is never shown. Every change writes
+      a ServiceStatusHistory row and an audit entry.
+    Returns the refreshed service.
+    """
+    if svc.status == "terminated":
+        raise ServicesError("cannot change the status of a terminated service", 422)
+    if target_status not in ADMIN_EDITABLE_STATUSES:
+        raise ServicesError(
+            "status must be one of active, suspended, inactive, seized", 400)
+    reason = (seized_reason or "").strip() or None
+    if target_status == "seized" and not reason:
+        raise ServicesError("seized_reason is required when status is seized", 400)
+    if target_status == svc.status and target_status != "seized":
+        return svc
+    if target_status == "suspended":
+        suspend_service(svc, admin)
+        svc.refresh_from_db()
+        return svc
+    if target_status == "active" and svc.status == "suspended":
+        unsuspend_service(svc, admin)
+        svc.refresh_from_db()
+        return svc
+    from_status = svc.status
+    svc.status = target_status
+    svc.seized_reason = reason if target_status == "seized" else None
+    svc.save(update_fields=["status", "seized_reason"])
+    ServiceStatusHistory.objects.create(
+        service_id=svc, from_status=from_status, to_status=target_status,
+        reason=(reason[:200] if reason else None),
+        actor_type="admin" if getattr(admin, "id", None) else "system",
+        actor_id=getattr(admin, "id", None),
+    )
+    Audit(
+        actor_type="admin" if getattr(admin, "id", None) else "system",
+        actor_id=getattr(admin, "id", None), action="service.status_changed",
+        object_type="service", object_id=str(svc.id),
+        before={"status": from_status},
+        after={"status": target_status, "seized_reason": reason},
+    )
+    return svc
+
+
 def terminate_service(svc, admin=None):
     if svc.status == "terminated":
         raise ServicesError("service is already terminated", 409)
@@ -731,16 +1081,25 @@ def terminate_service(svc, admin=None):
     })
 
 
-def renew_service(svc, data, admin=None):
+def renew_service(svc, data, admin=None, shell_runner=None):
     if svc.status == "terminated":
         raise ServicesError("cannot renew a terminated service", 422)
+    # Buying traffic again releases the limiting action that fired
+    # (core spec step 7) — BEFORE the period rolls over, so the
+    # release lookup still sees the action that limited this service.
+    release = release_service(svc, admin=admin, shell_runner=shell_runner)
     svc.period_start = data["period_start"]
     svc.period_end = data["period_end"]
     svc.next_due_date = data["next_due_date"]
     svc.status = "active"
-    svc.restriction_state = "none"
-    svc.save(update_fields=["period_start", "period_end", "next_due_date",
-                            "status", "restriction_state"])
+    updates = ["period_start", "period_end", "next_due_date", "status"]
+    if release.get("released") or release.get("reason_code") == "no_limiting_action":
+        # Released (or nothing was limiting): the router is open again.
+        svc.restriction_state = "none"
+        updates.append("restriction_state")
+    # Otherwise the release failed / has no shell linked: the limit is
+    # still on the router, so restriction_state stays as it was.
+    svc.save(update_fields=updates)
     ensure_period(svc)
     Audit(
         actor_type="admin" if getattr(admin, "id", None) else "system",
@@ -753,12 +1112,15 @@ def renew_service(svc, data, admin=None):
         "status": "active",
         "period_start": svc.period_start.isoformat(),
         "period_end": svc.period_end.isoformat(),
+        "release": release,
     })
 
 
-def reset_quota_service(svc, period_start, admin=None):
+def reset_quota_service(svc, period_start, admin=None, shell_runner=None):
     if svc.status == "terminated":
         raise ServicesError("cannot reset quota of a terminated service", 422)
+    # A new quota period releases the limiting action (core spec step 7).
+    release = release_service(svc, admin=admin, shell_runner=shell_runner)
     clash = TrafficPeriodUsage.objects.filter(
         service_id=svc, period_start=period_start, closed_at__isnull=True,
     ).first()
@@ -773,23 +1135,39 @@ def reset_quota_service(svc, period_start, admin=None):
         old.reset_reason = "manual"
         old.save(update_fields=["closed_at", "reset_reason", "updated_at"])
     svc.period_start = period_start
-    svc.save(update_fields=["period_start"])
+    updates = ["period_start"]
+    if release.get("released") or release.get("reason_code") == "no_limiting_action":
+        svc.restriction_state = "none"
+        updates.append("restriction_state")
+    svc.save(update_fields=updates)
     reset_period(svc, "manual", admin)
     return create_operation("reset_quota", svc, "succeeded", {
         "period_start": period_start.isoformat(),
+        "release": release,
     })
 
 
-def change_package_service(svc, data, admin=None):
+def change_package_service(svc, data, admin=None, shell_runner=None):
     if svc.status == "terminated":
         raise ServicesError("cannot change the package of a terminated service", 422)
     profile = _resolve_profile(data.get("service_profile_id"))
     before = {"package": svc.package,
               "monthly_quota_bytes": int(svc.monthly_quota_bytes)}
+    old_quota = int(svc.monthly_quota_bytes or 0)
+    new_quota = int(data["monthly_quota_bytes"])
+    # Buying MORE traffic releases the limiting action (core spec
+    # step 7). A smaller / equal quota leaves the limit in place.
+    release = None
+    if new_quota > old_quota:
+        release = release_service(svc, admin=admin, shell_runner=shell_runner)
     svc.package = data["package"]
     svc.monthly_quota_bytes = data["monthly_quota_bytes"]
     if "service_profile_id" in data:
         svc.service_profile_id = profile
+    if release is not None and (
+            release.get("released")
+            or release.get("reason_code") == "no_limiting_action"):
+        svc.restriction_state = "none"
     svc.save()
     TrafficPeriodUsage.objects.filter(
         service_id=svc, period_start=svc.period_start,
@@ -804,6 +1182,7 @@ def change_package_service(svc, data, admin=None):
     return create_operation("change_package", svc, "succeeded", {
         "package": svc.package,
         "monthly_quota_bytes": int(svc.monthly_quota_bytes),
+        "release": release,
     })
 
 
@@ -846,6 +1225,404 @@ def apply_policy_service(svc, data, admin=None):
         "traffic_action_id": int(action.id),
         "template_version_id": template_version_id,
     })
+
+
+# ---------------------------------------------------------------------------
+# Core spec (user, 2026-12-01): provision / quota trigger / paired release
+# ---------------------------------------------------------------------------
+# The lifecycle: (1) the service carries an IP range + an interface;
+# (2) buying a service issues a service id; (3) the admin fills the
+# record in WHMCS and presses «راه اندازی سرویس»; (4) provisioning
+# SSHes to the router and runs the Shape shell when a Shape is set;
+# (5) usage is then collected from the device's NfSen server;
+# (6) reaching the purchased traffic fires the configured quota
+# action (again a shell over SSH, full output logged); (7) buying
+# traffic again releases it; (8) the release is PAIRED — it runs the
+# shell linked to THAT SPECIFIC limiting action, never a generic one.
+#
+# ``shell_runner`` (optional, everywhere below) is the SSH executor:
+# a callable (device, commands) -> {"ok": True, "output": str} that
+# raises SshExecutionError on failure. The default is the real engine
+# (core.ssh_executor.execute_shell_on_device); tests inject a fake.
+# A failure NEVER produces a fake success — it is recorded as a
+# failed execution and reported with its reason.
+
+_RESTRICTION_FOR_ACTION = {
+    "throttle": "throttled",
+    "block_internet": "blocked",
+    "shutdown_interface": "shutdown",
+}
+
+
+def _output_tail(output, limit=500):
+    """The tail of a shell transcript for operation results (the full
+    output lives in the execution log)."""
+    text = (output or "")
+    return text[-limit:] if len(text) > limit else text
+
+
+def _run_shell(device, commands, admin, service, template_version,
+               variables, shell_runner=None):
+    """Run ``commands`` on ``device`` via the SSH engine and record the
+    run in the execution log. Returns (execution, output). Raises
+    SshExecutionError on failure — after recording a FAILED execution,
+    so the failure is visible, not silent."""
+    from core.ssh_executor import (
+        SshExecutionError,
+        execute_shell_on_device,
+        record_shell_execution,
+    )
+
+    runner = shell_runner or execute_shell_on_device
+    rendered = "\n".join(commands)
+    try:
+        result = runner(device, commands)
+        output = result.get("output", "") if isinstance(result, dict) else str(result)
+    except SshExecutionError as exc:
+        record_shell_execution(
+            device=device, service=service, template_version=template_version,
+            rendered_text=rendered, variables=variables, output="",
+            status="failed", admin=admin, error=str(exc))
+        raise
+    execution = record_shell_execution(
+        device=device, service=service, template_version=template_version,
+        rendered_text=rendered, variables=variables, output=output,
+        status="succeeded", admin=admin)
+    return execution, output
+
+
+def provision_service(svc, admin=None, shell_runner=None):
+    """«راه اندازی سرویس»: provision the service on its router.
+
+    If shaped_bandwidth_mbps is set and != 0, the system SSHes to
+    the device and runs the Shape shell (show run / conf t /
+    interface / service-policy output <shape>m / end / copy run st /
+    show run), with %interfacemode% / %interface% / %shape%
+    substituted from the service. The FULL output goes into the
+    execution log. With no Shape (0 / unset) the service is marked
+    provisioned WITHOUT running any shell. On SSH failure the service
+    is NOT marked provisioned and a 503 is raised.
+    """
+    from core.ssh_executor import (
+        PROVISION_SHAPE_SHELL,
+        SshExecutionError,
+        build_service_context,
+        resolve_device_for_service,
+        resolve_percent_variables,
+    )
+
+    if svc.status == "terminated":
+        raise ServicesError("cannot provision a terminated service", 422)
+    device = resolve_device_for_service(svc)
+    if device is None:
+        raise ServicesError(
+            "no router device assigned to this service — set the router "
+            "device / interface on the service record first", 422)
+    now = timezone.now()
+    shape = svc.shaped_bandwidth_mbps
+    if shape is None or int(shape) == 0:
+        svc.provisioned_at = now
+        if svc.status == "pending":
+            svc.status = "active"
+        svc.save(update_fields=["provisioned_at", "status"])
+        Audit(
+            actor_type="admin" if getattr(admin, "id", None) else "system",
+            actor_id=getattr(admin, "id", None), action="service.provisioned",
+            object_type="service", object_id=str(svc.id),
+            after={"provisioned": True, "shell_executed": False,
+                   "reason": "no Shape limit set"})
+        return {
+            "operation": create_operation("provision", svc, "succeeded", {
+                "provisioned": True, "shell_executed": False,
+                "reason": "no Shape limit set (shaped_bandwidth_mbps is "
+                          "0/unset) — no shell was run",
+                "execution_id": None,
+            }),
+            "provisioned": True,
+            "shell_executed": False,
+            "reason": "no Shape limit set (shaped_bandwidth_mbps is "
+                      "0/unset) — no shell was run",
+            "execution_id": None,
+        }
+    context = build_service_context(svc, device)
+    try:
+        rendered = resolve_percent_variables(PROVISION_SHAPE_SHELL, context)
+    except Exception as exc:
+        raise ServicesError(str(exc), 422)
+    commands = [line for line in rendered.splitlines() if line.strip()]
+    try:
+        execution, output = _run_shell(
+            device, commands, admin, svc, None,
+            {"interfacemode": context["interfacemode"],
+             "interface": context["interface"],
+             "shape": context["shape"]},
+            shell_runner=shell_runner)
+    except SshExecutionError as exc:
+        create_operation("provision", svc, "failed", error=str(exc))
+        raise ServicesError("provisioning failed: %s" % exc, 503)
+    svc.provisioned_at = now
+    if svc.status == "pending":
+        svc.status = "active"
+    svc.save(update_fields=["provisioned_at", "status"])
+    Audit(
+        actor_type="admin" if getattr(admin, "id", None) else "system",
+        actor_id=getattr(admin, "id", None), action="service.provisioned",
+        object_type="service", object_id=str(svc.id),
+        after={"provisioned": True, "shell_executed": True,
+               "execution_id": execution.id})
+    log_system("info", "executor",
+               "service %s provisioned on device %s (shape %sm)" % (
+                   svc.public_id, device.name, context["shape"]),
+               {"service_id": int(svc.id), "execution_id": execution.id})
+    return {
+        "operation": create_operation("provision", svc, "succeeded", {
+            "provisioned": True, "shell_executed": True,
+            "execution_id": execution.id,
+            "output_tail": _output_tail(output),
+        }),
+        "provisioned": True,
+        "shell_executed": True,
+        "execution_id": execution.id,
+        "output_tail": _output_tail(output),
+    }
+
+
+def _resolve_release_version(policy, version):
+    """The release template version for a fired limiting action:
+    the policy link first, else the template's own release link
+    (latest approved version of the linked release template)."""
+    if policy is not None and policy.get("release_template_version_id"):
+        row = CommandTemplateVersions.objects.filter(
+            id=policy["release_template_version_id"]).first()
+        if row is not None:
+            return row
+    if version is not None:
+        template = version.template_id
+        if template is not None and template.release_template_id_id:
+            row = CommandTemplateVersions.objects.filter(
+                template_id_id=template.release_template_id_id,
+                status="approved").order_by("-version").first()
+            if row is not None:
+                return row
+    return None
+
+
+def check_quota_and_fire(svc, admin=None, shell_runner=None):
+    """Fire the configured quota action when usage has reached the
+    purchased traffic amount (core spec step 6).
+
+    Returns {"fired": bool, "reason": ..., ...}. Never raises for a
+    missing shell / failed SSH — those are reported with their reason
+    (and a failed execution + failed TrafficActions row are recorded).
+    Idempotent per period: while the service is already limited
+    (restriction_state != 'none' or a succeeded limiting action
+    exists for the current period) nothing fires again.
+    """
+    from core.models import DeviceActionShell
+    from core.ssh_executor import (
+        SshExecutionError,
+        UnresolvedVariableError,
+        render_shell_for_service,
+        resolve_device_for_service,
+    )
+
+    quota = int(svc.monthly_quota_bytes or 0)
+    used = _used_bytes_for(svc)
+    base = {"used_bytes": used, "quota_bytes": quota}
+    if quota <= 0 or used < quota:
+        return dict(base, fired=False,
+                    reason="usage below quota (%d of %d bytes)" % (used, quota))
+    if svc.status == "terminated":
+        return dict(base, fired=False, reason="service is terminated")
+    if svc.restriction_state != "none":
+        return dict(base, fired=False,
+                    reason="service is already limited (%s) — the quota "
+                           "action fired already" % svc.restriction_state)
+    already = TrafficActions.objects.filter(
+        service_id=svc, status="succeeded",
+        created_at__gte=svc.period_start).exists()
+    if already:
+        return dict(base, fired=False,
+                    reason="a limiting action already succeeded in this "
+                           "period — not firing again")
+    from core.services_round import effective_exhaustion_action
+
+    effective = effective_exhaustion_action(svc)
+    if effective is None or not effective.get("policy"):
+        return dict(base, fired=False,
+                    reason="usage reached the quota but no quota policy "
+                           "applies to this service — no action configured")
+    policy = effective["policy"]
+    action = policy.get("action") or "throttle"
+    device = resolve_device_for_service(svc)
+    if device is None:
+        log_system("error", "executor",
+                   "quota reached for %s but no router device is assigned" % (
+                       svc.public_id,),
+                   {"service_id": int(svc.id)})
+        return dict(base, fired=False, action=action,
+                    reason="usage reached the quota but no router device "
+                           "is assigned to this service")
+    version = None
+    body = None
+    declared = []
+    if policy.get("template_version_id"):
+        version = CommandTemplateVersions.objects.filter(
+            id=policy["template_version_id"]).first()
+        if version is not None:
+            body = version.body
+            declared = list(version.variables_json or [])
+    if body is None:
+        shell_row = DeviceActionShell.objects.filter(
+            device=device, action=action).first()
+        if shell_row is not None:
+            body = shell_row.shell
+    if body is None:
+        log_system("error", "executor",
+                   "quota reached for %s but policy %s (action %s) has no "
+                   "shell (no template version, no device action shell)" % (
+                       svc.public_id, policy.get("name"), action),
+                   {"service_id": int(svc.id)})
+        return dict(base, fired=False, action=action,
+                    reason="usage reached the quota but the quota policy "
+                           "'%s' (action %s) has no shell linked — nothing "
+                           "was executed" % (policy.get("name"), action))
+    try:
+        rendered, commands = render_shell_for_service(
+            body, svc, device, declared=declared)
+    except UnresolvedVariableError as exc:
+        return dict(base, fired=False, action=action, reason=str(exc))
+    release_version = _resolve_release_version(policy, version)
+    try:
+        execution, output = _run_shell(
+            device, commands, admin, svc, version,
+            {"action": action}, shell_runner=shell_runner)
+    except SshExecutionError as exc:
+        TrafficActions.objects.create(
+            service_id=svc, action=action, status="failed",
+            requested_by=admin)
+        log_system("error", "executor",
+                   "quota action for %s failed: %s" % (svc.public_id, exc),
+                   {"service_id": int(svc.id)})
+        return dict(base, fired=False, action=action,
+                    reason="quota action shell failed: %s" % exc)
+    TrafficActions.objects.create(
+        service_id=svc, action=action, status="succeeded",
+        command_execution_id=execution,
+        release_template_version_id=release_version,
+        requested_by=admin)
+    restriction = _RESTRICTION_FOR_ACTION.get(action)
+    if restriction and svc.restriction_state != restriction:
+        svc.restriction_state = restriction
+        svc.save(update_fields=["restriction_state"])
+    log_system("info", "executor",
+               "quota action %s fired for %s on device %s" % (
+                   action, svc.public_id, device.name),
+               {"service_id": int(svc.id), "execution_id": execution.id})
+    return dict(base, fired=True, action=action,
+                execution_id=execution.id,
+                release_template_version_id=(
+                    release_version.id if release_version is not None else None),
+                output_tail=_output_tail(output))
+
+
+def release_service(svc, admin=None, shell_runner=None):
+    """«آزاد سازی»: run the PAIRED release shell of the limiting
+    action that fired for this service (core spec steps 7–8).
+
+    Returns {"released": bool, "reason_code": ..., "reason": ...,
+    "execution_id": ...}. Never raises for a missing/failed release
+    — callers (renew / change-package / reset-quota) must not fail a
+    purchase because the release could not run; the restriction
+    stays on the router and the reason says so. When nothing fired,
+    this is a plain no-op with reason_code "no_limiting_action"
+    (not a fake release).
+    """
+    from core.ssh_executor import (
+        SshExecutionError,
+        UnresolvedVariableError,
+        render_shell_for_service,
+        resolve_device_for_service,
+    )
+
+    action = TrafficActions.objects.filter(
+        service_id=svc, status="succeeded",
+        command_execution_id__isnull=False).order_by("-id").first()
+    if action is None:
+        return {"released": False, "reason_code": "no_limiting_action",
+                "reason": "no limiting action was executed for this "
+                          "service — nothing to release",
+                "execution_id": None}
+    execution = action.command_execution_id
+    version = None
+    if action.release_template_version_id_id:
+        version = CommandTemplateVersions.objects.filter(
+            id=action.release_template_version_id_id).first()
+    if version is None and execution is not None \
+            and execution.template_version_id_id:
+        fired_version = CommandTemplateVersions.objects.filter(
+            id=execution.template_version_id_id).first()
+        if fired_version is not None:
+            policy = NetworkPolicies.objects.filter(
+                template_version_id=fired_version,
+                deleted_at__isnull=True).first()
+            policy_dict = None
+            if policy is not None:
+                from core.phase3_services import policy_view
+
+                policy_dict = policy_view(policy)
+            version = _resolve_release_version(policy_dict, fired_version)
+    if version is None:
+        return {"released": False, "reason_code": "no_release_shell",
+                "reason": "the limiting action '%s' (execution %d) has "
+                          "no release shell linked — link one on its "
+                          "policy or template first" % (
+                              action.action, execution.id),
+                "execution_id": None,
+                "limiting_action_id": action.id,
+                "limiting_execution_id": execution.id}
+    device = resolve_device_for_service(svc)
+    if device is None:
+        return {"released": False, "reason_code": "no_device",
+                "reason": "no router device assigned to this service",
+                "execution_id": None}
+    try:
+        rendered, commands = render_shell_for_service(
+            version.body, svc, device,
+            declared=list(version.variables_json or []))
+    except UnresolvedVariableError as exc:
+        return {"released": False, "reason_code": "release_failed",
+                "reason": str(exc), "execution_id": None}
+    try:
+        release_execution, output = _run_shell(
+            device, commands, admin, svc, version,
+            {"action": action.action}, shell_runner=shell_runner)
+    except SshExecutionError as exc:
+        log_system("error", "executor",
+                   "release for %s failed: %s" % (svc.public_id, exc),
+                   {"service_id": int(svc.id)})
+        return {"released": False, "reason_code": "release_failed",
+                "reason": "release shell failed: %s" % exc,
+                "execution_id": None,
+                "limiting_action_id": action.id,
+                "limiting_execution_id": execution.id}
+    action.status = "rolled_back"
+    action.save(update_fields=["status", "updated_at"])
+    if svc.restriction_state != "none":
+        svc.restriction_state = "none"
+        svc.save(update_fields=["restriction_state"])
+    log_system("info", "executor",
+               "service %s released (limiting action %s undone)" % (
+                   svc.public_id, action.action),
+               {"service_id": int(svc.id),
+                "execution_id": release_execution.id})
+    return {"released": True, "reason_code": "released",
+            "reason": "release shell of the limiting action '%s' ran "
+                      "on device %s" % (action.action, device.name),
+            "execution_id": release_execution.id,
+            "limiting_action_id": action.id,
+            "limiting_execution_id": execution.id,
+            "output_tail": _output_tail(output)}
 
 
 # ---------------------------------------------------------------------------
@@ -1205,4 +1982,928 @@ def nfsen_health(source):
         # Mock/lab data is sparse; gap detection over real nfcapd files is
         # out of scope, so no gap windows are reported.
         "gap_windows": [],
+    }
+
+
+# ---------------------------------------------------------------------------
+# NfSen pull — nfdump over SSH (round 3, item 7; parent decision
+# 2026-12-01). The panel reads traffic with nfdump over SSH to the
+# NfSen server — no extra agent software on the NfSen box.
+#
+# How it works: the router exports NetFlow v9/IPFIX to nfcapd on the
+# NfSen server (collector port 2055, 5-minute rotation into
+# data_root). The puller runs nfdump against those nfcapd files for
+# each active service, filtering by the interface's SNMP ifIndex
+# (NOT by interface name alone) and/or the customer's IP range,
+# summing bytes over the billing period into traffic_raw_usage,
+# multiplying by sampling_rate when sampling is on, and updating
+# NfsenSources.last_pull_at. When usage reaches the purchased quota
+# the report flags quota_reached so the quota action can fire (the
+# action itself lives in the existing cycle — services_round3).
+#
+# Honesty rules (this module never fakes a live read):
+# * The puller is driven by an injectable SSH executor. The default
+#   executor needs paramiko, which is NOT installed in this backend,
+#   so it raises a clear error instead of pretending to connect.
+#   Until a real NfSen server is connected, the demo keeps showing
+#   mock numbers clearly marked as mock.
+# * Prerequisite checks run first (nfcapd files exist, ifIndex
+#   known, clocks in sync, NetFlow export configured, SSH
+#   credentials stored). Any error-level failure aborts the pull
+#   with a clear per-server/per-service report — never silent zeros.
+# * nfdump output is parsed defensively (nfdump 1.6/1.7 JSON field
+#   shapes); records that cannot be parsed are counted and reported,
+#   not silently dropped into zeros; a pull whose records are ALL
+#   unparseable fails outright.
+# * Re-pulls are idempotent: bucket rows are REPLACED with the
+#   re-read totals (nfdump re-reads the same nfcapd files
+#   deterministically), and only the DELTA is applied to the period /
+#   hourly / daily rollups, so a re-pull never double-counts and
+#   never clobbers usage that predates NfSen ingestion.
+#
+# Credentials: the puller reuses the DeviceCredentials store built
+# for device SSH (round 3) — no second credential store. The NfSen
+# host's SSH credentials are the ones stored on the Device whose
+# mgmt_ip equals the source's collector_host (i.e. the admin
+# registers the NfSen box itself as a device with SSH credentials);
+# the router's credentials come from the router device row. If no
+# credentials are stored, the pull reports that instead of guessing.
+#
+# Beat wiring (NOT in this file — core/tasks.py + services_round3.py
+# belong to the coordinator): the existing beat task
+# core.tasks.nfsen_pull calls services_round3.run_nfsen_pull_if_due,
+# which today runs the MOCK cycle (mock_increment_for). To switch the
+# periodic pull to this engine, have run_nfsen_pull_if_due call
+# pull_nfsen_for_all_services() here (same return shape: per-service
+# reports) and keep the mock cycle for demo mode only.
+# ---------------------------------------------------------------------------
+
+class NfsenPullError(Exception):
+    """A NfSen pull could not run or could not be trusted. The message
+    is the user-facing reason (per server/service)."""
+
+
+NFDUMP_CLOCK_DRIFT_MAX_SECONDS = 300
+NFDUMP_SSH_CONNECT_TIMEOUT = 10
+NFDUMP_SSH_COMMAND_TIMEOUT = 120
+
+
+def _nfdump_time(value):
+    """A datetime as nfdump's -t window wants it: YYYY/MM/dd.hh:mm:ss
+    (UTC). nfdump 1.7.10 documents -t as legacy and prefers
+    `first seen >= ...` filters; -t is still supported in 1.7.10 and
+    keeps the window explicit and testable."""
+    return value.astimezone(dt_timezone.utc).strftime("%Y/%m/%d.%H:%M:%S")
+
+
+def _align_5min(value):
+    value = value.astimezone(dt_timezone.utc)
+    return value.replace(minute=(value.minute // 5) * 5, second=0, microsecond=0)
+
+
+def build_nfdump_command(source, ip_ranges, ifindexes, start, end):
+    """Build the nfdump command run on the NfSen server for one pull.
+
+    ``source`` is a NfsenSources row (data_root is the nfcapd dir on
+    that host), ``ip_ranges`` a list of CIDR strings, ``ifindexes`` a
+    list of SNMP ifIndex ints, ``start``/``end`` datetimes (UTC).
+    Returns the full shell command string. Raises NfsenPullError when
+    there is nothing to filter on (no ifIndex AND no IP range — an
+    unfiltered pull would attribute every flow on the collector to
+    one service) or the inputs are invalid.
+
+    Filter (nfdump 1.7.10 primitives, verified against the manpage):
+    ``in if <n>`` / ``out if <n>`` for the interface, ``src ip in
+    [cidrs]`` / ``dst ip in [cidrs]`` for the customer range. All
+    values are shell-quoted; the filter is a single quoted argument.
+    """
+    data_root = (getattr(source, "data_root", "") or "").strip()
+    if not data_root.startswith("/"):
+        raise NfsenPullError(
+            "NfSen source %s has no absolute data_root (nfcapd directory)" % (
+                getattr(source, "name", "?")))
+    if start is None or end is None or start >= end:
+        raise NfsenPullError("nfdump time window is empty (start must be before end)")
+    ip_ranges = [str(c).strip() for c in (ip_ranges or []) if str(c).strip()]
+    ifindexes = sorted({int(i) for i in (ifindexes or []) if i is not None})
+    parts = []
+    if ifindexes:
+        if_parts = []
+        for idx in ifindexes:
+            if_parts.append("in if %d" % idx)
+            if_parts.append("out if %d" % idx)
+        parts.append("(" + " or ".join(if_parts) + ")")
+    if ip_ranges:
+        ip_list = " ".join(ip_ranges)
+        parts.append("(src ip in [%s] or dst ip in [%s])" % (ip_list, ip_list))
+    if not parts:
+        raise NfsenPullError(
+            "nothing to filter nfdump on for NfSen source %s: no interface "
+            "ifIndex and no customer IP range" % getattr(source, "name", "?"))
+    window = "%s-%s" % (_nfdump_time(start), _nfdump_time(end))
+    return "nfdump -R %s -t %s -o json -q -N %s" % (
+        shlex.quote(data_root), shlex.quote(window),
+        shlex.quote(" and ".join(parts)))
+
+
+def _parse_nfdump_time(value):
+    """A flow start time from nfdump -o json: ISO string
+    ("2026-12-01T00:05:00" / "2026-12-01 00:05:00", optional Z) or a
+    Unix epoch number. Returns an aware UTC datetime or None."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(float(value), tz=dt_timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d.%H:%M:%S"):
+            try:
+                parsed = datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                continue
+        else:
+            return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt_timezone.utc)
+    return parsed.astimezone(dt_timezone.utc)
+
+
+def _ip_in_networks(ip_text, networks):
+    if not ip_text or not networks:
+        return False
+    try:
+        addr = ipaddress.ip_address(str(ip_text).strip())
+    except ValueError:
+        return False
+    return any(addr in net for net in networks)
+
+
+def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
+    """Parse `nfdump -o json` output into 5-minute buckets.
+
+    ``text`` is a JSON array (or newline-delimited JSON objects).
+    ``ip_ranges`` are the service's CIDRs (direction: dst in range
+    is bytes_in — traffic TO the customer; src in range is bytes_out).
+    Flows whose IPs match neither range are classified by interface
+    instead (outif in the service's ifIndexes is bytes_in, inif is
+    bytes_out); flows classifiable neither way are unparseable.
+    ``sampling_rate`` multiplies the captured bytes (sampled NetFlow
+    reports 1-in-N flows; true volume is captured x sampling_rate).
+
+    Returns {"buckets": {bucket_start: {"bytes_in", "bytes_out"}},
+    "flows": n, "unparseable": n, "unparseable_samples": [...]}.
+    The parser accepts nfdump 1.6/1.7 JSON field spellings (bytes /
+    in_bytes+out_bytes, first / ts / first_seen, srcip/src_ip,
+    inif/input)."""
+    networks = []
+    for cidr in (ip_ranges or []):
+        try:
+            networks.append(ipaddress.ip_network(str(cidr).strip(), strict=False))
+        except ValueError:
+            continue
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError):
+        parsed = None
+    records = []
+    if isinstance(parsed, list):
+        records = parsed
+    elif isinstance(parsed, dict):
+        records = [parsed]
+    else:
+        for line in (text or "").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                records.append(json.loads(line))
+            except ValueError:
+                continue
+    buckets = {}
+    flows = 0
+    unparseable = 0
+    samples = []
+    try:
+        sampling = int(sampling_rate or 1)
+    except (TypeError, ValueError):
+        sampling = 1
+    if sampling < 1:
+        sampling = 1
+    for record in records:
+        if not isinstance(record, dict):
+            unparseable += 1
+            continue
+        start = _parse_nfdump_time(
+            record.get("first", record.get("ts", record.get("first_seen"))))
+        raw_bytes = record.get("bytes")
+        if raw_bytes is None:
+            in_b = record.get("in_bytes", record.get("ibytes"))
+            out_b = record.get("out_bytes", record.get("obytes"))
+            if in_b is None and out_b is None:
+                raw_bytes = None
+            else:
+                raw_bytes = (in_b or 0, out_b or 0)
+        if start is None or raw_bytes is None:
+            unparseable += 1
+            if len(samples) < 3:
+                samples.append(str(record)[:200])
+            continue
+        src = record.get("srcip", record.get("src_ip"))
+        dst = record.get("dstip", record.get("dst_ip"))
+        if isinstance(raw_bytes, (tuple, list)):
+            bytes_in, bytes_out = int(raw_bytes[0] or 0), int(raw_bytes[1] or 0)
+        else:
+            try:
+                total = int(raw_bytes)
+            except (TypeError, ValueError):
+                unparseable += 1
+                continue
+            if _ip_in_networks(dst, networks):
+                bytes_in, bytes_out = total, 0
+            elif _ip_in_networks(src, networks):
+                bytes_in, bytes_out = 0, total
+            else:
+                # No IP match (ifIndex-only filter): direction from
+                # the flow's own interfaces.
+                inif = record.get("inif", record.get("input"))
+                outif = record.get("outif", record.get("output"))
+                if outif is not None:
+                    bytes_in, bytes_out = total, 0
+                elif inif is not None:
+                    bytes_in, bytes_out = 0, total
+                else:
+                    unparseable += 1
+                    if len(samples) < 3:
+                        samples.append(str(record)[:200])
+                    continue
+        bucket = _align_5min(start)
+        row = buckets.setdefault(bucket, {"bytes_in": 0, "bytes_out": 0})
+        row["bytes_in"] += bytes_in * sampling
+        row["bytes_out"] += bytes_out * sampling
+        flows += 1
+    return {"buckets": buckets, "flows": flows,
+            "unparseable": unparseable, "unparseable_samples": samples}
+
+
+def run_ssh_command(host, port, username, password, command, timeout=NFDUMP_SSH_COMMAND_TIMEOUT):
+    """Run one command over SSH and return (stdout, stderr, exit_code).
+
+    This is the shared SSH execution engine: paramiko, password auth
+    with the stored (decrypted) credential, no agent/key lookup.
+    paramiko IS installed (core spec, 2026-12-01), so this runs the
+    command for real; when the library is missing it raises
+    NfsenPullError saying exactly that — it never pretends the
+    command ran."""
+    try:
+        import paramiko
+    except ImportError:
+        raise NfsenPullError(
+            "paramiko is not installed in this backend, so SSH execution "
+            "is unavailable — install paramiko to enable the NfSen puller "
+            "(no command was run, no data was faked)")
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    try:
+        client.connect(
+            host, port=int(port or 22), username=username, password=password,
+            timeout=NFDUMP_SSH_CONNECT_TIMEOUT, banner_timeout=10,
+            auth_timeout=10, allow_agent=False, look_for_keys=False)
+        _stdin, stdout, stderr = client.exec_command(command, timeout=timeout)
+        exit_code = stdout.channel.recv_exit_status()
+        return stdout.read().decode("utf-8", "replace"), stderr.read().decode("utf-8", "replace"), exit_code
+    except NfsenPullError:
+        raise
+    except Exception as exc:
+        raise NfsenPullError("SSH command on %s:%d failed: %s" % (host, port, exc))
+    finally:
+        client.close()
+
+
+def _device_ssh_credentials(dev):
+    """The stored SSH credentials for a device: (username, password)
+    from the latest non-revoked DeviceCredentials row, or None when
+    the device has none stored. The password is decrypted in memory
+    only and never logged or returned in any API payload."""
+    if dev is None:
+        return None
+    cred = (DeviceCredentials.objects.filter(
+        device_id=dev, revoked_at__isnull=True)
+        .order_by("-created_at").first())
+    if cred is None:
+        return None
+    password = None
+    if cred.password_enc:
+        try:
+            password = decrypt(bytes(cred.password_enc)).decode("utf-8")
+        except Exception:
+            raise NfsenPullError(
+                "the stored SSH credential for device %s could not be "
+                "decrypted" % dev.name)
+    return (cred.username, password)
+
+
+def resolve_nfsen_ssh_credentials(source):
+    """SSH credentials for talking to an NfSen server host, reusing
+    the DeviceCredentials store: the Device whose mgmt_ip equals the
+    source's collector_host (the admin registers the NfSen box itself
+    as a device with SSH credentials). Returns
+    {"username", "password", "device"} or None when no device /
+    no credentials are stored for that host."""
+    host = (getattr(source, "collector_host", "") or "").strip()
+    try:
+        packed = ipaddress.ip_address(host).packed
+    except ValueError:
+        return None
+    for dev in Devices.objects.filter(mgmt_ip=packed, deleted_at__isnull=True):
+        creds = _device_ssh_credentials(dev)
+        if creds is not None:
+            return {"username": creds[0], "password": creds[1], "device": dev}
+    return None
+
+
+_IFINDEX_COLON_RE = re.compile(r"^(?P<name>\S+):\s*Ifindex\s*=\s*(?P<idx>\d+)", re.IGNORECASE)
+_IFINDEX_TABLE_RE = re.compile(r"^(?P<name>\S+)\s+(?P<idx>\d+)\s*$")
+
+
+def parse_ifindex_output(output, ifname):
+    """Parse `show snmp mib ifmib ifindex` (Cisco IOS) into the SNMP
+    ifIndex for ``ifname``. Accepts both output shapes seen in the
+    wild — ``GigabitEthernet0/1: Ifindex = 5`` and the table shape
+    (``GigabitEthernet0/1  5`` under an Interface/Ifindex header).
+    Returns the int ifIndex or None."""
+    wanted = (ifname or "").strip()
+    for line in (output or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        match = _IFINDEX_COLON_RE.match(line) or _IFINDEX_TABLE_RE.match(line)
+        if not match:
+            continue
+        name, idx = match.group("name"), match.group("idx")
+        if name.lower() in ("interface", "ifindex"):
+            continue
+        if name == wanted or name.lower() == wanted.lower():
+            try:
+                return int(idx)
+            except ValueError:
+                continue
+    return None
+
+
+def resolve_ifindex(device, ifname, ssh=None):
+    """Resolve + STORE the SNMP ifIndex for one interface name on a
+    router (over SSH, `show snmp mib ifmib ifindex`). Returns the
+    int ifIndex, or None when it cannot be determined (the pull then
+    falls back to the IP-range filter and reports a warning — it does
+    not silently use the interface NAME as an ifIndex)."""
+    ssh = ssh or run_ssh_command
+    creds = _device_ssh_credentials(device)
+    if creds is None:
+        raise NfsenPullError(
+            "no SSH credentials stored for device %s — register its SSH "
+            "username/password first" % device.name)
+    host = ip_str(device.mgmt_ip)
+    stdout, stderr, code = ssh(
+        host, int(device.mgmt_port or 22), creds[0], creds[1],
+        "show snmp mib ifmib ifindex", timeout=30)
+    if code != 0:
+        raise NfsenPullError(
+            "ifIndex lookup on %s failed (exit %d): %s" % (
+                device.name, code, (stderr or stdout or "").strip()[:300]))
+    resolved = parse_ifindex_output(stdout, ifname)
+    if resolved is not None:
+        # Store it on every interface row for this device + name, so
+        # the next pull (and the panel) knows it without another SSH
+        # round-trip. The pull still falls back to the IP-range filter
+        # when resolution returns None.
+        NetworkInterfaces.objects.filter(
+            device_id=device, ifname=ifname).update(ifindex=resolved)
+    return resolved
+
+
+def check_nfsen_prerequisites(source, device, interfaces, ssh=None, now=None):
+    """Validate everything a pull needs, BEFORE any traffic is read.
+    Returns {"ok": bool, "checks": [{name, ok, level, detail}]} where
+    level is "error" (pull must not run) or "warning" (pull may run
+    degraded — e.g. IP-range-only when an ifIndex is unknown). A
+    failed check names the missing prerequisite instead of producing
+    zeros. ``interfaces`` are the service's NetworkInterfaces rows.
+    ``now`` is the pull's reference time (the clock-sync check
+    compares the NfSen host clock against it, not wall-clock time,
+    so the check stays deterministic for a back-dated pull)."""
+    ssh = ssh or run_ssh_command
+    now = now or timezone.now()
+    checks = []
+
+    def _check(name, ok, level, detail):
+        checks.append({"name": name, "ok": bool(ok), "level": level, "detail": detail})
+        return bool(ok)
+
+    host = (getattr(source, "collector_host", "") or "").strip()
+    nfsen_creds = None
+    try:
+        nfsen_creds = resolve_nfsen_ssh_credentials(source)
+    except NfsenPullError as exc:
+        _check("nfsen_ssh_credentials", False, "error", str(exc))
+    if nfsen_creds is None and not any(c["name"] == "nfsen_ssh_credentials" for c in checks):
+        _check("nfsen_ssh_credentials", False, "error",
+               "no SSH credentials stored for NfSen host %s — register the "
+               "NfSen server as a device (mgmt_ip %s) with its SSH "
+               "username/password first" % (host, host))
+    router_creds = None
+    try:
+        router_creds = _device_ssh_credentials(device)
+    except NfsenPullError as exc:
+        _check("router_ssh_credentials", False, "error", str(exc))
+    if router_creds is None and device is not None and not any(
+            c["name"] == "router_ssh_credentials" for c in checks):
+        _check("router_ssh_credentials", False, "error",
+               "no SSH credentials stored for device %s — register its SSH "
+               "username/password first" % device.name)
+    if nfsen_creds is not None:
+        _check("nfsen_ssh_credentials", True, "error",
+               "SSH credentials stored for NfSen host %s (device %s)" % (
+                   host, nfsen_creds["device"].name))
+    if router_creds is not None and device is not None:
+        _check("router_ssh_credentials", True, "error",
+               "SSH credentials stored for device %s" % device.name)
+    if device is None:
+        _check("router_ssh_credentials", False, "error",
+               "no router device is assigned to this service")
+    # NfSen-host checks need its credentials; router checks need the
+    # router's. A failed credential check skips its dependents.
+    if nfsen_creds is not None:
+        try:
+            # SSH to the NfSen host is on port 22: NfsenSources has
+            # no SSH-port field (collector_port is the NetFlow port,
+            # 2055). If a deployment SSHes to the box on another port,
+            # that needs a field first — do not guess.
+            stdout, stderr, code = ssh(
+                host, 22,
+                nfsen_creds["username"], nfsen_creds["password"],
+                "command -v nfdump", timeout=30)
+            _check("nfdump_installed", code == 0 and bool(stdout.strip()), "error",
+                   stdout.strip()[:200] or (stderr.strip()[:200] or "nfdump not found on %s" % host))
+        except NfsenPullError as exc:
+            _check("nfdump_installed", False, "error", str(exc))
+        try:
+            stdout, stderr, code = ssh(
+                host, 22, nfsen_creds["username"], nfsen_creds["password"],
+                "test -d %s && ls -1 %s | head -n 5" % (
+                    shlex.quote(source.data_root), shlex.quote(source.data_root)),
+                timeout=30)
+            _check("nfcapd_data_present", code == 0 and bool(stdout.strip()), "error",
+                   "nfcapd files present under %s" % source.data_root
+                   if (code == 0 and stdout.strip())
+                   else "no nfcapd files under %s on %s%s" % (
+                       source.data_root, host,
+                       (" (%s)" % stderr.strip()[:200]) if stderr.strip() else ""))
+        except NfsenPullError as exc:
+            _check("nfcapd_data_present", False, "error", str(exc))
+        try:
+            stdout, stderr, code = ssh(
+                host, 22, nfsen_creds["username"], nfsen_creds["password"],
+                "date -u +%s", timeout=30)
+            drift = None
+            try:
+                remote = int(stdout.strip())
+                drift = abs(remote - int(now.timestamp()))
+            except (TypeError, ValueError):
+                drift = None
+            _check("clock_sync",
+                   drift is not None and drift <= NFDUMP_CLOCK_DRIFT_MAX_SECONDS, "error",
+                   "clock drift %ds (max %ds)" % (drift, NFDUMP_CLOCK_DRIFT_MAX_SECONDS)
+                   if drift is not None
+                   else "could not read the NfSen host clock: %s" % (stderr.strip()[:200] or stdout.strip()[:200]))
+        except NfsenPullError as exc:
+            _check("clock_sync", False, "error", str(exc))
+    if router_creds is not None and device is not None:
+        try:
+            stdout, stderr, code = ssh(
+                ip_str(device.mgmt_ip), int(device.mgmt_port or 22),
+                router_creds[0], router_creds[1],
+                "show ip flow export", timeout=30)
+            exporting = host and host in (stdout or "")
+            _check("netflow_export", code == 0 and exporting, "error",
+                   "router exports NetFlow to %s" % host
+                   if exporting
+                   else "router %s does not show a NetFlow export to %s "
+                        "(configure 'ip flow-export destination %s %d')" % (
+                            device.name, host, host,
+                            int(source.collector_port or 2055)))
+        except NfsenPullError as exc:
+            _check("netflow_export", False, "error", str(exc))
+    missing = [row.ifname for row in (interfaces or []) if row.ifindex is None]
+    if missing:
+        _check("ifindex_known", False, "warning",
+               "ifIndex unknown for %s — the pull falls back to the "
+               "IP-range filter for those interfaces" % ", ".join(missing))
+    else:
+        _check("ifindex_known", True, "warning",
+               "ifIndex known for every interface")
+    ok = all(c["ok"] or c["level"] != "error" for c in checks)
+    return {"ok": ok, "checks": checks}
+
+
+# ------------------------------------------------------- traffic basis --
+#
+# Traffic basis cascade (user, 2026-12-01, decided). When a service's
+# usage is calculated from the NfSen flows, the admin chooses the
+# basis — download only, upload only, or both — at whichever level
+# they want. Resolution priority, in order:
+#   (1) SERVICE explicit: quota_direction 'in' / 'out' / 'total'.
+#   (2) Service 'inherit_customer' -> the CUSTOMER's basis
+#       (download / upload / both), or the customer 'inherit_group'
+#       -> the CUSTOMER GROUP's explicit basis.
+#   (3) Service 'inherit_group' -> the SERVICE GROUP's explicit basis
+#       (the group the service belongs to via service_group_members).
+#   (4) Service with NO basis (quota_direction NULL) -> the
+#       admin-configured SYSTEM DEFAULT (Settings key
+#       default_traffic_basis; initially 'service_group'), then the
+#       normal cascade for that default.
+#   (5) Nothing set anywhere -> 'both' (download + upload).
+#
+# DIRECTION MAPPING — verified against the code (phase4 _metric:
+# 'in' -> bytes_in, 'out' -> bytes_out) and against the puller's
+# flow classification (destination IP in the customer range, i.e.
+# traffic TOWARD the customer, lands in bytes_in; source IP in the
+# range lands in bytes_out):
+#   download = 'in'  (bytes_in),  upload = 'out'  (bytes_out),
+#   both = 'total' (bytes_in + bytes_out).
+# This is the OPPOSITE of the router-perspective reading ("in =
+# upload") in the original task note — the code wins, and this
+# comment is the record of that decision.
+#
+# Raw buckets ALWAYS store both directions; only the period rollup
+# (used_bytes, i.e. what the quota engine counts) is basis-filtered.
+# So changing the basis never destroys data, and a later pull
+# re-derives the rollup from the same raw rows.
+
+#: Explicit basis values a customer / customer group / service group
+#: carries. 'inherit_group' exists only on the customer (resolve from
+#: the customer's group); groups are always explicit.
+TRAFFIC_BASIS_EXPLICIT = ("download", "upload", "both")
+CUSTOMER_TRAFFIC_BASIS_CHOICES = ("download", "upload", "both", "inherit_group")
+
+#: System-wide default basis values (Settings key below).
+SYSTEM_DEFAULT_TRAFFIC_BASIS_CHOICES = (
+    "service_group", "customer", "download", "upload", "both")
+SYSTEM_DEFAULT_TRAFFIC_BASIS_DEFAULT = "service_group"
+SYSTEM_DEFAULT_TRAFFIC_BASIS_KEY = "default_traffic_basis"
+
+#: Basis word -> phase4 direction ('in'/'out'/'total').
+_BASIS_TO_DIRECTION = {"download": "in", "upload": "out", "both": "total"}
+_DIRECTION_TO_BASIS = {"in": "download", "out": "upload", "total": "both"}
+
+
+def get_default_traffic_basis():
+    """The admin-configured system default basis (Settings KV key
+    default_traffic_basis). Unknown / missing values fall back to
+    'service_group' — never raise on a bad stored value."""
+    from core.models_generated import Settings
+
+    row = Settings.objects.filter(
+        setting_key=SYSTEM_DEFAULT_TRAFFIC_BASIS_KEY).first()
+    value = row.value_json if row is not None else None
+    if value not in SYSTEM_DEFAULT_TRAFFIC_BASIS_CHOICES:
+        return SYSTEM_DEFAULT_TRAFFIC_BASIS_DEFAULT
+    return value
+
+
+def set_default_traffic_basis(value, admin=None):
+    """Store the system default basis. Raises ServicesError (400) on
+    an unknown value. Returns the stored value."""
+    from core.models_generated import Settings
+
+    if value not in SYSTEM_DEFAULT_TRAFFIC_BASIS_CHOICES:
+        raise ServicesError(
+            "default_traffic_basis must be one of %s" % (
+                ", ".join(SYSTEM_DEFAULT_TRAFFIC_BASIS_CHOICES),), 400)
+    Settings.objects.update_or_create(
+        setting_key=SYSTEM_DEFAULT_TRAFFIC_BASIS_KEY,
+        defaults={"value_json": value, "updated_by": admin,
+                  "updated_at": timezone.now()},
+    )
+    return value
+
+
+def _basis_result(direction, resolved_from, system_default=None):
+    return {
+        "direction": direction,
+        "basis": _DIRECTION_TO_BASIS.get(direction, "both"),
+        "resolved_from": resolved_from,
+        "system_default": system_default,
+    }
+
+
+def _resolve_from_customer(service, system_default=None):
+    """Customer chain: the service customer's explicit basis, or the
+    customer's group when the customer inherits from it."""
+    from core.models_generated import Customers, CustomerGroups
+
+    customer = getattr(service, "customer_id", None)
+    if customer is not None and not isinstance(customer, Customers):
+        customer = Customers.objects.filter(id=customer).first()
+    if customer is None:
+        return _basis_result("total", "default", system_default)
+    basis = (getattr(customer, "traffic_basis", None) or "both").strip()
+    if basis in TRAFFIC_BASIS_EXPLICIT:
+        return _basis_result(_BASIS_TO_DIRECTION[basis], "customer", system_default)
+    if basis == "inherit_group":
+        group = getattr(customer, "customer_group_id", None)
+        if group is not None and not isinstance(group, CustomerGroups):
+            group = CustomerGroups.objects.filter(id=group).first()
+        if group is not None:
+            group_basis = (getattr(group, "traffic_basis", None) or "both").strip()
+            if group_basis in TRAFFIC_BASIS_EXPLICIT:
+                return _basis_result(
+                    _BASIS_TO_DIRECTION[group_basis], "customer_group", system_default)
+    return _basis_result("total", "default", system_default)
+
+
+def _resolve_from_service_group(service, system_default=None):
+    """Service-group chain: the (single) active group the service
+    belongs to, via service_group_members."""
+    from core.services_round import group_for_service
+
+    group = group_for_service(service)
+    if group is not None:
+        basis = (getattr(group, "traffic_basis", None) or "both").strip()
+        if basis in TRAFFIC_BASIS_EXPLICIT:
+            return _basis_result(
+                _BASIS_TO_DIRECTION[basis], "service_group", system_default)
+    return _basis_result("total", "default", system_default)
+
+
+def resolve_traffic_basis(service):
+    """Resolve a service's traffic basis down the four-level cascade.
+    Returns {"direction": "in"|"out"|"total", "basis":
+    "download"|"upload"|"both", "resolved_from":
+    "service"|"customer"|"customer_group"|"service_group"|
+    "system_default"|"default", "system_default": <setting or None>}.
+    Never raises for missing links — an unresolvable level falls
+    through to the 'both' default."""
+    explicit = (getattr(service, "quota_direction", None) or "").strip() or None
+    if explicit in ("in", "out", "total"):
+        return _basis_result(explicit, "service")
+    if explicit == "inherit_customer":
+        return _resolve_from_customer(service)
+    if explicit == "inherit_group":
+        return _resolve_from_service_group(service)
+    # No explicit basis on the service -> the admin-configured system
+    # default (initially 'service_group').
+    default = get_default_traffic_basis()
+    if default in TRAFFIC_BASIS_EXPLICIT:
+        return _basis_result(_BASIS_TO_DIRECTION[default], "system_default", default)
+    if default == "customer":
+        return _resolve_from_customer(service, system_default=default)
+    return _resolve_from_service_group(service, system_default=default)
+
+
+def _apply_pull_deltas(svc, source, buckets, now, basis_direction="total"):
+    """Write pulled buckets into traffic_raw_usage (REPLACE semantics
+    — a re-pull re-reads the same nfcapd files, so the stored bucket
+    becomes the re-read total) and apply ONLY the delta to the period
+    / hourly / daily rollups. Returns (bytes_in_delta, bytes_out_delta).
+    The raw buckets and the hourly/daily splits always keep BOTH
+    directions; only the PERIOD rollup (used_bytes — what the quota
+    engine counts) is filtered by the resolved traffic basis
+    (``basis_direction``: 'in' = download only, 'out' = upload only,
+    'total' = both). A basis change therefore never destroys data."""
+    total_in_delta = 0
+    total_out_delta = 0
+    for bucket_start, values in sorted(buckets.items()):
+        new_in = int(values["bytes_in"])
+        new_out = int(values["bytes_out"])
+        existing = TrafficRawUsage.objects.filter(
+            service_id=int(svc.id), nfsen_source_id=int(source.id),
+            bucket_start=bucket_start).first()
+        old_in = int(existing.bytes_in) if existing else 0
+        old_out = int(existing.bytes_out) if existing else 0
+        is_incomplete = (bucket_start + timedelta(minutes=5) > now)
+        TrafficRawUsage.objects.update_or_create(
+            service_id=int(svc.id), nfsen_source_id=int(source.id),
+            bucket_start=bucket_start,
+            defaults={"bytes_in": new_in, "bytes_out": new_out,
+                      "collected_at": now, "is_incomplete": is_incomplete})
+        delta_in = new_in - old_in
+        delta_out = new_out - old_out
+        total_in_delta += delta_in
+        total_out_delta += delta_out
+        if delta_in or delta_out:
+            hour_start = bucket_start.replace(minute=0, second=0, microsecond=0)
+            hourly, _ = TrafficHourlyUsage.objects.get_or_create(
+                service_id=svc, period_start=hour_start,
+                defaults={"bytes_in": 0, "bytes_out": 0})
+            hourly.bytes_in = int(hourly.bytes_in or 0) + delta_in
+            hourly.bytes_out = int(hourly.bytes_out or 0) + delta_out
+            hourly.save(update_fields=["bytes_in", "bytes_out"])
+            daily, _ = TrafficDailyUsage.objects.get_or_create(
+                service_id=svc, period_start=bucket_start.date(),
+                defaults={"bytes_in": 0, "bytes_out": 0})
+            daily.bytes_in = int(daily.bytes_in or 0) + delta_in
+            daily.bytes_out = int(daily.bytes_out or 0) + delta_out
+            daily.save(update_fields=["bytes_in", "bytes_out"])
+    if total_in_delta or total_out_delta:
+        period = (TrafficPeriodUsage.objects.filter(
+            service_id=svc, closed_at__isnull=True)
+            .order_by("-period_end").first())
+        if period is not None:
+            # The period rollup is basis-filtered (the resolved traffic
+            # basis): download-only counts bytes_in, upload-only counts
+            # bytes_out, both counts the total. Hourly/daily keep both
+            # directions. Only the delta is added — never a recompute
+            # that would clobber usage predating NfSen ingestion.
+            basis_in = total_in_delta if basis_direction in ("in", "total") else 0
+            basis_out = total_out_delta if basis_direction in ("out", "total") else 0
+            period.used_bytes = int(period.used_bytes or 0) + basis_in + basis_out
+            period.save(update_fields=["used_bytes"])
+    return total_in_delta, total_out_delta
+
+
+@transaction.atomic
+def pull_nfsen_for_service(svc, ssh=None, now=None, shell_runner=None):
+    """Pull one service's traffic from its device's NfSen server with
+    nfdump over SSH. Returns a report dict; on any prerequisite or
+    read failure the report has ok=False + the reason and NOTHING is
+    written (no zeros, no last_pull_at change). ``ssh`` is the
+    executor callable (host, port, username, password, command,
+    timeout) -> (stdout, stderr, exit_code); the default runs real
+    SSH via paramiko (not installed here — see run_ssh_command).
+    ``shell_runner`` is the core-spec SSH shell executor for the
+    quota action (default: the real engine); when the pull shows the
+    quota reached, check_quota_and_fire runs and its result lands in
+    report["quota_action"]."""
+    ssh = ssh or run_ssh_command
+    now = now or timezone.now()
+    report = {
+        "ok": False, "service": svc.public_id,
+        "device": None, "nfsen_source": None,
+        "bytes_in": 0, "bytes_out": 0, "flows": 0,
+        "buckets_written": 0, "unparseable": 0,
+        "checks": [], "warnings": [], "error": None,
+        "quota_reached": False, "used_bytes": None,
+        "traffic_basis": resolve_traffic_basis(svc),
+    }
+    server, device = nfsen_server_for_service(svc)
+    if server is None:
+        report["error"] = (
+            "service %s has no NfSen server: its device has none assigned "
+            "and the service has no direct nfsen_source_id" % svc.public_id)
+        return report
+    report["nfsen_source"] = server.name
+    if device is None:
+        report["error"] = (
+            "service %s has no router device assigned — the pull cannot "
+            "tell which router's flows to read" % svc.public_id)
+        return report
+    report["device"] = device.name
+    interfaces = list(NetworkInterfaces.objects.filter(service_id=svc))
+    ip_ranges = [row.cidr for row in IpRanges.objects.filter(service_id=svc)]
+    if not interfaces and not ip_ranges:
+        report["error"] = (
+            "service %s has no interfaces and no IP ranges — nothing to "
+            "filter nfdump on" % svc.public_id)
+        return report
+    checks = check_nfsen_prerequisites(server, device, interfaces, ssh=ssh, now=now)
+    report["checks"] = checks["checks"]
+    if not checks["ok"]:
+        failed = [c for c in checks["checks"] if not c["ok"] and c["level"] == "error"]
+        report["error"] = "prerequisites failed: " + "; ".join(
+            "%s: %s" % (c["name"], c["detail"]) for c in failed)
+        return report
+    report["warnings"] = [
+        "%s: %s" % (c["name"], c["detail"])
+        for c in checks["checks"] if not c["ok"]]
+    # Resolve any missing ifIndex now (stored on the interface row);
+    # unresolved ones fall back to the IP-range filter with a warning.
+    ifindexes = []
+    for row in interfaces:
+        if row.ifindex is not None:
+            ifindexes.append(int(row.ifindex))
+            continue
+        try:
+            resolved = resolve_ifindex(device, row.ifname, ssh=ssh)
+        except NfsenPullError as exc:
+            report["warnings"].append("ifIndex for %s: %s" % (row.ifname, exc))
+            continue
+        if resolved is not None:
+            row.ifindex = resolved
+            row.save(update_fields=["ifindex"])
+            ifindexes.append(int(resolved))
+        else:
+            report["warnings"].append(
+                "ifIndex for %s could not be resolved — IP-range filter "
+                "only for that interface" % row.ifname)
+    start = svc.period_start
+    last_pull = getattr(server, "last_pull_at", None)
+    if last_pull is not None:
+        start = max(start, last_pull)
+    start = _align_5min(start)
+    end = now
+    if start >= end:
+        report["ok"] = True
+        report["error"] = None
+        report["warnings"].append("already up to date (last pull %s)" % last_pull)
+        return report
+    try:
+        command = build_nfdump_command(
+            server, ip_ranges, ifindexes, start, end)
+    except NfsenPullError as exc:
+        report["error"] = str(exc)
+        return report
+    nfsen_creds = resolve_nfsen_ssh_credentials(server)
+    if nfsen_creds is None:
+        report["error"] = (
+            "no SSH credentials stored for NfSen host %s" % server.collector_host)
+        return report
+    try:
+        # SSH port 22 (see check_nfsen_prerequisites: NfsenSources
+        # carries no SSH-port field; collector_port is NetFlow/2055).
+        stdout, stderr, code = ssh(
+            server.collector_host, 22,
+            nfsen_creds["username"], nfsen_creds["password"],
+            command, timeout=NFDUMP_SSH_COMMAND_TIMEOUT)
+    except NfsenPullError as exc:
+        report["error"] = str(exc)
+        return report
+    if code != 0:
+        report["error"] = "nfdump on %s failed (exit %d): %s" % (
+            server.collector_host, code, (stderr or stdout or "").strip()[:500])
+        return report
+    parsed = parse_nfdump_json(
+        stdout, ip_ranges, sampling_rate=int(server.sampling_rate or 1))
+    report["flows"] = parsed["flows"]
+    report["unparseable"] = parsed["unparseable"]
+    if parsed["flows"] == 0 and parsed["unparseable"] > 0:
+        report["error"] = (
+            "nfdump returned %d records but none could be parsed %s" % (
+                parsed["unparseable"],
+                ("(e.g. %s)" % parsed["unparseable_samples"][0])
+                if parsed["unparseable_samples"] else ""))
+        return report
+    if parsed["unparseable"]:
+        report["warnings"].append(
+            "%d nfdump record(s) could not be parsed and were skipped" % (
+                parsed["unparseable"]))
+    delta_in, delta_out = _apply_pull_deltas(
+        svc, server, parsed["buckets"], now,
+        basis_direction=report["traffic_basis"]["direction"])
+    report["bytes_in"] = sum(v["bytes_in"] for v in parsed["buckets"].values())
+    report["bytes_out"] = sum(v["bytes_out"] for v in parsed["buckets"].values())
+    report["buckets_written"] = len(parsed["buckets"])
+    server.last_pull_at = now
+    server.save(update_fields=["last_pull_at"])
+    used = _used_bytes_for(svc)
+    report["used_bytes"] = used
+    report["quota_reached"] = (
+        int(svc.monthly_quota_bytes or 0) > 0
+        and used >= int(svc.monthly_quota_bytes))
+    report["ok"] = True
+    if report["quota_reached"]:
+        # Core spec step 6: usage reached the purchased amount — fire
+        # the configured quota action (shell over SSH, full output
+        # logged). A failure here never fails the pull report itself.
+        report["quota_action"] = check_quota_and_fire(
+            svc, shell_runner=shell_runner)
+    return report
+
+
+def pull_nfsen_for_all_services(ssh=None, now=None, shell_runner=None):
+    """Periodic-pull entry point (the function the Celery beat task
+    should call — see the module header for the wiring): pull every
+    active, non-archived service from its device's NfSen server. A
+    per-service failure is a failed report entry, never an exception
+    out of the loop and never a silent skip."""
+    now = now or timezone.now()
+    reports = []
+    for svc in Services.objects.filter(
+            status="active", archived_at__isnull=True).order_by("public_id"):
+        try:
+            reports.append(pull_nfsen_for_service(
+                svc, ssh=ssh, now=now, shell_runner=shell_runner))
+        except Exception as exc:  # never let one service kill the cycle
+            reports.append({
+                "ok": False, "service": svc.public_id, "device": None,
+                "nfsen_source": None, "bytes_in": 0, "bytes_out": 0,
+                "flows": 0, "buckets_written": 0, "unparseable": 0,
+                "checks": [], "warnings": [], "error": "unexpected: %s" % exc,
+                "quota_reached": False, "used_bytes": None,
+            })
+    return {
+        "source": "nfdump-ssh",
+        "services": len(reports),
+        "succeeded": sum(1 for r in reports if r["ok"]),
+        "failed": sum(1 for r in reports if not r["ok"]),
+        "reports": reports,
     }

@@ -17,6 +17,14 @@
  * The Shape value lives ONLY here (admin-side). It is NEVER passed to a
  * client-area template — see autods_traffic.php (native client area) and
  * templates/overview.tpl / purchase.tpl.
+ *
+ * The seized reason (round 3, 2026-12-01) is admin-only data too: the
+ * AutoDS panel stores it on the service (mandatory when the panel status
+ * becomes 'seized') and returns it only via the admin service serializer.
+ * The WHMCS module keeps a local copy in `seized_reason` (max 500 chars,
+ * like the panel CharField) and shows it ONLY on the addon admin Services
+ * page — never in a client-area template, never in the customer SSO
+ * payload (whmcs_service builds its own dict without it).
  */
 class AutodsServiceRecords
 {
@@ -29,6 +37,9 @@ class AutodsServiceRecords
 
     public const SHAPE_TYPES = ["input", "output"];
 
+    /** Max length of the seized reason (matches the panel CharField). */
+    public const SEIZED_REASON_MAX = 500;
+
     public static function ensureTable(): void
     {
         if (!class_exists("Capsule")) {
@@ -36,6 +47,8 @@ class AutodsServiceRecords
         }
         if (\WHMCS\Database\Capsule::schema()->hasTable(self::TABLE)) {
             self::ensureUsageColumns();
+            self::ensureSeizedReasonColumn();
+            self::ensureServiceGroupColumns();
             return;
         }
         \WHMCS\Database\Capsule::schema()->create(self::TABLE, function ($table) {
@@ -45,6 +58,7 @@ class AutodsServiceRecords
             $table->string("autods_service_id", 32)->unique();
             $table->string("package", 120)->default("");
             $table->string("status", 20)->default("activating");
+            $table->string("seized_reason", self::SEIZED_REASON_MAX)->nullable();
             $table->string("interface_name", 120)->default("");
             $table->string("router_device", 120)->default("");
             $table->decimal("shaped_bandwidth_mbps", 12, 2)->nullable();
@@ -56,6 +70,37 @@ class AutodsServiceRecords
             $table->index("autods_service_id");
         });
         self::ensureUsageColumns();
+        self::ensureSeizedReasonColumn();
+        self::ensureServiceGroupColumns();
+    }
+
+    /**
+     * Service-group columns (round 3, 2026-12-01, traffic-basis
+     * cascade): the group the admin picks in the addon Services page
+     * (dropdown from the panel). Added to tables created before this
+     * round via ALTER, so upgrades keep their data — same pattern as
+     * ensureUsageColumns().
+     */
+    public static function ensureServiceGroupColumns(): void
+    {
+        if (!class_exists("Capsule")) {
+            return;
+        }
+        try {
+            $schema = \WHMCS\Database\Capsule::schema();
+            if (!$schema->hasColumn(self::TABLE, "service_group_id")) {
+                $schema->table(self::TABLE, function ($table) {
+                    $table->unsignedInteger("service_group_id")->nullable();
+                });
+            }
+            if (!$schema->hasColumn(self::TABLE, "service_group_name")) {
+                $schema->table(self::TABLE, function ($table) {
+                    $table->string("service_group_name", 120)->nullable();
+                });
+            }
+        } catch (\Throwable $ignored) {
+            // old WHMCS schema builders without hasColumn: columns stay absent
+        }
     }
 
     /**
@@ -81,6 +126,28 @@ class AutodsServiceRecords
             }
         } catch (\Throwable $ignored) {
             // old WHMCS schema builders without hasColumn: columns stay absent
+        }
+    }
+
+    /**
+     * Seized-reason column (round 3, 2026-12-01): added to tables created
+     * before this round via ALTER, so upgrades keep their data — same
+     * pattern as ensureUsageColumns().
+     */
+    public static function ensureSeizedReasonColumn(): void
+    {
+        if (!class_exists("Capsule")) {
+            return;
+        }
+        try {
+            $schema = \WHMCS\Database\Capsule::schema();
+            if (!$schema->hasColumn(self::TABLE, "seized_reason")) {
+                $schema->table(self::TABLE, function ($table) {
+                    $table->string("seized_reason", self::SEIZED_REASON_MAX)->nullable();
+                });
+            }
+        } catch (\Throwable $ignored) {
+            // old WHMCS schema builders without hasColumn: column stays absent
         }
     }
 
@@ -229,8 +296,35 @@ class AutodsServiceRecords
                 $update["status"] = $status;
             }
         }
+        if (array_key_exists("seized_reason", $fields)) {
+            // Admin-only: the reason the panel seized the service (round 3).
+            // A blank value clears it — same lifecycle as the panel, where
+            // leaving 'seized' clears the reason. Trimmed to the panel's
+            // 500-char limit. Never rendered to customers.
+            $reason = trim((string)$fields["seized_reason"]);
+            $update["seized_reason"] = $reason === ""
+                ? null
+                : substr($reason, 0, self::SEIZED_REASON_MAX);
+        }
         if (isset($fields["package"])) {
             $update["package"] = substr(trim((string)$fields["package"]), 0, 120);
+        }
+        if (array_key_exists("service_group_id", $fields)) {
+            // Round 3: the service group picked in the addon Services
+            // page (panel dropdown). A blank/zero value clears the
+            // membership — same lifecycle as the panel, where null
+            // removes the service from its group.
+            $groupId = $fields["service_group_id"];
+            $update["service_group_id"] = ($groupId === "" || $groupId === null || (int)$groupId <= 0)
+                ? null
+                : (int)$groupId;
+            if ($update["service_group_id"] === null) {
+                $update["service_group_name"] = null;
+            }
+        }
+        if (array_key_exists("service_group_name", $fields)) {
+            $name = trim((string)$fields["service_group_name"]);
+            $update["service_group_name"] = $name === "" ? null : substr($name, 0, 120);
         }
         if (array_key_exists("shaped_bandwidth_mbps", $fields)) {
             $mbps = $fields["shaped_bandwidth_mbps"];
@@ -262,6 +356,29 @@ class AutodsServiceRecords
         \WHMCS\Database\Capsule::table(self::TABLE)
             ->where("whmcs_service_id", $whmcsServiceId)
             ->update(["status" => $status, "updated_at" => date("Y-m-d H:i:s")]);
+    }
+
+    /**
+     * Persist the seized reason pulled from the AutoDS panel (round 3).
+     *
+     * Landing point for the panel pull: once the panel exposes an
+     * HMAC-authenticated admin-only endpoint returning the admin service
+     * dict (service_to_dict, which carries seized_reason), the caller
+     * persists it here. A null/blank reason clears the stored value.
+     * Admin-only data — never pass it to a customer-facing payload.
+     */
+    public static function setSeizedReason(int $whmcsServiceId, ?string $reason): void
+    {
+        self::ensureTable();
+        $clean = $reason === null ? null : trim($reason);
+        \WHMCS\Database\Capsule::table(self::TABLE)
+            ->where("whmcs_service_id", $whmcsServiceId)
+            ->update([
+                "seized_reason" => ($clean === null || $clean === "")
+                    ? null
+                    : substr($clean, 0, self::SEIZED_REASON_MAX),
+                "updated_at" => date("Y-m-d H:i:s"),
+            ]);
     }
 
     /** Map a WHMCS domainstatus to the customer-facing service status. */

@@ -386,30 +386,31 @@ def _find(payload: dict):
 
 
 def usage_summary(service_id: int, payload: dict or None = None) -> dict:
-    """Customer-safe usage summary (docs/05 §5.1)."""
-    from core.models_generated import TrafficPeriodUsage, TrafficMonthlyUsage
-    from django.db.models import Sum
+    """Customer-safe usage summary (docs/05 §5.1).
+
+    Round 3 (2026-12-01, remaining traffic): used bytes come from the
+    SAME single source of truth as the panel serializer
+    (services_common.used_bytes_for_service_id, also behind
+    service_to_dict's used_bytes/remaining_bytes) — the previous code
+    read ``period.bytes_total``, a column TrafficPeriodUsage does not
+    have, so it silently fell back to adjust_bytes only and understated
+    usage. Remaining is purchased − used, never below zero. The
+    resolved traffic basis (traffic_basis) rides along so the WHMCS
+    admin + customer views show WHICH basis the numbers were
+    calculated on, like the panel popup. The Gb fields stay for
+    backwards compatibility; the byte-exact fields are authoritative.
+    """
+    from core.services_common import used_bytes_for_service_id
+    from core.services_services import resolve_traffic_basis
 
     svc = Services.objects.filter(id=service_id).first()
     if svc is None:
         raise ValueError("service not found")
 
-    period = (TrafficPeriodUsage.objects
-              .filter(service_id=service_id, closed_at__isnull=True)
-              .order_by("-period_end").first())
-    if period is None:
-        monthly = (TrafficMonthlyUsage.objects
-                   .filter(service_id=service_id)
-                   .aggregate(total=Sum("bytes_total")))
-        used_bytes = int(monthly["total"] or 0)
-        period_start = svc.period_start
-        period_end = svc.period_end
-    else:
-        used_bytes = int(period.adjust_bytes or 0) + int(period.bytes_total or 0) if hasattr(period, "bytes_total") else int(period.adjust_bytes or 0)
-        period_start = svc.period_start
-        period_end = svc.period_end
-
+    used_bytes = used_bytes_for_service_id(service_id)
     quota = svc.monthly_quota_bytes or 0
+    period_start = svc.period_start
+    period_end = svc.period_end
     return {
         "publicId": svc.public_id,
         "periodStart": period_start.isoformat() if period_start else None,
@@ -417,6 +418,10 @@ def usage_summary(service_id: int, payload: dict or None = None) -> dict:
         "quotaGb": round(quota / 1024 ** 3, 2),
         "usedGb": round(used_bytes / 1024 ** 3, 2),
         "remainingGb": round(max(0, quota - used_bytes) / 1024 ** 3, 2),
+        "quotaBytes": quota,
+        "usedBytes": used_bytes,
+        "remainingBytes": max(0, quota - used_bytes),
+        "traffic_basis": resolve_traffic_basis(svc),
         "usedPercent": round(used_bytes * 100 / quota, 1) if quota else 0,
         "restrictionLabel": svc.restriction_state.title(),
         "lastUpdated": timezone.now().isoformat(),

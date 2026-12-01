@@ -118,11 +118,24 @@ export function useCappedList<T extends HTMLElement>(rows: number, itemCount: nu
   return { ref, style }
 }
 
-/** Dashboard layout (widgets round, user 2026-11-30): the six widgets
- * are draggable to reorder (mouse drag on the grip), resizable with the
- * mouse (corner handle sets width/height) and collapsible; the layout
- * persists per admin via GET/PUT /dashboard/layout, with a localStorage
- * fallback when the backend has no layout yet. */
+/** Dashboard layout (widgets round, user 2026-11-30; round 3 item 6,
+ * 2026-12-01): the six widgets are draggable to reorder, resizable
+ * with the mouse and collapsible; the layout persists per admin via
+ * GET/PUT /dashboard/layout, with a localStorage fallback when the
+ * backend has no layout yet.
+ *
+ * Drag + resize are POINTER-based, not HTML5 drag-and-drop: HTML5 DnD
+ * never fires from synthetic mouse events and does not exist on touch
+ * at all (the admin checks everything on his phone), so the grip drag
+ * and the corner resize both listen for pointerdown/move/up on window
+ * and resolve the drop target with elementFromPoint.
+ *
+ * Sizes follow the backend contract (services_round3.dashboard_layout_put):
+ * `w` is the grid-column span (1 or 2) and `h` is pixels. The old
+ * frontend sent pixel widths (w: 400) which the backend rejects with
+ * 400 — and because every persist sends the whole layout, one resize
+ * then broke ALL later persistence (collapse/reorder included). The
+ * resize drag still shows live pixel feedback, but commits a span. */
 const LAYOUT_KEY = 'autods.dashboard.layout'
 
 function defaultLayout(): DashboardLayout {
@@ -133,39 +146,64 @@ export function useDashboardLayout() {
   const server = useLiveQuery<DashboardLayout>('/dashboard/layout', defaultLayout())
   const [override, setOverride] = useState<DashboardLayout | null>(null)
   const [draggedId, setDraggedId] = useState<string | null>(null)
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null)
   const serverLayout = server.data.order.length > 0 ? server.data : defaultLayout()
   // The server layout wins on first load; afterwards the local override
   // (from a drag / resize / collapse in this session) wins, so a live
   // poll tick cannot undo a drag the admin just made.
   const layout = override ?? serverLayout
+  // Refs mirror the state the pointer handlers close over: a drag's
+  // window listeners are attached on pointerdown and must read the
+  // layout / dragged id as of pointerup, not as of pointerdown.
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
+  const draggedIdRef = useRef<string | null>(null)
   const persist = (next: DashboardLayout) => {
     setOverride(next)
     try { window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(next)) } catch { /* non-browser */ }
     void apiPut('/dashboard/layout', next).catch(() => undefined)
   }
   const moveWidget = (id: string, targetId: string) => {
+    const current = layoutRef.current
     if (id === targetId) return
-    const order = layout.order.filter((entry) => entry !== id)
+    const order = current.order.filter((entry) => entry !== id)
     const at = order.indexOf(targetId)
     order.splice(at < 0 ? order.length : at, 0, id)
-    persist({ ...layout, order })
+    persist({ ...current, order })
   }
   const setSize = (id: string, size: { w?: number; h?: number }, commit: boolean) => {
-    const next = { ...layout, sizes: { ...layout.sizes, [id]: size } }
+    const current = layoutRef.current
+    const next = { ...current, sizes: { ...current.sizes, [id]: size } }
     if (commit) persist(next)
     else setOverride(next)
   }
   const setCollapsed = (id: string, collapsed: boolean) => {
-    persist({ ...layout, collapsed: { ...layout.collapsed, [id]: collapsed } })
+    const current = layoutRef.current
+    persist({ ...current, collapsed: { ...current.collapsed, [id]: collapsed } })
   }
   return {
     layout,
     draggedId,
-    onDragStart: (id: string) => setDraggedId(id),
-    onDragEnd: () => setDraggedId(null),
-    onDropOn: (targetId: string) => {
-      if (draggedId) moveWidget(draggedId, targetId)
+    dropTargetId,
+    onDragStart: (id: string) => {
+      draggedIdRef.current = id
+      setDraggedId(id)
+    },
+    onDragOverWidget: (targetId: string) => {
+      if (targetId === draggedIdRef.current) return
+      setDropTargetId((prev) => (prev === targetId ? prev : targetId))
+    },
+    onDragEnd: () => {
+      draggedIdRef.current = null
       setDraggedId(null)
+      setDropTargetId(null)
+    },
+    onDropOn: (targetId: string) => {
+      const dragged = draggedIdRef.current
+      draggedIdRef.current = null
+      setDraggedId(null)
+      setDropTargetId(null)
+      if (dragged) moveWidget(dragged, targetId)
     },
     moveWidget,
     setSize,
@@ -175,11 +213,38 @@ export function useDashboardLayout() {
 
 export type DashboardLayoutApi = ReturnType<typeof useDashboardLayout>
 
-/** One dashboard widget shell: drag grip (reorder), collapse toggle
- * and a mouse resize handle in the corner. Width/height come from the
- * persisted layout; the resize handle measures with real mouse deltas
- * (clientX/clientY), so a Playwright mouse drag changes the geometry. */
-export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSizeChange, onDragStart, onDragEnd, onDropOn, children }: {
+/** Widget id of the section under a pointer position, or null: the
+ * section itself carries data-testid="widget-<id>"; the grip / resize
+ * / collapse children carry longer testids, so the selector must be
+ * the section element, not any [data-testid^="widget-"] descendant. */
+function widgetIdAtPoint(clientX: number, clientY: number): string | null {
+  const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null
+  const section = el?.closest?.('section[data-testid^="widget-"]') as HTMLElement | null
+  const testId = section?.getAttribute('data-testid')
+  return testId ? testId.replace(/^widget-/, '') : null
+}
+
+/** Grid-column span for a dragged pixel width: wider than one column
+ * (plus a little slack) spans two, otherwise one. Measured off the
+ * live grid so it follows the real column width at any viewport; in
+ * jsdom (no layout) the grid reports 0 columns wide, so any positive
+ * drag spans two. */
+function spanForWidth(wPx: number, shell: HTMLElement | null): 1 | 2 {
+  const grid = shell?.parentElement
+  if (!grid) return wPx > 600 ? 2 : 1
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(/\s+/).filter(Boolean).length || 1
+  const colW = grid.clientWidth / cols
+  return wPx > colW * 1.1 ? 2 : 1
+}
+
+/** One dashboard widget shell: drag grip (pointer reorder), collapse
+ * toggle and a pointer resize handle in the corner. The persisted size
+ * is the backend's span model (w: 1|2 columns, h: pixels); while a
+ * resize drag is in flight the shell shows live pixel feedback, and
+ * pointerup commits the span. The drag target under the pointer gets
+ * an inline dashed outline and the dragged shell goes translucent —
+ * inline styles only, styles.css is owned elsewhere. */
+export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSizeChange, onDragStart, onDragEnd, onDropOn, onDragOverWidget, children }: {
   id: DashboardWidgetId
   title: string
   icon?: ReactNode
@@ -190,56 +255,92 @@ export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSiz
   onDragStart: (id: string) => void
   onDragEnd: () => void
   onDropOn: (targetId: string) => void
+  onDragOverWidget: (targetId: string) => void
   children: ReactNode
 }) {
   const { lang } = useApp()
   const collapsed = layout.layout.collapsed[id] ?? false
   const size = layout.layout.sizes[id]
-  const sizeRef = useRef(size)
-  sizeRef.current = size
-  const onResizeMouseDown = (event: React.MouseEvent) => {
+  const shellRef = useRef<HTMLElement | null>(null)
+  // Live pixel size during a resize drag (cleared on pointerup, when
+  // the span commits). Kept local: the persisted layout never sees
+  // pixel widths, which the backend rejects.
+  const [dragSize, setDragSize] = useState<{ w: number; h: number } | null>(null)
+  const onGripPointerDown = (event: React.PointerEvent) => {
+    // No native drag / text selection: the pointer drag owns the move.
+    event.preventDefault()
+    onDragStart(id)
+    const onMove = (ev: PointerEvent) => {
+      const target = widgetIdAtPoint(ev.clientX, ev.clientY)
+      if (target) onDragOverWidget(target)
+    }
+    const end = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      // Commit against the widget under the pointer at release; a
+      // release over empty space just ends the drag.
+      const target = widgetIdAtPoint(ev.clientX, ev.clientY)
+      if (target) onDropOn(target)
+      else onDragEnd()
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
+  const onResizePointerDown = (event: React.PointerEvent) => {
     event.preventDefault()
     event.stopPropagation()
+    const rect = shellRef.current?.getBoundingClientRect()
+    // jsdom reports a 0 rect (no layout): fall back to the old
+    // 400x300 start size so the drag math still works there.
+    const startW = rect && rect.width > 0 ? rect.width : 400
+    const startH = rect && rect.height > 0 ? rect.height : 300
     const startX = event.clientX
     const startY = event.clientY
-    const startW = size?.w ?? 400
-    const startH = size?.h ?? 300
     let current = { w: startW, h: startH }
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       current = {
         w: Math.min(900, Math.max(280, startW + (ev.clientX - startX))),
         h: Math.min(800, Math.max(180, startH + (ev.clientY - startY))),
       }
-      onSizeChange(id, current, false)
+      setDragSize(current)
     }
     const onUp = () => {
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-      onSizeChange(id, current, true)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      setDragSize(null)
+      onSizeChange(id, { w: spanForWidth(current.w, shellRef.current), h: Math.round(current.h) }, true)
     }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
   }
   const style: CSSProperties = {}
-  if (size?.w) style.width = `${size.w}px`
-  if (size?.h) style.height = `${size.h}px`
+  if (dragSize) {
+    style.width = `${dragSize.w}px`
+    style.height = `${dragSize.h}px`
+  } else {
+    if (size?.w) style.gridColumn = `span ${size.w}`
+    if (size?.h) style.height = `${size.h}px`
+  }
+  if (layout.draggedId === id) style.opacity = 0.55
+  if (layout.dropTargetId === id) style.outline = '2px dashed currentColor'
   return (
     <section
+      ref={shellRef}
       data-testid={testId ?? `widget-${id}`}
       className="glass-card chart-card widget-shell"
       style={Object.keys(style).length ? style : undefined}
-      onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => { event.preventDefault(); onDropOn(id) }}
     >
       <div className="widget-shell-head">
         <span
           className="widget-drag-handle"
           data-testid={`widget-drag-${id}`}
-          draggable
           title={t(lang, 'widgetDrag')}
           aria-label={t(lang, 'widgetDrag')}
-          onDragStart={(event) => { event.dataTransfer?.setData('text/plain', id); onDragStart(id) }}
-          onDragEnd={onDragEnd}
+          onPointerDown={onGripPointerDown}
         >
           <GripVertical size={16} aria-hidden="true" />
         </span>
@@ -266,7 +367,7 @@ export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSiz
         role="separator"
         aria-label={t(lang, 'widgetResize')}
         title={t(lang, 'widgetResize')}
-        onMouseDown={onResizeMouseDown}
+        onPointerDown={onResizePointerDown}
       />
     </section>
   )

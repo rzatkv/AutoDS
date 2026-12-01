@@ -54,6 +54,7 @@ from core.models_generated import (
     TrafficPeriodUsage,
     TrafficRawUsage,
 )
+from core.phase3_services import log_system
 from core.phase4_services import ensure_period, evaluate_alerts
 from core.services_common import (  # noqa: F401  (_singleton/_configured/_enc re-exported)
     ServicesError,
@@ -73,6 +74,7 @@ from core.services_services import (
     MANUAL_WHMCS_ID_BASE,
     get_device_by_uuid,
     get_service_by_uuid_or_id,
+    nfsen_server_for_service,
 )
 
 TIMESTAMP_WINDOW = 300  # ±300 s, same as the inbound WHMCS scheme (D-06)
@@ -367,6 +369,8 @@ def customer_create(data, admin=None):
         whmcs_client_id=int(client_id),
         whmcs_user_id=whmcs_user_id,
         customer_type=data.get("customer_type") or "unknown",
+        # Round 3 (2026-12-01, traffic basis cascade).
+        traffic_basis=data.get("traffic_basis") or "both",
         display_name=name,
         email=(data.get("email") or "").strip() or None,
         mobile_enc=encrypt(mobile.encode("utf-8")) if mobile else None,
@@ -397,6 +401,10 @@ def customer_update(customer, data):
         customer.whmcs_user_id = whmcs_user_id
     if "customer_type" in data:
         customer.customer_type = data["customer_type"]
+    if "traffic_basis" in data:
+        # Round 3 (2026-12-01, traffic basis cascade): the customer's
+        # own basis, or 'inherit_group' for the customer's group.
+        customer.traffic_basis = data["traffic_basis"]
     customer.save()
     return customer
 
@@ -483,6 +491,8 @@ def customer_group_out(group):
         "description": group.description,
         "action_id": policy.id if policy else None,
         "action_type": policy.action if policy else None,
+        # Round 3 (2026-12-01, traffic basis cascade).
+        "traffic_basis": getattr(group, "traffic_basis", None) or "both",
     }
 
 
@@ -493,7 +503,8 @@ def customer_group_create(data, admin=None):
     if CustomerGroups.objects.filter(name=name).exists():
         raise ServicesError("customer group name already exists", 409)
     group = CustomerGroups.objects.create(
-        name=name, description=(data.get("description") or "")[:500])
+        name=name, description=(data.get("description") or "")[:500],
+        traffic_basis=data.get("traffic_basis") or "both")
     if data.get("action_id") is not None or data.get("action_type"):
         assign_action_to_customer_group(
             group, data.get("action_id"), data.get("action_type"))
@@ -511,6 +522,9 @@ def customer_group_update(group, data):
         group.name = name
     if "description" in data:
         group.description = (data.get("description") or "")[:500]
+    if "traffic_basis" in data:
+        # Round 3 (2026-12-01, traffic basis cascade).
+        group.traffic_basis = data["traffic_basis"]
     group.save()
     if data.get("action_id") is not None or data.get("action_type"):
         assign_action_to_customer_group(
@@ -1494,10 +1508,56 @@ def run_webhook_cycle_if_due(http_post=None, force=False):
     return result
 
 
+def _real_pull_available():
+    """Can the REAL NfSen puller run? It needs (a) paramiko installed
+    for the SSH transport and (b) at least one active service whose
+    NfSen server has stored SSH credentials (the NfSen host
+    registered as a device with its username/password — that is what
+    makes a configured server a REAL one the puller can talk to).
+    Returns (available, reason): the reason names exactly what is
+    missing, so the mock fallback below can log it honestly."""
+    try:
+        import paramiko  # noqa: F401
+    except ImportError:
+        return False, ("paramiko is not installed in this backend, so "
+                       "the SSH transport for the real NfSen puller is "
+                       "unavailable")
+    from core.services_services import resolve_nfsen_ssh_credentials
+
+    for svc in Services.objects.filter(
+            status="active", archived_at__isnull=True):
+        server, _device = nfsen_server_for_service(svc)
+        if server is not None and resolve_nfsen_ssh_credentials(server) is not None:
+            return True, ""
+    return False, ("no active service has an NfSen server with stored "
+                   "SSH credentials — register the NfSen host as a "
+                   "device with its SSH username/password to enable "
+                   "the real puller")
+
+
 def run_nfsen_pull_if_due(force=False, now=None):
     cfg = sync_settings()
     if not force and not _cycle_due(cfg.last_pull_at):
         return {"due": False, "skipped": True, "source": "mock"}
+    # Core spec (2026-12-01) beat wiring: the REAL puller
+    # (pull_nfsen_for_all_services — nfdump over SSH, with the quota
+    # trigger wired in) runs when a real NfSen server is configured
+    # AND paramiko is available; otherwise the existing mock cycle
+    # runs and says so plainly — the demo keeps showing mock numbers
+    # clearly marked as mock, and no shell is ever executed on the
+    # mock path.
+    available, reason = _real_pull_available()
+    if available:
+        from core.services_services import pull_nfsen_for_all_services
+
+        result = pull_nfsen_for_all_services(now=now)
+        result["due"] = True
+        return result
     result = nfsen_pull_cycle(now=now)
     result["due"] = True
+    result["real_pull_unavailable_reason"] = reason
+    log_system("info", "beat",
+               "NfSen pull ran the MOCK cycle: " + reason + " — usage "
+               "numbers are simulated and no shell was executed",
+               {"source": "mock"})
     return result

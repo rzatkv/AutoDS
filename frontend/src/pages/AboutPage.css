@@ -1,0 +1,213 @@
+/* About page (rebuild 2026-12-01): mirrors the LicenseManagerPro About
+   look — hero card + pill tab strip + one glass card per tab, centered
+   in a max-width 880px column. All colours come from the theme
+   variables in styles.css — no hard-coded colours, so both languages
+   and both themes render correctly. The tab panel is the only
+   scrolling region; the hero + tabs stay fixed. */
+
+.about-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.about-hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 28px;
+  margin: 0 auto 20px;
+  max-width: 880px;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.about-logo {
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+}
+
+.about-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.about-hero-text h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.about-version {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.about-description {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Pill tab strip — same family as the Settings tabs. Wraps on narrow
+   screens, so all four tabs stay reachable at every width. */
+.about-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 auto 20px;
+  max-width: 880px;
+  width: 100%;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.about-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.about-tab:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.about-tab.active {
+  background: var(--accent-gradient);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: var(--shadow);
+}
+
+.about-tab svg {
+  flex-shrink: 0;
+}
+
+.about-tab-panel {
+  max-width: 880px;
+  margin: 0 auto;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.about-card {
+  padding: 20px;
+  text-align: start;
+}
+
+.about-card h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.about-card p {
+  color: var(--muted);
+  /* The GitHub URL is one unbroken word: without a wrap opportunity
+     it overflows the card's edge at 412px. Long words break only when
+     they would otherwise overflow; normal prose is unaffected. */
+  overflow-wrap: anywhere;
+}
+
+.about-card a {
+  overflow-wrap: anywhere;
+}
+
+.about-whats-new {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text);
+}
+
+.about-info-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.about-info-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.about-info-list dt {
+  color: var(--muted);
+}
+
+.about-info-list dd {
+  margin: 0;
+  color: var(--text);
+}
+
+.about-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.about-link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+
+.about-link-button:hover {
+  text-decoration: underline;
+}
+
+.about-credit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 560px) {
+  .about-hero {
+    flex-direction: column;
+    text-align: center;
+    padding: 20px;
+  }
+
+  .about-version {
+    justify-content: center;
+  }
+
+  .about-hero-text h1 {
+    font-size: 24px;
+  }
+}

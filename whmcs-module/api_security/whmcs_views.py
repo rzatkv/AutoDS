@@ -319,3 +319,221 @@ def _sso_admin_for_key(key_row):
     return Admin.objects.filter(
         is_active=True, deleted_at__isnull=True
     ).order_by("id").first()
+
+
+# ------------------------------------------- round 3: module list endpoints --
+#
+# The WHMCS module's service-settings dropdowns (service group, router
+# device, interface) are fed from the panel, HMAC-signed like every
+# other module call (AutodsClient). The module caches the lists locally
+# (ModuleSettings KV) and falls back to manual fields when the panel is
+# unreachable — so these endpoints are read-only, admin-only in the
+# HMAC sense, and carry no customer data and no secrets.
+
+
+@require_http_methods(["GET"])
+@csrf_exempt
+def whmcs_service_groups(request):
+    """List the panel's service groups for the WHMCS module's
+    service-group dropdown. Only active, non-deleted groups, ordered
+    by name. Each row carries the group's explicit traffic basis, so
+    the module can show what the choice means for the cascade."""
+    try:
+        verify_request(request, "GET", request.path, b"")
+        from core.models import ServiceGroup
+
+        groups = ServiceGroup.objects.filter(
+            deleted_at__isnull=True, is_active=True).order_by("name")
+        return JsonResponse({"service_groups": [
+            {"id": g.id, "name": g.name, "description": g.description,
+             "traffic_basis": getattr(g, "traffic_basis", None) or "both"}
+            for g in groups]})
+    except AutoDSApiError as e:
+        from api_security.whmcs_verify import api_error_response
+
+        return api_error_response(e)
+
+
+@require_http_methods(["GET"])
+@csrf_exempt
+def whmcs_devices(request):
+    """List the panel's devices with their known interfaces for the
+    WHMCS module's router-device / interface dropdowns. Interfaces
+    come from NetworkInterfaces (ifname + stored ifIndex, if known);
+    a device with no recorded interfaces returns an empty list and
+    the module falls back to a manual interface field. The router is
+    identified by NAME (that is what the module's router_device
+    stores), with mgmt_ip shown for disambiguation."""
+    try:
+        verify_request(request, "GET", request.path, b"")
+        from core.models_generated import Devices, NetworkInterfaces
+        from core.services_services import ip_str
+
+        devices = Devices.objects.filter(
+            deleted_at__isnull=True, is_active=True).order_by("name")
+        rows = []
+        for dev in devices:
+            seen = {}
+            for row in (NetworkInterfaces.objects.filter(device_id=dev)
+                        .order_by("ifname").values("ifname", "ifindex")):
+                seen.setdefault(row["ifname"], row["ifindex"])
+            rows.append({
+                "name": dev.name,
+                "mgmt_ip": ip_str(dev.mgmt_ip),
+                "mgmt_port": int(dev.mgmt_port or 22),
+                "interfaces": [
+                    {"ifname": name, "ifindex": idx}
+                    for name, idx in seen.items()],
+            })
+        return JsonResponse({"devices": rows})
+    except AutoDSApiError as e:
+        from api_security.whmcs_verify import api_error_response
+
+        return api_error_response(e)
+
+
+@require_http_methods(["POST"])
+@csrf_exempt
+def whmcs_service_service_group(request, service_id: int):
+    """Set (or clear) the service group of one WHMCS service, so the
+    module's dropdown choice feeds the panel's traffic-basis cascade.
+    Body: {"service_group_id": <int|null>}. The service is found by
+    WHMCS service id. Setting a group uses the panel's
+    one-group-per-service rule (group_add_member); null removes the
+    membership. Returns the stored group + the service's resolved
+    traffic basis after the change."""
+    try:
+        body = _read_body(request)
+        info = verify_request(request, "POST", request.path, body)
+        data = info.get("payload") or {}
+        group_id = data.get("service_group_id")
+        from core.models import ServiceGroup, ServiceGroupMember
+        from core.models_generated import Services
+        from core.services_round import RoundError, group_add_member
+        from core.services_services import resolve_traffic_basis
+
+        svc = Services.objects.filter(whmcs_service_id=int(service_id)).first()
+        if svc is None:
+            raise AutoDSApiError(404, "service not found")
+        group = None
+        if group_id in (None, "", 0):
+            ServiceGroupMember.objects.filter(service_id=svc.id).delete()
+        else:
+            try:
+                group_id = int(group_id)
+            except (TypeError, ValueError):
+                raise AutoDSApiError(400, "service_group_id must be an integer")
+            group = ServiceGroup.objects.filter(
+                id=group_id, deleted_at__isnull=True, is_active=True).first()
+            if group is None:
+                raise AutoDSApiError(400, "service group not found")
+            try:
+                group_add_member(group, svc)
+            except RoundError as exc:
+                raise AutoDSApiError(422, str(exc))
+        return JsonResponse({
+            "service_group_id": group.id if group else None,
+            "service_group_name": group.name if group else None,
+            "traffic_basis": resolve_traffic_basis(svc),
+        })
+    except AutoDSApiError as e:
+        from api_security.whmcs_verify import api_error_response
+
+        return api_error_response(e)
+
+
+@require_http_methods(["GET"])
+@csrf_exempt
+def whmcs_service_admin(request, service_id: int):
+    """Admin-only HMAC view for the WHMCS module (core spec item 7):
+    the full service record via service_to_dict — INCLUDING
+    seized_reason — so the module can sync it via
+    ServiceRecords::setSeizedReason().
+
+    HMAC headers ONLY: unlike whmcs_service / whmcs_usage there is
+    NO SSO-bearer fallback here, so a customer-scoped token can
+    never open this endpoint. The service is found by WHMCS service
+    id, like the other module routes.
+    """
+    try:
+        verify_request(request, "GET", request.path, b"")
+        from core.models_generated import Services
+        from core.services_services import service_to_dict
+
+        svc = Services.objects.filter(whmcs_service_id=int(service_id)).first()
+        if svc is None:
+            raise AutoDSApiError(404, "service not found")
+        return JsonResponse(service_to_dict(svc))
+    except AutoDSApiError as e:
+        from api_security.whmcs_verify import api_error_response
+
+        return api_error_response(e)
+
+
+@require_http_methods(["POST"])
+@csrf_exempt
+def whmcs_provision(request, service_id: int):
+    """HMAC provision for the WHMCS module's «راه اندازی سرویس»
+    button (core spec step 3–4). The service is found by WHMCS
+    service id. The body may carry the filled-in service data
+    (interface_on_device, router_device, shaped_bandwidth_mbps,
+    ip_range, interface_type) — applied to the panel service record
+    first, then the provision runs: Shape set and != 0 runs the
+    Shape shell on the router over SSH (full output in the execution
+    log); Shape 0/unset provisions without running any shell.
+    Returns the operation ref + the provision result."""
+    try:
+        body = _read_body(request)
+        info = verify_request(request, "POST", request.path, body)
+        data = info.get("payload") or {}
+        from core.models_generated import Services
+        from core.services_services import (
+            ServicesError,
+            patch_service,
+            provision_service,
+        )
+
+        svc = Services.objects.filter(whmcs_service_id=int(service_id)).first()
+        if svc is None:
+            raise AutoDSApiError(404, "service not found")
+        fields = {}
+        for key in ("interface_on_device", "router_device", "ip_range"):
+            if data.get(key) not in (None, ""):
+                fields[key] = str(data[key])
+        if data.get("shaped_bandwidth_mbps") is not None:
+            try:
+                shape = float(data["shaped_bandwidth_mbps"])
+            except (TypeError, ValueError):
+                raise AutoDSApiError(
+                    400, "shaped_bandwidth_mbps must be a number")
+            if shape < 0:
+                raise AutoDSApiError(
+                    400, "shaped_bandwidth_mbps must be >= 0")
+            fields["shaped_bandwidth_mbps"] = int(shape)
+        if data.get("interface_type") in (
+                "port-channel", "vlan", "ethernet"):
+            fields["interface_type"] = data["interface_type"]
+        if fields:
+            try:
+                svc = patch_service(svc, fields, admin=None)
+            except ServicesError as exc:
+                raise AutoDSApiError(422, str(exc))
+        try:
+            result = provision_service(svc, admin=None)
+        except ServicesError as exc:
+            raise AutoDSApiError(503, str(exc))
+        payload = {
+            "operation_id": result["operation"]["operation_id"],
+            "status": result["operation"]["status"],
+            "status_url": result["operation"]["status_url"],
+            "provisioned": result["provisioned"],
+            "shell_executed": result["shell_executed"],
+            "execution_id": result["execution_id"],
+        }
+        if info.get("idempotency"):
+            store_idempotent_response(info["idempotency"], body, payload)
+        return JsonResponse(payload)
+    except AutoDSApiError as e:
+        from api_security.whmcs_verify import api_error_response
+
+        return api_error_response(e)

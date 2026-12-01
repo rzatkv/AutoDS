@@ -13,3 +13,4 @@ PyYAML==6.0.2
 openapi-spec-validator==0.7.2
 inflection==0.5.1
 uritemplate==4.2.0
+paramiko==5.1.0

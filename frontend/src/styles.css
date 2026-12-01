@@ -399,7 +399,7 @@ input, button, select, textarea {
 .form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .form-group label, .form-label { color: var(--muted); font-size: 14px; font-weight: 600; }
 .form-group input, .form-group select, .form-group textarea {
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -408,6 +408,8 @@ input, button, select, textarea {
   font-family: inherit;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
+/* The shared padding above resets the global chevron room — restore it. */
+.form-group select { padding-inline-end: 36px; }
 .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
   outline: none;
   border-color: var(--accent);
@@ -450,7 +452,12 @@ table {
   color: var(--text);
   border: 1px solid var(--glass-border);
   border-radius: 20px;
-  overflow: hidden;
+  /* overflow: clip (not hidden): same rounded-corner clipping, but it
+     does NOT create a scroll container, so position: sticky on the
+     row-action cells (phones, item 13) actually sticks. With hidden,
+     the table itself becomes the sticky constraint box and the cells
+     never move. */
+  overflow: clip;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   box-shadow: var(--shadow);
@@ -505,7 +512,13 @@ td.actions-cell { min-width: 148px; }
   .btn-compact { padding: 3px 4px; font-size: 11px; }
   /* Wide tables keep a readable minimum width and scroll inside
      their wrapper (modal tables included). */
+  /* Default floor for every table (item 13, round 3): tables without
+     their own rule used to squeeze to container width on phones and
+     break host names / IDs mid-token. 560px keeps columns readable;
+     the table scrolls inside .table-wrap, the page never does. */
+  .table-wrap > table { min-width: 560px; }
   .table-wrap > table[data-testid="services-table"],
+  .table-wrap > table[data-testid="devices-table"],
   .table-wrap > table[data-testid="routers-table"],
   .table-wrap > table[data-testid="nfsen-table"],
   .table-wrap > table[data-testid="templates-table"],
@@ -516,6 +529,21 @@ td.actions-cell { min-width: 148px; }
   .table-wrap > table[data-testid="group-members-table"] { min-width: 520px; }
   .table-wrap > table[data-testid="policy-steps-table"],
   .table-wrap > table[data-testid="policy-assignments-table"] { min-width: 440px; }
+  /* Row-action column stays pinned while a wide table scrolls inside
+     its wrapper (item 13, round 3): on a phone the actions column is
+     the last column, so in RTL it starts off-viewport left and the
+     per-row buttons (e.g. Shells) are unreachable without scrolling.
+     Sticky + solid background keeps the buttons visible at any scroll
+     position; scoped to phones so desktop layout is untouched. */
+  .table-wrap > table th.actions-cell,
+  .table-wrap > table td.actions-cell {
+    position: sticky;
+    inset-inline-end: 0;
+    z-index: 2;
+    background: var(--surface);
+    border-inline-start: 1px solid var(--border);
+  }
+  .table-wrap > table th.actions-cell { background: var(--surface-2); }
 }
 
 /* ------------------------------------------------------------------ toolbar / search / chips */
@@ -532,11 +560,49 @@ td.actions-cell { min-width: 148px; }
 }
 .search-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
+/* ------------------------------------------------------------------ global select (round 3, item 5)
+ * EVERY <select> in the app shares the template look — glass surface,
+ * 14px radius, accent focus ring — not just the toolbar / form-group
+ * ones. appearance:none + a custom chevron replaces the bare native
+ * arrow; the chevron uses currentColor so it follows both themes.
+ * The scoped .toolbar / .form-group rules below keep their own
+ * padding/border values but must NOT use the `background` shorthand
+ * (it would wipe this background-image) and must keep the
+ * padding-inline-end room for the chevron. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  padding-inline-end: 36px;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  max-width: 100%;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+[dir="rtl"] select { background-position: left 12px center; }
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+select:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Native dropdown list (dark theme renders unreadable OS-default
+   options without this). */
+select option { background-color: var(--surface); color: var(--text); }
+
 /* Toolbar selects and date inputs share the form-control look
  * (glass surface, 14px radius, accent focus ring) — bare native
  * selects looked unstyled next to the search input (LMP parity). */
 .toolbar select, .toolbar input[type="date"] {
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -545,6 +611,8 @@ td.actions-cell { min-width: 148px; }
   font-family: inherit;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
+/* The shared padding above resets the global chevron room — restore it. */
+.toolbar select { padding-inline-end: 36px; }
 .toolbar select:focus, .toolbar input[type="date"]:focus {
   outline: none;
   border-color: var(--accent);
@@ -560,7 +628,7 @@ td.actions-cell { min-width: 148px; }
   padding: 8px 16px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--glass);
   color: var(--text);
   font-size: 14px;
   font-weight: 600;
@@ -576,6 +644,11 @@ td.actions-cell { min-width: 148px; }
   border-color: transparent;
   box-shadow: 0 6px 16px rgba(109, 93, 246, 0.35);
 }
+/* .perm-chip itself lives in settings.css, which loads AFTER this file,
+   so the glass inactive background needs the extra .chip-list scope to
+   win at equal-or-higher specificity (round 3, item 4: same pill look
+   for the Roles permissions + captcha-model multi-selects). */
+.chip-list .perm-chip { background: var(--glass); }
 
 /* ------------------------------------------------------------------ cards / stats */
 /* .chart-card: 20px radius (not the 24px glass-card
@@ -651,7 +724,7 @@ td.actions-cell { min-width: 148px; }
 .settings-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 20px; flex-shrink: 0; min-width: 0; }
 .settings-tab {
   padding: 10px 18px; border-radius: 999px; border: 1px solid var(--border);
-  background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 600;
+  background: var(--glass); color: var(--muted); font-size: 14px; font-weight: 600;
   cursor: pointer; transition: all 0.2s ease;
 }
 .settings-tab:hover { border-color: var(--accent); color: var(--text); }
@@ -660,7 +733,10 @@ td.actions-cell { min-width: 148px; }
   color: var(--on-accent); border-color: transparent; box-shadow: var(--shadow);
 }
 @media (max-width: 640px) {
-  .settings-tabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  /* Scroll affordance (item 13, round 3): the strip scrolls
+     horizontally on phones — fade the edge where more tabs hide. */
+  .settings-tabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
+  [dir="rtl"] .settings-tabs { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
   .settings-tab { flex: 0 0 auto; }
 }
 .muted-text { color: var(--muted); font-size: 14px; }
@@ -1311,9 +1387,14 @@ td.actions-cell { min-width: 148px; }
 .cal-chip {
   flex: 1; padding: 6px 4px; font-size: 13px; font-weight: 600;
   border-radius: 999px; border: 1px solid var(--border);
-  background: var(--surface); color: var(--text); cursor: pointer; box-shadow: none;
+  background: var(--glass); color: var(--text); cursor: pointer; box-shadow: none;
 }
-.cal-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cal-chip.active {
+  background: var(--accent-gradient);
+  background-color: var(--accent);
+  border-color: transparent; color: #fff;
+  box-shadow: 0 6px 16px rgba(109, 93, 246, 0.35);
+}
 .cal-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); margin-bottom: 2px; }
 .cal-weekday { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding: 4px 0; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
@@ -1861,17 +1942,21 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 }
 .docs-tab {
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--glass);
   color: var(--text);
   border-radius: 999px;
   padding: 8px 18px;
   font-size: 0.95rem;
+  font-weight: 600;
   cursor: pointer;
 }
+.docs-tab:hover { border-color: var(--accent); }
 .docs-tab.active {
   background: var(--accent-gradient);
+  background-color: var(--accent);
   color: #fff;
   border-color: transparent;
+  box-shadow: 0 6px 16px rgba(109, 93, 246, 0.35);
 }
 .docs-subtabs {
   display: flex;
@@ -1976,12 +2061,15 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 }
 .docs-pager button {
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--glass);
   color: var(--text);
-  border-radius: 8px;
+  border-radius: 999px;
   padding: 6px 16px;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
 }
+.docs-pager button:hover:not(:disabled) { border-color: var(--accent); }
 .docs-pager button:disabled {
   opacity: 0.45;
   cursor: default;

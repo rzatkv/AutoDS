@@ -133,4 +133,24 @@ describe('header calendar popover', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId('calendar-popover')).not.toBeInTheDocument())
   })
+
+  it('regression (round 3, item 15): the popover max-height is clamped to the visible viewport', async () => {
+    // Root cause: the panel's cap was a fixed `max-height: 80vh` that
+    // ignored the panel's top offset and the mobile browser chrome, so
+    // on short phones the date converter extended past the visible
+    // viewport (converter button bottom 663px in a 640px viewport).
+    // The component now clamps maxHeight to innerHeight - top - 8.
+    // jsdom lays out nothing (button rect is 0), so this guards the
+    // clamp itself; the Playwright probe
+    // (e2e/calendar-popover-phone.probe.spec.ts) asserts the real
+    // converter position at 412x640 and 360x640.
+    await openPopover()
+    const panel = screen.getByTestId('calendar-popover')
+    expect(panel.style.maxHeight).not.toBe('')
+    expect(Number.parseInt(panel.style.maxHeight, 10)).toBeLessThanOrEqual(window.innerHeight)
+    expect(Number.parseInt(panel.style.maxHeight, 10)).toBeGreaterThan(0)
+    // The converter must be part of the rendered panel.
+    expect(screen.getByTestId('calendar-convert')).toBeInTheDocument()
+    expect(screen.getByTestId('calendar-converter-year')).toBeInTheDocument()
+  })
 })

@@ -692,11 +692,17 @@ describe('formatBytes', () => {
     expect(screen.getByTestId('services-table')).toHaveTextContent('320.0 GB')
   })
 
-  it('shows formatted bytes in the NfSen table', async () => {
+  it('shows the NfSen servers table (name, host, port, status)', async () => {
     await renderWithTable('nfsen', 'nfsen-table')
     chooseLanguage('en')
-    expect(screen.getByTestId('nfsen-table')).toHaveTextContent('128.0 GB')
-    expect(screen.getByTestId('nfsen-table')).toHaveTextContent('76.8 GB')
+    const table = screen.getByTestId('nfsen-table')
+    expect(table).toHaveTextContent('lab-src-01')
+    expect(table).toHaveTextContent('127.0.0.1')
+    expect(table).toHaveTextContent('2055')
+    // The old per-source traffic column is gone (it was mock-derived):
+    // the table lists servers only, no formatted byte totals.
+    expect(table).not.toHaveTextContent('128.0 GB')
+    expect(table).not.toHaveTextContent('76.8 GB')
   })
 })
 

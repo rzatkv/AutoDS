@@ -4,16 +4,19 @@ import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
+import { basisLabel } from './ServicesPage'
 import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 type GroupRow = {
   id: number; name: string; description: string; action_type: string; member_count: number
+  /** Traffic basis (round 3, 2026-12-01): the group's explicit basis. */
+  traffic_basis?: 'download' | 'upload' | 'both'
 }
 
 const ACTION_TYPES = ['notify', 'throttle', 'suspend', 'resume'] as const
 
-type GroupForm = { name: string; description: string; action_type: string }
+type GroupForm = { name: string; description: string; action_type: string; traffic_basis: 'download' | 'upload' | 'both' }
 
 /** Customer groups (widgets round): popup add/edit/delete + action
  * assignment per group. Source: CRUD /customer-groups. */
@@ -22,17 +25,17 @@ export function CustomerGroupsPage() {
   const groups = useLiveQuery<{ groups: GroupRow[] }>('/customer-groups', { groups: [] })
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<GroupRow | null>(null)
-  const [form, setForm] = useState<GroupForm>({ name: '', description: '', action_type: 'notify' })
+  const [form, setForm] = useState<GroupForm>({ name: '', description: '', action_type: 'notify', traffic_basis: 'both' })
   const [deleteTarget, setDeleteTarget] = useState<GroupRow | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   function openCreate() {
     setEditing(null)
-    setForm({ name: '', description: '', action_type: 'notify' })
+    setForm({ name: '', description: '', action_type: 'notify', traffic_basis: 'both' })
     setFormOpen(true)
   }
   function openEdit(group: GroupRow) {
     setEditing(group)
-    setForm({ name: group.name, description: group.description, action_type: group.action_type })
+    setForm({ name: group.name, description: group.description, action_type: group.action_type, traffic_basis: group.traffic_basis ?? 'both' })
     setFormOpen(true)
   }
   async function save() {
@@ -83,6 +86,7 @@ export function CustomerGroupsPage() {
                     <th scope="col">{t(lang, 'groupName')}</th>
                     <th scope="col">{t(lang, 'description')}</th>
                     <th scope="col">{t(lang, 'serviceGroupActionType')}</th>
+                    <th scope="col">{t(lang, 'trafficBasis')}</th>
                     <th scope="col">{t(lang, 'members')}</th>
                     <th scope="col"><span className="sr-only">{t(lang, 'details')}</span></th>
                   </tr>
@@ -93,6 +97,7 @@ export function CustomerGroupsPage() {
                       <td>{group.name}</td>
                       <td>{group.description}</td>
                       <td>{group.action_type}</td>
+                      <td data-testid={`customer-group-basis-${group.id}`}>{basisLabel(group.traffic_basis ?? 'both', lang)}</td>
                       <td>{group.member_count}</td>
                       <td className="actions-cell">
                         <button type="button" data-testid={`customer-group-edit-${group.id}`}
@@ -130,6 +135,15 @@ export function CustomerGroupsPage() {
                 {ACTION_TYPES.map((action) => (
                   <option key={action} value={action}>{action}</option>
                 ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="customer-group-basis">{t(lang, 'trafficBasis')}</label>
+              <select id="customer-group-basis" data-testid="customer-group-basis" value={form.traffic_basis}
+                onChange={(event) => setForm({ ...form, traffic_basis: event.target.value as GroupForm['traffic_basis'] })}>
+                <option value="both">{t(lang, 'basisBoth')}</option>
+                <option value="download">{t(lang, 'basisDownload')}</option>
+                <option value="upload">{t(lang, 'basisUpload')}</option>
               </select>
             </div>
             <div className="modal-actions">

@@ -28,6 +28,12 @@ urlpatterns = [
          name="phase5-services-change-package"),
     path("services/<str:service_id>/apply-policy", v.service_apply_policy,
          name="phase5-services-apply-policy"),
+    path("services/<str:service_id>/provision", v.service_provision,
+         name="phase5-services-provision"),
+    path("services/<str:service_id>/release", v.service_release,
+         name="phase5-services-release"),
+    path("services/<str:service_id>/quota-check", v.service_quota_check,
+         name="phase5-services-quota-check"),
     path("services/<str:service_id>/usage/hourly", v.service_usage_series,
          {"granularity": "hourly"}, name="phase5-services-usage-hourly"),
     path("services/<str:service_id>/usage/daily", v.service_usage_series,
@@ -57,7 +63,18 @@ urlpatterns = [
          name="phase5-reports-peak-analysis"),
     path("reports/export", v.report_export_view, name="phase5-reports-export"),
     path("devices", v.devices_list, name="phase5-devices-list"),
+    # Round 3: connection test. The ad-hoc route MUST precede the
+    # generic detail route — otherwise "test-connection" would match
+    # <str:device_id> and 404 as an unknown device.
+    path("devices/test-connection", v.device_test_connection_adhoc,
+         name="phase5-devices-test-connection-adhoc"),
+    path("devices/<str:device_id>/test-connection", v.device_test_connection,
+         name="phase5-devices-test-connection"),
     path("devices/<str:device_id>", v.device_detail, name="phase5-devices-detail"),
     path("nfsen-sources/<str:source_id>/health", v.nfsen_source_health,
          name="phase5-nfsen-source-health"),
+    # Round 3 (2026-12-01, traffic basis cascade): the system-wide
+    # default basis a service with no explicit basis resolves from.
+    path("settings/default-traffic-basis", v.default_traffic_basis_view,
+         name="phase5-settings-default-traffic-basis"),
 ]

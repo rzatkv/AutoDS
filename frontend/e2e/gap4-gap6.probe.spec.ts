@@ -99,9 +99,15 @@ test('GAP 6: Actions list page buttons navigate to shells and templates', async 
   await page.getByTestId('device-actions-manage-templates').click()
   await expect(page.getByTestId('templates-table')).toBeVisible()
   await page.goto(base + '/#/device-actions')
+  await expect(page.getByTestId('device-actions-table')).toBeVisible()
+  // Round 3 tabbed the page (policies is the default tab): the template
+  // manage buttons live on the templates tab.
+  await page.getByTestId('device-actions-tab-templates').click()
   await expect(page.getByTestId('device-actions-template-manage-1')).toBeVisible()
   await page.getByTestId('device-actions-template-manage-1').click()
-  await expect(page.getByTestId('templates-table')).toBeVisible()
+  // Round 3 (C2): manage opens the full edit modal, it no longer
+  // navigates away to the templates page.
+  await expect(page.getByTestId('device-actions-template-manage-modal')).toBeVisible()
 })
 
 test('GAP 6: per-device Shells button opens the modal; add/edit/delete work', async ({ page }) => {

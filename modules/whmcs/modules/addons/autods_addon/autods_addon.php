@@ -113,6 +113,58 @@ function autods_addon_client(): ?AutodsClient
     }
 }
 
+/**
+ * Resolve a posted service-group id to its panel name, from the
+ * cached/live panel list (round 3, 2026-12-01). The name is never
+ * trusted from the posted form. Returns "" when the id is blank or
+ * the panel list is unavailable — the panel push below refreshes the
+ * stored name from the panel's own answer.
+ */
+function autods_addon_group_name_for_id(?AutodsClient $client, string $groupId): string
+{
+    $groupId = trim($groupId);
+    if ($groupId === "" || (int)$groupId <= 0) {
+        return "";
+    }
+    foreach (AutodsPanelLists::serviceGroups($client) as $group) {
+        if ((int)($group["id"] ?? 0) === (int)$groupId) {
+            return (string)($group["name"] ?? "");
+        }
+    }
+    return "";
+}
+
+/**
+ * Best-effort push of the chosen service group to the panel
+ * (POST /whmcs/services/<id>/service-group) so the traffic-basis
+ * cascade sees it (round 3, 2026-12-01). The local record always
+ * holds the choice; a panel failure only appends a notice — the save
+ * itself never fails for it. On success the stored group name is
+ * refreshed from the panel's answer. Returns "" on success/skipped,
+ * else a short notice suffix (leading space included).
+ */
+function autods_addon_push_service_group(int $serviceId, string $postedGroupId): string
+{
+    $postedGroupId = trim($postedGroupId);
+    $client = autods_addon_client();
+    if ($client === null) {
+        return " (Panel not configured — the service group is saved locally only; re-save when the panel is back.)";
+    }
+    try {
+        $response = $client->call("POST", "/whmcs/services/{$serviceId}/service-group",
+            ["service_group_id" => $postedGroupId === "" ? null : (int)$postedGroupId], null, 10);
+        $name = (string)($response["service_group_name"] ?? "");
+        if ($name !== "") {
+            AutodsServiceRecords::updateFields($serviceId, ["service_group_name" => $name]);
+        }
+        return "";
+    } catch (\Throwable $e) {
+        AutodsModuleLog::log("errors", "Service-group push to the panel failed",
+            $serviceId, null, ["error" => Redact::text($e->getMessage())]);
+        return " (Panel could not be reached — the service group is saved locally; re-save when the panel is back.)";
+    }
+}
+
 /** Handle addon POSTs (service save, package CRUD, currency/VAT settings). */
 function autods_addon_handle_post(string $action): string
 {
@@ -125,6 +177,16 @@ function autods_addon_handle_post(string $action): string
                 AutodsServiceRecords::createForService($serviceId, $clientId,
                     (string)($_POST["package"] ?? ""));
                 $notice = "Service record created.";
+                // Round 3: a group chosen at creation is stored + pushed
+                // like an edit (the panel cascade needs it from day one).
+                if (array_key_exists("service_group_id", $_POST) && (string)$_POST["service_group_id"] !== "") {
+                    AutodsServiceRecords::updateFields($serviceId, [
+                        "service_group_id" => (string)$_POST["service_group_id"],
+                        "service_group_name" => autods_addon_group_name_for_id(
+                            autods_addon_client(), (string)$_POST["service_group_id"]),
+                    ]);
+                    $notice .= autods_addon_push_service_group($serviceId, (string)$_POST["service_group_id"]);
+                }
             } elseif ($serviceId > 0) {
                 $updated = AutodsServiceRecords::updateFields($serviceId, [
                     "interface_name" => $_POST["interface_name"] ?? "",
@@ -132,12 +194,25 @@ function autods_addon_handle_post(string $action): string
                     "ip_range" => $_POST["ip_range"] ?? "",
                     "interface_type" => $_POST["interface_type"] ?? "",
                     "status" => $_POST["status"] ?? "",
+                    // Admin-only (round 3): the seized reason, shown on the
+                    // addon Services page only, never to the customer.
+                    "seized_reason" => $_POST["seized_reason"] ?? "",
                     "shaped_bandwidth_mbps" => $_POST["shaped_bandwidth_mbps"] ?? "",
                     "shape_type" => $_POST["shape_type"] ?? "",
+                    // Round 3: the service group (panel dropdown). The
+                    // group name is resolved from the panel list at save
+                    // (never trusted from the posted form); the panel
+                    // push below refreshes it from the panel's answer.
+                    "service_group_id" => $_POST["service_group_id"] ?? "",
+                    "service_group_name" => autods_addon_group_name_for_id(
+                        autods_addon_client(), (string)($_POST["service_group_id"] ?? "")),
                 ]);
                 AutodsModuleLog::log("actions", "Service record updated by admin",
                     $serviceId, $clientId > 0 ? $clientId : null);
                 $notice = "Service record saved.";
+                // Service group: feed the panel basis cascade (round 3) —
+                // best effort only; a panel failure never fails the save.
+                $notice .= autods_addon_push_service_group($serviceId, (string)($_POST["service_group_id"] ?? ""));
                 // Shape box filled? Check the device and apply when missing.
                 if ($updated && $updated->shaped_bandwidth_mbps !== null
                     && (float)$updated->shaped_bandwidth_mbps > 0 && !empty($updated->shape_type)) {
@@ -238,6 +313,7 @@ function autods_addon_output($vars)
     require_once $lib . "TrafficRecords.php";
     require_once $lib . "ShapeCheck.php";
     require_once $lib . "StatusLabels.php";
+    require_once $lib . "PanelLists.php";
     require_once $lib . "WebhookDeliveries.php";
     require_once $lib . "WebhookReceiver.php";
     require_once $lib . "WebhookSender.php";

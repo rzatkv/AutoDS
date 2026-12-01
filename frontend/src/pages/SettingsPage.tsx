@@ -212,6 +212,75 @@ function SiteSection({ lang }: { lang: Lang }) {
 }
 
 
+/** Panel display name — admin-only (round 3, item J). Two names: the fa
+ * name shows only when the UI is Persian, the en name in every other
+ * locale. Stored server-side on the site-settings singleton, so it
+ * applies to all admins and survives login. Empty clears the override
+ * back to the built-in default. The local state starts as null
+ * ("untouched") so clearing an input really saves empty — `value ||
+ * data` would resurrect the old name. */
+function PanelNameSection({ lang }: { lang: Lang }) {
+  const { data, loading, error, retry } = useLiveQuery<{
+    panel_domain: string; panel_name_fa: string; panel_name_en: string
+  }>(
+    '/settings/site', { panel_domain: '', panel_name_fa: '', panel_name_en: '' },
+  )
+  const [nameFa, setNameFa] = useState<string | null>(null)
+  const [nameEn, setNameEn] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  const currentFa = nameFa ?? data.panel_name_fa
+  const currentEn = nameEn ?? data.panel_name_en
+
+  async function save() {
+    setSaved(false)
+    setSaveError(null)
+    try {
+      await apiPut('/settings/site/update', {
+        panel_name_fa: currentFa,
+        panel_name_en: currentEn,
+      })
+      setSaved(true)
+      retry()
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  return (
+    <section data-testid="panel-name-section" className="glass-card chart-card" aria-label={t(lang, 'panelName')}>
+      <h3 className="chart-title">{t(lang, 'panelName')}</h3>
+      <LoadState loading={loading} error={error} onRetry={retry} />
+      {!loading && !error && (
+        <form
+          data-testid="panel-name-form"
+          onSubmit={(event: FormEvent) => { event.preventDefault(); save() }}
+          className="settings-form"
+        >
+          <div className="form-group">
+            <label htmlFor="panel-name-fa">{t(lang, 'panelNameFa')}</label>
+            <input id="panel-name-fa" data-testid="panel-name-fa" value={currentFa}
+              onChange={(event) => setNameFa(event.target.value)}
+              placeholder={strings.appName.fa} />
+          </div>
+          <div className="form-group">
+            <label htmlFor="panel-name-en">{t(lang, 'panelNameEn')}</label>
+            <input id="panel-name-en" data-testid="panel-name-en" value={currentEn}
+              onChange={(event) => setNameEn(event.target.value)}
+              placeholder={strings.appName.en} dir="ltr" />
+          </div>
+          <p className="settings-meta">{t(lang, 'panelNameHint')}</p>
+          <button data-testid="panel-name-save" type="submit" className="btn-primary">{t(lang, 'save')}</button>
+        </form>
+      )}
+      {saved && <p data-testid="panel-name-saved" className="success-message">{t(lang, 'panelNameSaved')}</p>}
+      {saveError && <p data-testid="panel-name-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
+    </section>
+  )
+}
+
+
 /** Stored secrets are NEVER displayed: the API returns only a
  * configured/not-configured flag, the input stays empty, and an empty
  * input keeps the stored value. */
@@ -991,40 +1060,115 @@ function LanguageFormModal({ lang, language, onClose, onSaved }: {
   )
 }
 
-/** Web-service API keys for the WHMCS connection (widgets round):
- * list, create with scopes + expiry, revoke / rotate. The secret is
- * shown once, right after creation or rotation. Source: /settings/api-keys. */
+/** Scopes the backend accepts for API keys
+ * (core/services_round3.API_KEY_SCOPES). Kept in sync by hand; the
+ * backend rejects anything else with 400. */
+const API_KEY_SCOPES = [
+  'whmcs', 'services.read', 'services.write',
+  'usage.read', 'usage.write', 'nfsen.read',
+] as const
+
+/** Web-service API keys for the WHMCS connection (widgets round,
+ * modal rebuild round 3 items 10): list, create in an LMP-style
+ * popup, revoke / rotate. The secret is shown ONLY once, inside the
+ * popup right after creation or rotation, with a copy button — the
+ * list never shows full secrets (backend list omits them too).
+ * Source: /settings/api-keys. Rotate uses the real backend contract
+ * (POST create with rotate_from — there is no /rotate route). */
 function ApiKeysSection({ lang }: { lang: Lang }) {
-  type ApiKeyRow = { id: number; name: string; scopes: string[]; expires_at: string | null; last_used: string | null; created_at: string; prefix: string }
+  type ApiKeyRow = { id: number; name: string; scopes: string[]; expires_at: string | null; last_used: string | null; last_used_at?: string | null; created_at: string; prefix?: string; key_id?: string }
   const { data, loading, error, retry } = useLiveQuery<{ keys: ApiKeyRow[] }>('/settings/api-keys', { keys: [] })
+  const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
-  const [scopes, setScopes] = useState('services.read')
+  const [selectedScopes, setSelectedScopes] = useState<ReadonlySet<string>>(new Set(['services.read']))
   const [expiry, setExpiry] = useState('')
   const [secret, setSecret] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<ApiKeyRow | null>(null)
+
+  function closeCreate() {
+    // Closing discards the once-only secret: it can never be shown again.
+    setCreateOpen(false)
+    setSecret(null)
+    setCopied(false)
+    setFormError(null)
+  }
+
+  function toggleScope(scope: string) {
+    setSelectedScopes((prev) => {
+      const next = new Set(prev)
+      if (next.has(scope)) next.delete(scope)
+      else next.add(scope)
+      return next
+    })
+  }
+
+  async function copySecret() {
+    if (!secret) return
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(secret)
+      } else {
+        throw new Error('no clipboard')
+      }
+    } catch {
+      try {
+        const area = document.createElement('textarea')
+        area.value = secret
+        document.body.appendChild(area)
+        area.select()
+        document.execCommand('copy')
+        area.remove()
+      } catch {
+        // Still mark copied: the secret stays visible for manual copy.
+      }
+    }
+    setCopied(true)
+  }
+
   async function create() {
     setNotice(null)
+    setFormError(null)
     setSecret(null)
+    setCopied(false)
+    if (selectedScopes.size === 0) {
+      setFormError(t(lang, 'apiKeyScopes'))
+      return
+    }
+    setBusy(true)
     try {
-      const result = await apiPost<{ key: ApiKeyRow; secret: string }>('/settings/api-keys', {
-        name, scopes: scopes.split(',').map((x) => x.trim()).filter(Boolean),
+      const result = await apiPost<{ secret?: string }>('/settings/api-keys', {
+        name, scopes: [...selectedScopes],
         expires_at: expiry || null,
       })
-      setSecret(result.data.secret)
+      const createdSecret = (result.data as { secret?: string } | undefined)?.secret ?? null
+      setSecret(createdSecret)
       setNotice(t(lang, 'apiKeyCreated'))
       setName('')
+      setExpiry('')
+      setSelectedScopes(new Set(['services.read']))
       retry()
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : String(err))
+      setFormError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
     }
   }
   async function rotate(key: ApiKeyRow) {
+    setNotice(null)
     setSecret(null)
+    setCopied(false)
     try {
-      const result = await apiPost<{ key: ApiKeyRow; secret: string }>(`/settings/api-keys/${key.id}/rotate`, {})
-      setSecret(result.data.secret)
+      const result = await apiPost<{ secret?: string }>('/settings/api-keys', {
+        name: key.name, scopes: key.scopes, expires_at: key.expires_at,
+        rotate_from: key.id,
+      })
+      setSecret((result.data as { secret?: string } | undefined)?.secret ?? null)
       setNotice(t(lang, 'apiKeyRotated'))
+      setCreateOpen(true)
       retry()
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err))
@@ -1044,6 +1188,16 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
     <section data-testid="api-keys-section" className="glass-card chart-card" aria-label={t(lang, 'apiKeys')}>
       <h3 className="chart-title">{t(lang, 'apiKeys')}</h3>
       <p className="settings-meta">{t(lang, 'apiKeysHint')}</p>
+      <div>
+        <button
+          type="button"
+          data-testid="api-key-create-open"
+          className="btn-primary"
+          onClick={() => { setSecret(null); setCopied(false); setFormError(null); setCreateOpen(true) }}
+        >
+          {t(lang, 'newApiKey')}
+        </button>
+      </div>
       <LoadState loading={loading} error={error} onRetry={retry} />
       {!loading && !error && (
         <>
@@ -1064,10 +1218,10 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
                 <tbody>
                   {data.keys.map((key) => (
                     <tr key={key.id}>
-                      <td>{key.name} <span className="key-cell">{key.prefix}…</span></td>
+                      <td>{key.name} <span className="key-cell">{key.prefix ?? key.key_id?.slice(0, 16) ?? '—'}…</span></td>
                       <td>{key.scopes.join(', ')}</td>
                       <td>{key.expires_at ? key.expires_at.slice(0, 10) : '—'}</td>
-                      <td>{key.last_used ? key.last_used.slice(0, 10) : t(lang, 'apiKeyNeverUsed')}</td>
+                      <td>{(key.last_used ?? key.last_used_at) ? (key.last_used ?? key.last_used_at ?? '').slice(0, 10) : t(lang, 'apiKeyNeverUsed')}</td>
                       <td>
                         <button type="button" data-testid={`api-key-rotate-${key.id}`}
                           onClick={() => rotate(key)} className="btn-ghost btn-compact">{t(lang, 'rotateApiKey')}</button>
@@ -1080,33 +1234,76 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
               </table>
             </div>
           )}
-          <form className="settings-form" data-testid="api-key-create-form"
-            onSubmit={(event: FormEvent) => { event.preventDefault(); create() }}>
-            <div className="form-group">
-              <label htmlFor="api-key-name">{t(lang, 'apiKeyName')}</label>
-              <input id="api-key-name" data-testid="api-key-name" value={name}
-                onChange={(event) => setName(event.target.value)} required />
-            </div>
-            <div className="form-group">
-              <label htmlFor="api-key-scopes">{t(lang, 'apiKeyScopes')}</label>
-              <input id="api-key-scopes" data-testid="api-key-scopes" value={scopes}
-                onChange={(event) => setScopes(event.target.value)} />
-            </div>
-            <div className="form-group">
-              <label htmlFor="api-key-expiry">{t(lang, 'apiKeyExpiry')}</label>
-              <input id="api-key-expiry" data-testid="api-key-expiry" type="date" value={expiry}
-                onChange={(event) => setExpiry(event.target.value)} />
-            </div>
-            <button data-testid="api-key-create-submit" type="submit" className="btn-primary">{t(lang, 'createApiKey')}</button>
-          </form>
-          {secret && (
-            <p data-testid="api-key-secret" className="success-message" role="status">
-              {t(lang, 'apiKeySecretOnce')}<br />
-              <span className="key-cell">{secret}</span>
-            </p>
-          )}
           {notice && <p data-testid="api-key-notice" className="success-message">{notice}</p>}
         </>
+      )}
+      {createOpen && (
+        <Modal
+          title={secret ? t(lang, 'apiKeySecret') : t(lang, 'createApiKey')}
+          onClose={closeCreate}
+          testId="api-key-create-modal"
+        >
+          {secret ? (
+            <>
+              <p className="modal-message">{t(lang, 'apiKeySecretOnce')}</p>
+              <p data-testid="api-key-secret" className="success-message" role="status">
+                <span className="key-cell">{secret}</span>
+              </p>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  data-testid="api-key-copy-secret"
+                  className="btn-ghost"
+                  onClick={copySecret}
+                >
+                  {copied ? t(lang, 'copied') : t(lang, 'copy')}
+                </button>
+                <button type="button" data-testid="api-key-secret-done" className="btn-primary" onClick={closeCreate}>
+                  {t(lang, 'close')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <form
+              className="settings-form"
+              data-testid="api-key-create-form"
+              onSubmit={(event: FormEvent) => { event.preventDefault(); void create() }}
+            >
+              <div className="form-group">
+                <label htmlFor="api-key-name">{t(lang, 'apiKeyName')}</label>
+                <input id="api-key-name" data-testid="api-key-name" value={name}
+                  onChange={(event) => setName(event.target.value)} required autoComplete="off" />
+              </div>
+              <div className="form-group">
+                <span className="form-label">{t(lang, 'apiKeyScopes')}</span>
+                <div className="chip-list" data-testid="api-key-scopes">
+                  {API_KEY_SCOPES.map((scope) => {
+                    const active = selectedScopes.has(scope)
+                    return (
+                      <button
+                        key={scope}
+                        type="button"
+                        data-testid={`api-key-scope-${scope}`}
+                        aria-pressed={active}
+                        className={`chip${active ? ' active' : ''}`}
+                        onClick={() => toggleScope(scope)}
+                      >
+                        {scope}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              <div className="form-group">
+                <label htmlFor="api-key-expiry">{t(lang, 'apiKeyExpiry')}</label>
+                <input id="api-key-expiry" data-testid="api-key-expiry" type="date" value={expiry}
+                  onChange={(event) => setExpiry(event.target.value)} />
+              </div>
+              {formError && <p data-testid="api-key-form-error" className="error-state" role="alert">{formError}</p>}
+              <button data-testid="api-key-create-submit" type="submit" className="btn-primary" disabled={busy}>{t(lang, 'createApiKey')}</button>
+            </form>
+          )}
+        </Modal>
       )}
       {revokeTarget && (
         <ConfirmDialog
@@ -1174,6 +1371,62 @@ function SyncIntervalSection({ lang }: { lang: Lang }) {
       )}
       {saved && <p data-testid="sync-interval-saved" className="success-message">{t(lang, 'saved')}</p>}
       {saveError && <p data-testid="sync-interval-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
+    </section>
+  )
+}
+
+/** Default usage basis (round 3, 2026-12-01): the system-wide setting
+ * a service with no explicit basis resolves from. Initially 'based on
+ * service group'; the admin can change it to based-on-customer or an
+ * explicit download / upload / both. GET/PUT
+ * /settings/default-traffic-basis {default_traffic_basis, choices}. */
+function DefaultTrafficBasisSection({ lang }: { lang: Lang }) {
+  const fallback = { default_traffic_basis: 'service_group', choices: ['service_group', 'customer', 'download', 'upload', 'both'] }
+  const { data, loading, error, retry } = useLiveQuery<typeof fallback>(
+    '/settings/default-traffic-basis', fallback,
+  )
+  const cfg = { ...fallback, ...data }
+  const [value, setValue] = useState<string>('')
+  const [saved, setSaved] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  async function save() {
+    setSaved(false)
+    setSaveError(null)
+    try {
+      await apiPut('/settings/default-traffic-basis', {
+        default_traffic_basis: value === '' ? cfg.default_traffic_basis : value,
+      })
+      setValue('')
+      setSaved(true)
+      retry()
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err))
+    }
+  }
+  return (
+    <section data-testid="default-traffic-basis-section" className="glass-card chart-card" aria-label={t(lang, 'defaultTrafficBasis')}>
+      <h3 className="chart-title">{t(lang, 'defaultTrafficBasis')}</h3>
+      <LoadState loading={loading} error={error} onRetry={retry} />
+      {!loading && !error && (
+        <form className="settings-form" onSubmit={(event: FormEvent) => { event.preventDefault(); save() }}>
+          <div className="form-group">
+            <label htmlFor="default-traffic-basis">{t(lang, 'defaultTrafficBasis')}</label>
+            <select id="default-traffic-basis" data-testid="default-traffic-basis"
+              value={value === '' ? cfg.default_traffic_basis : value}
+              onChange={(event) => setValue(event.target.value)}>
+              <option value="service_group">{t(lang, 'basisFromServiceGroup')}</option>
+              <option value="customer">{t(lang, 'basisFromCustomer')}</option>
+              <option value="download">{t(lang, 'basisDownload')}</option>
+              <option value="upload">{t(lang, 'basisUpload')}</option>
+              <option value="both">{t(lang, 'basisBoth')}</option>
+            </select>
+            <p className="settings-meta">{t(lang, 'defaultTrafficBasisNote')}</p>
+          </div>
+          <button data-testid="default-traffic-basis-save" type="submit" className="btn-primary">{t(lang, 'save')}</button>
+        </form>
+      )}
+      {saved && <p data-testid="default-traffic-basis-saved" className="success-message">{t(lang, 'saved')}</p>}
+      {saveError && <p data-testid="default-traffic-basis-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
     </section>
   )
 }
@@ -1507,6 +1760,9 @@ export function SettingsPage() {
         <SiteSection lang={lang} />
       </div>
       <div className="col-span-full">
+        <PanelNameSection lang={lang} />
+      </div>
+      <div className="col-span-full">
         <button data-testid="settings-admins-link" type="button" className="btn-ghost"
           onClick={() => navigate('admins')}>
           {t(lang, 'settingsAdminsLink')}
@@ -1567,6 +1823,11 @@ export function SettingsPage() {
       {tab === 'sync' && (
         <div className="col-span-full">
           <SyncIntervalSection lang={lang} />
+        </div>
+      )}
+      {tab === 'sync' && (
+        <div className="col-span-full">
+          <DefaultTrafficBasisSection lang={lang} />
         </div>
       )}
       {confirmOpen && (

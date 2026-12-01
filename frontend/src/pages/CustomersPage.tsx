@@ -3,7 +3,9 @@ import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { formatBytes, t } from '../i18n'
+import type { TrafficBasisResolved } from '../mockData'
 import { EmptyState, LoadState, PageIntro } from './shared'
+import { basisLabel, resolvedFromLabel } from './ServicesPage'
 import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 
@@ -12,12 +14,15 @@ export type CustomerRow = {
   full_name: string; email: string; mobile: string; status: string
   service_count: number; total_quota_bytes: number; used_bytes: number
   used_percent: number; created_at: string
+  /** Traffic basis (round 3, 2026-12-01): the customer's own setting —
+   * download / upload / both / inherit from the customer group. */
+  traffic_basis?: 'download' | 'upload' | 'both' | 'inherit_group'
 }
 
-type CustomerForm = { full_name: string; email: string; mobile: string; whmcs_user_id: string; status: string }
+type CustomerForm = { full_name: string; email: string; mobile: string; whmcs_user_id: string; status: string; traffic_basis: 'download' | 'upload' | 'both' | 'inherit_group' }
 
 function emptyForm(): CustomerForm {
-  return { full_name: '', email: '', mobile: '', whmcs_user_id: '', status: 'active' }
+  return { full_name: '', email: '', mobile: '', whmcs_user_id: '', status: 'active', traffic_basis: 'both' }
 }
 
 function formOf(customer: CustomerRow): CustomerForm {
@@ -26,6 +31,7 @@ function formOf(customer: CustomerRow): CustomerForm {
     email: customer.email, mobile: customer.mobile || '',
     whmcs_user_id: String(customer.whmcs_user_id ?? customer.whmcs_client_id ?? ''),
     status: customer.status,
+    traffic_basis: customer.traffic_basis ?? 'both',
   }
 }
 
@@ -52,6 +58,7 @@ export function CustomersPage() {
         public_id: string; package: string; status: string
         monthly_quota_bytes: number; used_bytes: number; used_percent: number
         service_group: string | null
+        traffic_basis?: TrafficBasisResolved
       }>
     }) | null
   }>(selectedId === null ? '' : `/customers/${selectedId}`, { customer: null })
@@ -80,6 +87,7 @@ export function CustomersPage() {
         full_name: form.full_name, email: form.email, mobile: form.mobile,
         whmcs_user_id: form.whmcs_user_id ? Number(form.whmcs_user_id) : undefined,
         status: form.status,
+        traffic_basis: form.traffic_basis,
       }
       if (editing) {
         await apiPut(`/customers/${editing.id}`, body)
@@ -150,6 +158,7 @@ export function CustomersPage() {
                     <th scope="col">{t(lang, 'serviceCount')}</th>
                     <th scope="col">{t(lang, 'used')}</th>
                     <th scope="col">{t(lang, 'usedPercent')}</th>
+                    <th scope="col">{t(lang, 'trafficBasis')}</th>
                     <th scope="col">{t(lang, 'status')}</th>
                     <th scope="col"><span className="sr-only">{t(lang, 'details')}</span></th>
                   </tr>
@@ -164,6 +173,11 @@ export function CustomersPage() {
                       <td>{customer.service_count}</td>
                       <td className="nowrap">{formatBytes(customer.used_bytes, lang)}</td>
                       <td>{customer.used_percent}%</td>
+                      <td data-testid={`customer-basis-${customer.id}`}>
+                        {customer.traffic_basis === 'inherit_group'
+                          ? t(lang, 'basisInheritCustomerGroup')
+                          : basisLabel(customer.traffic_basis ?? 'both', lang)}
+                      </td>
                       <td>
                         <StatusPill
                           status={customer.status === 'active' ? 'active' : 'suspended'}
@@ -206,6 +220,7 @@ export function CustomersPage() {
                     <th scope="col">{t(lang, 'quota')}</th>
                     <th scope="col">{t(lang, 'used')}</th>
                     <th scope="col">{t(lang, 'usedPercent')}</th>
+                    <th scope="col">{t(lang, 'trafficBasis')}</th>
                     <th scope="col">{t(lang, 'serviceGroups')}</th>
                     <th scope="col">{t(lang, 'status')}</th>
                   </tr>
@@ -218,6 +233,9 @@ export function CustomersPage() {
                       <td className="nowrap">{formatBytes(service.monthly_quota_bytes, lang)}</td>
                       <td className="nowrap">{formatBytes(service.used_bytes, lang)}</td>
                       <td>{service.used_percent}%</td>
+                      <td title={service.traffic_basis ? resolvedFromLabel(service.traffic_basis.resolved_from, lang) : undefined}>
+                        {service.traffic_basis ? basisLabel(service.traffic_basis.basis, lang) : '—'}
+                      </td>
                       <td>{service.service_group ?? '—'}</td>
                       <td>
                         <StatusPill
@@ -266,6 +284,16 @@ export function CustomersPage() {
                 onChange={(event) => setForm({ ...form, status: event.target.value })}>
                 <option value="active">{t(lang, 'active')}</option>
                 <option value="suspended">{t(lang, 'suspended')}</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="customer-form-basis">{t(lang, 'trafficBasis')}</label>
+              <select id="customer-form-basis" data-testid="customer-form-basis" value={form.traffic_basis}
+                onChange={(event) => setForm({ ...form, traffic_basis: event.target.value as CustomerForm['traffic_basis'] })}>
+                <option value="both">{t(lang, 'basisBoth')}</option>
+                <option value="download">{t(lang, 'basisDownload')}</option>
+                <option value="upload">{t(lang, 'basisUpload')}</option>
+                <option value="inherit_group">{t(lang, 'basisInheritCustomerGroup')}</option>
               </select>
             </div>
             <div className="modal-actions">

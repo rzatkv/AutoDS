@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost } from '../api'
+import { apiDelete, apiGet, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
@@ -7,7 +7,57 @@ import { type ServiceItem } from '../mockData'
 import { type Row } from './shared'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
+
+/** Policy actions the backend accepts (POLICY_ACTIONS in
+ * api_serializers_phase3.py). */
+const POLICY_ACTIONS = ['throttle', 'block_internet', 'shutdown_interface', 'custom'] as const
+
+type PolicyEditForm = { name: string; action: string; trigger: string; templateVersion: string; releaseTemplateVersion: string; isActive: boolean }
+
+function emptyPolicyEditForm(): PolicyEditForm {
+  return { name: '', action: 'throttle', trigger: '80', templateVersion: '', releaseTemplateVersion: '', isActive: true }
+}
+
+function policyEditFormOf(row: Row): PolicyEditForm {
+  return {
+    name: String(row.name ?? ''), action: String(row.action ?? 'throttle'),
+    trigger: String(row.quota_percent_trigger ?? 100),
+    templateVersion: row.template_version_id !== undefined && row.template_version_id !== null
+      ? String(row.template_version_id) : '',
+    // Core spec (user, 2026-12-01): the PAIRED release action — the
+    // template version whose shell undoes this policy's limiting action.
+    releaseTemplateVersion: row.release_template_version_id !== undefined && row.release_template_version_id !== null
+      ? String(row.release_template_version_id) : '',
+    isActive: row.is_active === true,
+  }
+}
+
+/** Release-shell options: one entry per template version (the real
+ * backend returns versions:[{id, version, status}]; the demo mock
+ * returns flat templates, where the template id is the version-id
+ * proxy). Approved versions only — a release shell runs on a live
+ * device, like any executed shell. */
+type TemplateVersionOption = { id: number; label: string }
+function releaseOptions(templates: Array<Record<string, unknown>>): TemplateVersionOption[] {
+  const options: TemplateVersionOption[] = []
+  for (const template of templates) {
+    const versions = template.versions as Array<Record<string, unknown>> | undefined
+    if (Array.isArray(versions) && versions.length > 0) {
+      for (const version of versions) {
+        if (version.status !== undefined && version.status !== 'approved') continue
+        const id = Number(version.id)
+        if (id) options.push({ id, label: `${String(template.name)} v${String(version.version ?? '')}` })
+      }
+    } else {
+      const id = Number(template.id)
+      if (id && template.status !== 'draft') {
+        options.push({ id, label: `${String(template.name)}${template.version !== undefined ? ` v${String(template.version)}` : ''}` })
+      }
+    }
+  }
+  return options
+}
 
 
 type PolicyStepRow = {
@@ -38,10 +88,48 @@ const DISPLAY_SCOPE: Record<string, ScopeKind> = {
 export function PoliciesPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ policies: Row[] }>('/policies', { policies: [] })
+  // Release-shell options for the policy edit form (core spec):
+  // template versions from GET /command-templates.
+  const templatesQuery = useLiveQuery<{ templates: Array<Record<string, unknown>> }>('/command-templates', { templates: [] })
   const [notice, setNotice] = useState<string | null>(null)
   const [disabled, setDisabled] = useState(false)
   const [disableOpen, setDisableOpen] = useState(false)
   const [selected, setSelected] = useState<Row | null>(null)
+  // Round 3 item 3 clarification: full policy CRUD on this page too —
+  // edit (PATCH /policies/<id>/update), enable/disable (POST
+  // /policies/<id>/toggle) and delete with a confirm step (DELETE
+  // /policies/<id>/delete). Core spec (2026-12-01): the edit form
+  // carries the PAIRED release-action selector
+  // (release_template_version_id) — the shell that undoes this
+  // policy's limiting action.
+  const [editing, setEditing] = useState<Row | null>(null)
+  const [editForm, setEditForm] = useState<PolicyEditForm>(emptyPolicyEditForm())
+  const [deleteTarget, setDeleteTarget] = useState<Row | null>(null)
+  async function togglePolicy(row: Row) {
+    const id = typeof row.id === 'number' ? row.id : Number(row.id)
+    if (!id) return
+    setNotice(null)
+    try {
+      await apiPost(`/policies/${id}/toggle`, { is_active: row.is_active !== true })
+      setNotice(t(lang, 'policyUpdated'))
+      retry()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
+  async function deletePolicy(row: Row) {
+    const id = typeof row.id === 'number' ? row.id : Number(row.id)
+    if (!id) return
+    setNotice(null)
+    try {
+      await apiDelete(`/policies/${id}/delete`)
+      setNotice(t(lang, 'policyDeleted'))
+      if (selected && String(selected.id) === String(id)) closeDetail()
+      retry()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
   // Exhaustion actions (2026-11-29): each policy carries an ordered,
   // configurable list of steps — notify / throttle / shell / suspend —
   // that run when a service's traffic runs out.
@@ -202,6 +290,7 @@ export function PoliciesPage() {
                     <th scope="col">{t(lang, 'action')}</th>
                     <th scope="col">{t(lang, 'threshold')}</th>
                     <th scope="col">{t(lang, 'status')}</th>
+                    <th scope="col"><span className="sr-only">{t(lang, 'details')}</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -215,6 +304,19 @@ export function PoliciesPage() {
                           status={row.is_active === true ? 'active' : 'suspended'}
                           label={t(lang, row.is_active === true ? 'enabled' : 'disable')}
                         />
+                      </td>
+                      <td className="actions-cell">
+                        <button type="button" data-testid={`policy-edit-${String(row.id)}`}
+                          onClick={(event) => { event.stopPropagation(); setEditForm(policyEditFormOf(row)); setEditing(row) }}
+                          className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
+                        <button type="button" data-testid={`policy-toggle-${String(row.id)}`}
+                          onClick={(event) => { event.stopPropagation(); togglePolicy(row) }}
+                          className="btn-ghost btn-compact">
+                          {t(lang, row.is_active === true ? 'disable' : 'enable')}
+                        </button>
+                        <button type="button" data-testid={`policy-delete-${String(row.id)}`}
+                          onClick={(event) => { event.stopPropagation(); setDeleteTarget(row) }}
+                          className="btn-ghost btn-compact"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
                       </td>
                     </tr>
                   ))}
@@ -396,6 +498,85 @@ export function PoliciesPage() {
             </p>
           )}
         </Modal>
+      )}
+      {editing && (
+        <Modal title={`${t(lang, 'editPolicy')}: ${String(editing.name)}`} onClose={() => setEditing(null)} testId="policy-edit-modal">
+          <form data-testid="policy-edit-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              setNotice(null)
+              const id = typeof editing.id === 'number' ? editing.id : Number(editing.id)
+              apiPatch(`/policies/${id}/update`, {
+                name: editForm.name, action: editForm.action,
+                quota_percent_trigger: Number(editForm.trigger),
+                template_version_id: editForm.templateVersion ? Number(editForm.templateVersion) : null,
+                release_template_version_id: editForm.releaseTemplateVersion ? Number(editForm.releaseTemplateVersion) : null,
+                is_active: editForm.isActive,
+              })
+                .then(() => { setNotice(t(lang, 'policyUpdated')); setEditing(null); retry() })
+                .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)))
+            }}>
+            <div className="form-group">
+              <label htmlFor="policy-edit-name">{t(lang, 'name')}</label>
+              <input id="policy-edit-name" data-testid="policy-edit-name"
+                value={editForm.name} onChange={(event) => setEditForm({ ...editForm, name: event.target.value })} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="policy-edit-action">{t(lang, 'shellAction')}</label>
+              <select id="policy-edit-action" data-testid="policy-edit-action"
+                value={editForm.action} onChange={(event) => setEditForm({ ...editForm, action: event.target.value })}>
+                {POLICY_ACTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="policy-edit-trigger">{t(lang, 'quotaTrigger')}</label>
+              <input id="policy-edit-trigger" data-testid="policy-edit-trigger"
+                type="number" min={1} max={100}
+                value={editForm.trigger} onChange={(event) => setEditForm({ ...editForm, trigger: event.target.value })} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="policy-edit-template-version">{t(lang, 'linkedTemplateVersion')}</label>
+              <input id="policy-edit-template-version" data-testid="policy-edit-template-version"
+                type="number" min={1} inputMode="numeric"
+                value={editForm.templateVersion} onChange={(event) => setEditForm({ ...editForm, templateVersion: event.target.value })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="policy-edit-release">{t(lang, 'linkedReleaseAction')}</label>
+              <select id="policy-edit-release" data-testid="policy-edit-release"
+                value={editForm.releaseTemplateVersion} onChange={(event) => setEditForm({ ...editForm, releaseTemplateVersion: event.target.value })}>
+                <option value="">{t(lang, 'noReleaseAction')}</option>
+                {releaseOptions(templatesQuery.data.templates).map((option) => (
+                  <option key={option.id} value={String(option.id)}>{option.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="policy-edit-active">
+                <input id="policy-edit-active" data-testid="policy-edit-active"
+                  type="checkbox" checked={editForm.isActive}
+                  onChange={(event) => setEditForm({ ...editForm, isActive: event.target.checked })} />
+                {' '}{t(lang, 'active')}
+              </label>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-ghost" onClick={() => setEditing(null)}>
+                {t(lang, 'cancel')}
+              </button>
+              <button data-testid="policy-edit-submit" type="submit" className="btn-primary">
+                {t(lang, 'save')}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {deleteTarget && (
+        <ConfirmDialog
+          title={t(lang, 'delete')}
+          message={`${t(lang, 'confirmDeletePolicy')} (${String(deleteTarget.name ?? '')})`}
+          confirmLabel={t(lang, 'delete')}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => { const target = deleteTarget; setDeleteTarget(null); deletePolicy(target) }}
+        />
       )}
       {disableOpen && (
         <ConfirmDialog

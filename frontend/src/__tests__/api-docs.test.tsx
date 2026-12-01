@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
 import { resetMockRound } from '../mockData'
+import { API_ROUTES_SNAPSHOT } from '../apiSnapshot'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
@@ -75,11 +76,30 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     expect(screen.getByTestId('docs-signing-sample').textContent).toMatch(/HMAC/i)
   })
 
+  it('auth tab: API-keys view documents create (secret-once) and revoke', async () => {
+    renderAuthed('api-docs')
+    await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
+    fireEvent.click(within(screen.getByTestId('api-docs-auth-views')).getByText('کلیدهای وب‌سرویس'))
+    const create = screen.getByTestId('docs-apikeys-create-sample')
+    expect(create.textContent).toMatch(/\/api\/v1\/settings\/api-keys/)
+    expect(create.textContent).toMatch(/scopes/)
+    expect(create.textContent).not.toMatch(/\/api\/v1\/api\/v1/)
+    // The secret is returned only in the create response — a clearly
+    // fake placeholder, never a real secret.
+    expect(screen.getByTestId('docs-apikeys-create-response').textContent).toMatch(
+      /secret-shown-once/,
+    )
+    const revoke = screen.getByTestId('docs-apikeys-delete-sample')
+    expect(revoke.textContent).toMatch(/DELETE/)
+    expect(revoke.textContent).toMatch(/api-keys\/\{key_id\}/)
+    expect(screen.getByTestId('docs-apikeys-delete-response').textContent).toMatch(/"deleted"/)
+  })
+
   it('endpoints tab: paginated, searchable, per-endpoint samples in all 5 languages', async () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
     openTab('endpoints')
-    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('196')
+    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('259')
     // jsdom viewport → 6 rows per page.
     expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(6)
     fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: 'activity-log' } })
@@ -105,12 +125,136 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(6)
   })
 
+  it('endpoints tab: round-3 routes are searchable, and the seized PATCH shows its body', async () => {
+    renderAuthed('api-docs')
+    await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
+    openTab('endpoints')
+    const search = screen.getByTestId('api-docs-search')
+    const countFor = (q: string) => {
+      fireEvent.change(search, { target: { value: q } })
+      return screen.getByTestId('api-docs-count').textContent
+    }
+    expect(countFor('provision')).toBe('2')
+    expect(countFor('test-connection')).toBe('2')
+    expect(countFor('default-traffic-basis')).toBe('2')
+    expect(countFor('panel-name')).toBe('1')
+    expect(countFor('api-keys')).toBe('3')
+    expect(countFor('action-shells')).toBe('5')
+    expect(countFor('whmcs/service-groups')).toBe('1')
+    expect(countFor('whmcs/devices')).toBe('1')
+    expect(countFor('webhooks/inbound')).toBe('1')
+    // The seized flow: PATCH /services/{service_id} carries status +
+    // seized_reason, and the response shows the resolved basis.
+    fireEvent.change(search, { target: { value: 'services/{service_id}' } })
+    const rows = screen.getAllByTestId('api-docs-route-row')
+    // Sorted by (path, method): DELETE, GET, PATCH, PUT on the bare path.
+    fireEvent.click(rows[2])
+    await waitFor(() => expect(screen.getByTestId('api-docs-endpoint-sample')).toBeInTheDocument())
+    const sample = screen.getByTestId('docs-endpoint-sample')
+    expect(sample.textContent).toMatch(/PATCH/)
+    expect(sample.textContent).toMatch(/seized_reason/)
+    expect(screen.getByTestId('docs-endpoint-response').textContent).toMatch(/resolved_from/)
+  })
+
+  it('snapshot covers every round-3 endpoint in code (no documented fiction, no silent gap)', async () => {
+    const has = (method: string, path: string) =>
+      API_ROUTES_SNAPSHOT.some((r) => r.method === method && r.path === path)
+    // Task-listed endpoints, verified against the backend URL configs.
+    const required: [string, string][] = [
+      ['POST', '/api/v1/services/{service_id}/provision'],
+      ['POST', '/api/v1/whmcs/services/{service_id}/provision'],
+      ['POST', '/api/v1/devices/{device_id}/test-connection'],
+      ['POST', '/api/v1/devices/test-connection'],
+      ['GET', '/api/v1/service-groups'],
+      ['GET', '/api/v1/whmcs/service-groups'],
+      ['GET', '/api/v1/settings/default-traffic-basis'],
+      ['PUT', '/api/v1/settings/default-traffic-basis'],
+      ['GET', '/api/v1/nfsen-sources'],
+      ['GET', '/api/v1/nfsen-sources/{source_id}/health'],
+      ['GET', '/api/v1/nfsen/consumed'],
+      ['POST', '/api/v1/policies/create'],
+      ['PATCH', '/api/v1/policies/{policy_id}/update'],
+      ['POST', '/api/v1/policies/{policy_id}/toggle'],
+      ['DELETE', '/api/v1/policies/{policy_id}/delete'],
+      ['POST', '/api/v1/command-templates/create'],
+      ['PATCH', '/api/v1/command-templates/{template_id}/update'],
+      ['POST', '/api/v1/command-templates/{template_id}/toggle'],
+      ['DELETE', '/api/v1/command-templates/{template_id}/delete'],
+      ['GET', '/api/v1/admins'],
+      ['POST', '/api/v1/admins/create'],
+      ['PUT', '/api/v1/admins/{admin_id}/update'],
+      ['DELETE', '/api/v1/admins/{admin_id}'],
+      ['GET', '/api/v1/settings/api-keys'],
+      ['POST', '/api/v1/settings/api-keys'],
+      ['DELETE', '/api/v1/settings/api-keys/{key_id}'],
+      ['GET', '/api/v1/devices/{device_id}/action-shells'],
+      ['POST', '/api/v1/devices/{device_id}/action-shells'],
+      ['PUT', '/api/v1/devices/{device_id}/action-shells/{shell_id}'],
+      ['DELETE', '/api/v1/devices/{device_id}/action-shells/{shell_id}'],
+      ['PATCH', '/api/v1/services/{service_id}'],
+      ['GET', '/api/v1/whmcs/services/{service_id}/admin'],
+      ['GET', '/api/v1/settings/panel-name'],
+      ['PUT', '/api/v1/settings/site/update'],
+      ['POST', '/api/v1/services/{service_id}/release'],
+      ['POST', '/api/v1/services/{service_id}/quota-check'],
+      ['GET', '/api/v1/dashboard/stats'],
+      ['GET', '/api/v1/dashboard/layout'],
+      ['PUT', '/api/v1/dashboard/layout'],
+      ['GET', '/api/v1/customer-groups'],
+      ['POST', '/api/v1/customer-groups'],
+      ['PUT', '/api/v1/customer-groups/{group_id}'],
+      ['DELETE', '/api/v1/customer-groups/{group_id}'],
+      ['POST', '/api/v1/customers'],
+      ['PUT', '/api/v1/customers/{customer_id}'],
+      ['DELETE', '/api/v1/customers/{customer_id}'],
+      ['POST', '/api/v1/customers/{customer_id}/actions'],
+      ['POST', '/api/v1/services/{service_id}/actions'],
+      ['POST', '/api/v1/service-groups/{group_id}/actions'],
+      ['GET', '/api/v1/traffic/purchased'],
+      ['GET', '/api/v1/traffic/records'],
+      ['GET', '/api/v1/actions/log'],
+      ['GET', '/api/v1/whmcs/devices'],
+      ['POST', '/api/v1/whmcs/services/{service_id}/service-group'],
+      ['POST', '/api/v1/whmcs/services/{service_id}/shape-check'],
+      ['GET', '/api/v1/whmcs/services/{service_id}/logs'],
+      ['GET', '/api/v1/whmcs/module/packages'],
+      ['POST', '/api/v1/whmcs/module/packages'],
+      ['PUT', '/api/v1/whmcs/module/packages/{package_id}'],
+      ['DELETE', '/api/v1/whmcs/module/packages/{package_id}'],
+      ['GET', '/api/v1/whmcs/module/settings'],
+      ['PUT', '/api/v1/whmcs/module/settings'],
+      ['GET', '/api/v1/whmcs/module/logs'],
+      ['GET', '/api/v1/settings/widgets'],
+      ['PUT', '/api/v1/settings/widgets'],
+      ['GET', '/api/v1/settings/sync-interval'],
+      ['PUT', '/api/v1/settings/sync-interval'],
+      ['GET', '/api/v1/settings/webhooks/deliveries'],
+      ['POST', '/api/v1/settings/webhooks/test-send'],
+      ['PUT', '/api/v1/settings/webhooks'],
+      ['POST', '/api/v1/webhooks/inbound'],
+    ]
+    for (const [method, path] of required) {
+      expect(has(method, path), `${method} ${path} must be in the snapshot`).toBe(true)
+    }
+    // Two pre-existing snapshot errors, fixed in this round: the
+    // template detail view is GET-only (update/delete are /update and
+    // /delete), and captcha challenge is POST, not GET.
+    expect(has('DELETE', '/api/v1/command-templates/{template_id}')).toBe(false)
+    expect(has('PATCH', '/api/v1/command-templates/{template_id}')).toBe(false)
+    expect(has('GET', '/api/v1/auth/captcha/challenge')).toBe(false)
+    expect(has('POST', '/api/v1/auth/captcha/challenge')).toBe(true)
+    // No duplicate rows.
+    const keys = API_ROUTES_SNAPSHOT.map((r) => `${r.method} ${r.path}`)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(API_ROUTES_SNAPSHOT.length).toBe(259)
+  })
+
   it('samples tab: every op renders a real body in every language', async () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
     openTab('samples')
     const opButtons = within(screen.getByTestId('api-docs-sample-ops')).getAllByRole('button')
-    expect(opButtons).toHaveLength(6)
+    expect(opButtons).toHaveLength(10)
     const expected: RegExp[] = [
       /demo@autods\.local/,
       /monthly_quota_bytes/,
@@ -118,14 +262,19 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
       /suspend/,
       /edge-router-01/,
       /\/api\/v1\/usage\/summary/,
+      /provision/,
+      /test-connection/,
+      /settings\/api-keys/,
+      /default-traffic-basis/,
     ]
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       fireEvent.click(opButtons[i])
       const sample = screen.getByTestId('docs-op-sample')
       expect(sample.textContent).toMatch(expected[i])
       expect(sample.textContent).not.toMatch(/\/api\/v1\/api\/v1/)
-      // No empty {} bodies: every write op carries real fields.
-      if (i === 1 || i === 4) {
+      // No empty {} bodies: every write op with a body carries real fields.
+      // (Provision, index 6, takes no body by design.)
+      if (i === 1 || i === 4 || i === 7 || i === 8 || i === 9) {
         expect(sample.textContent).not.toMatch(/-d '\{\}'/)
       }
       // Every language renders the same op.
@@ -171,6 +320,14 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     fireEvent.click(within(screen.getByTestId('api-docs-guide-views')).getByText('ماژول WHMCS'))
     expect(screen.getByTestId('docs-guide-whmcs-sample').textContent).toMatch(/X-AutoDS-Signature/)
     expect(screen.getByTestId('docs-guide-whmcs-sample').textContent).toMatch(/whmcs_service_id/)
+    // Round 3: the module's provision button (HMAC, same signing scheme).
+    expect(screen.getByTestId('docs-guide-whmcs-provision-sample').textContent).toMatch(
+      /X-AutoDS-Signature/,
+    )
+    expect(screen.getByTestId('docs-guide-whmcs-provision-sample').textContent).toMatch(/provision/)
+    expect(screen.getByTestId('docs-guide-whmcs-provision-sample').textContent).toMatch(
+      /shaped_bandwidth_mbps/,
+    )
     fireEvent.click(within(screen.getByTestId('api-docs-guide-views')).getByText('وب‌هوک‌ها'))
     expect(screen.getByTestId('docs-guide-webhook-payload').textContent).toMatch(/usage\.push/)
   })
@@ -181,6 +338,27 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     for (const tab of ['auth', 'endpoints', 'samples', 'webhooks', 'guides'] as const) {
       openTab(tab)
       expect(document.body.textContent).not.toMatch(NO_PRICE)
+    }
+  })
+
+  it('regression (round 3, item 12): the docs page constrains its own width so the tabs cannot blow out on a phone', async () => {
+    // Root cause: .docs-page has `margin: 0 auto`, and auto inline
+    // margins on a grid item cancel stretch sizing, so the page sized
+    // to its max-content width (longest <pre> code line, ~584px at
+    // 412px) and the Webhooks/Guides tabs spilled off-screen left in
+    // RTL with no scroll path. jsdom does no layout, so this test
+    // guards the fix itself — width: 100% restores track sizing — and
+    // the Playwright probe (e2e/api-docs-tabs.probe.spec.ts) asserts
+    // the real bounding boxes at 412px and 360px.
+    renderAuthed('api-docs')
+    await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
+    const page = screen.getByTestId('api-docs-page')
+    expect(page.style.width).toBe('100%')
+    expect(page.style.minWidth).toBe('0')
+    // The code samples must not force ancestors wide either.
+    for (const sample of screen.getAllByTestId('docs-auth-login-sample')) {
+      expect(sample.style.minWidth).toBe('0')
+      expect(sample.querySelector('pre')?.style.minWidth).toBe('0')
     }
   })
 })

@@ -4,6 +4,7 @@ import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
+import { basisLabel } from './ServicesPage'
 import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 
@@ -12,6 +13,8 @@ type GroupRow = {
   id: number; name: string; description: string; default_policy_id: number | null
   default_policy_name: string | null; member_count: number; is_active: boolean
   action_type: string
+  /** Traffic basis (round 3, 2026-12-01): the group's explicit basis. */
+  traffic_basis?: 'download' | 'upload' | 'both'
 }
 
 
@@ -29,17 +32,20 @@ export function ServiceGroupsPage() {
   const [groupDesc, setGroupDesc] = useState('')
   const [groupPolicy, setGroupPolicy] = useState('')
   const [groupActionType, setGroupActionType] = useState('notify')
+  const [groupBasis, setGroupBasis] = useState<'download' | 'upload' | 'both'>('both')
   // Edit popup (widgets round): same form as create, pre-filled.
   const [editOpen, setEditOpen] = useState(false)
   const [editName, setEditName] = useState('')
   const [editDesc, setEditDesc] = useState('')
   const [editPolicy, setEditPolicy] = useState('')
   const [editActionType, setEditActionType] = useState('notify')
+  const [editBasis, setEditBasis] = useState<'download' | 'upload' | 'both'>('both')
   function openEdit(group: GroupRow) {
     setEditName(group.name)
     setEditDesc(group.description)
     setEditPolicy(group.default_policy_id === null ? '' : String(group.default_policy_id))
     setEditActionType(group.action_type || 'notify')
+    setEditBasis(group.traffic_basis ?? 'both')
     setEditOpen(true)
   }
   const [created, setCreated] = useState(false)
@@ -82,6 +88,7 @@ export function ServiceGroupsPage() {
                     <th scope="col">{t(lang, 'description')}</th>
                     <th scope="col">{t(lang, 'defaultPolicy')}</th>
                     <th scope="col">{t(lang, 'serviceGroupActionType')}</th>
+                    <th scope="col">{t(lang, 'trafficBasis')}</th>
                     <th scope="col">{t(lang, 'members')}</th>
                   </tr>
                 </thead>
@@ -92,6 +99,7 @@ export function ServiceGroupsPage() {
                       <td>{group.description}</td>
                       <td>{group.default_policy_name ?? t(lang, 'noPolicy')}</td>
                       <td>{group.action_type}</td>
+                      <td data-testid={`group-basis-${group.id}`}>{basisLabel(group.traffic_basis ?? 'both', lang)}</td>
                       <td>{group.member_count}</td>
                     </tr>
                   ))}
@@ -192,6 +200,7 @@ export function ServiceGroupsPage() {
                   name: editName, description: editDesc,
                   default_policy_id: editPolicy ? Number(editPolicy) : null,
                   action_type: editActionType,
+                  traffic_basis: editBasis,
                 })
                 // An edit is NOT a creation: it used to show the
                 // "group created" text inside the red error element.
@@ -228,6 +237,15 @@ export function ServiceGroupsPage() {
                 ))}
               </select>
             </div>
+            <div className="form-group">
+              <label htmlFor="group-edit-basis">{t(lang, 'trafficBasis')}</label>
+              <select id="group-edit-basis" data-testid="group-edit-basis" value={editBasis}
+                onChange={(event) => setEditBasis(event.target.value as 'download' | 'upload' | 'both')}>
+                <option value="both">{t(lang, 'basisBoth')}</option>
+                <option value="download">{t(lang, 'basisDownload')}</option>
+                <option value="upload">{t(lang, 'basisUpload')}</option>
+              </select>
+            </div>
             <div className="modal-actions">
               <button type="button" className="btn-ghost" onClick={() => setEditOpen(false)}>
                 {t(lang, 'cancel')}
@@ -251,6 +269,7 @@ export function ServiceGroupsPage() {
                   name: groupName, description: groupDesc,
                   default_policy_id: groupPolicy ? Number(groupPolicy) : null,
                   action_type: groupActionType,
+                  traffic_basis: groupBasis,
                 })
                 setCreated(true)
                 setUpdated(false)
@@ -282,6 +301,15 @@ export function ServiceGroupsPage() {
                 {(['notify', 'throttle', 'suspend', 'resume'] as const).map((a) => (
                   <option key={a} value={a}>{a}</option>
                 ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="group-create-basis">{t(lang, 'trafficBasis')}</label>
+              <select id="group-create-basis" data-testid="group-create-basis" value={groupBasis}
+                onChange={(event) => setGroupBasis(event.target.value as 'download' | 'upload' | 'both')}>
+                <option value="both">{t(lang, 'basisBoth')}</option>
+                <option value="download">{t(lang, 'basisDownload')}</option>
+                <option value="upload">{t(lang, 'basisUpload')}</option>
               </select>
             </div>
             <div className="modal-actions">

@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom'
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useApp } from '../context'
 import { t } from '../i18n'
+import './calendar-popover.css'
 import {
   CALENDAR_SYSTEMS,
   convertDate,
@@ -59,6 +60,21 @@ export function CalendarButton() {
   const occasionKeys = occasionKeysForJdn(selectedJdn)
 
   // Position the portaled panel under the button, clamped in the viewport.
+  // ROOT CAUSE (round 3, item 15; user report, 2026-12-01 ~11:17): the
+  // panel's height cap was a fixed `max-height: 80vh` in styles.css,
+  // which accounts for neither the panel's top offset (button bottom +
+  // 8px) nor the mobile browser chrome — `vh` is the LARGE viewport, so
+  // with the URL bar shown the panel's bottom (the date converter and
+  // its results) extended past the VISIBLE viewport on short phones
+  // (measured: converter button bottom 663px in a 640px-tall viewport
+  // at 412px and 360px wide; the back-to-today button lives in the
+  // header, so it stayed visible). The only way down was internal
+  // scrolling, which the user reports does not work on their phone. So the cap is now computed
+  // from the visual viewport (window.innerHeight) minus the panel's
+  // actual top, and the phone layout is compacted (see
+  // calendar-popover.css) so the converter fits without scrolling at
+  // 640px-tall viewports; internal scrolling stays as the fallback for
+  // taller content (occasion lists, converter results).
   useEffect(() => {
     if (!open) return
     const place = () => {
@@ -67,7 +83,9 @@ export function CalendarButton() {
       const rect = btn.getBoundingClientRect()
       const width = Math.min(PANEL_WIDTH, window.innerWidth - 16)
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
-      setPanelStyle({ left: `${left}px`, top: `${rect.bottom + 8}px`, width: `${width}px` })
+      const top = rect.bottom + 8
+      const maxHeight = Math.max(240, window.innerHeight - top - 8)
+      setPanelStyle({ left: `${left}px`, top: `${top}px`, width: `${width}px`, maxHeight: `${maxHeight}px` })
     }
     place()
     window.addEventListener('resize', place)

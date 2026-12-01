@@ -197,6 +197,7 @@ CREATE TABLE audit_logs (
 CREATE TABLE customer_groups (
   id                 BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   name               VARCHAR(100)    NOT NULL,
+  traffic_basis      ENUM('download','upload','both') NOT NULL DEFAULT 'both',
   default_policy_id  BIGINT UNSIGNED NULL COMMENT 'FK added after network_policies',
   created_at         DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at         DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
@@ -213,6 +214,7 @@ CREATE TABLE customers (
   whmcs_client_id   INT UNSIGNED    NOT NULL,
   customer_type     ENUM('individual','legal_entity','unknown') NOT NULL DEFAULT 'unknown',
   customer_group_id BIGINT UNSIGNED NULL,
+  traffic_basis      ENUM('download','upload','both','inherit_group') NOT NULL DEFAULT 'both',
   display_name      VARCHAR(190)    NOT NULL COMMENT 'person full name or organisation name; masked in logs',
   email             VARCHAR(190)    NULL     COMMENT 'sensitive: masked in logs/URLs',
   phone_enc         VARBINARY(256)  NULL     COMMENT 'landline, optional; AES-256-GCM envelope',
@@ -325,6 +327,7 @@ CREATE TABLE nfsen_sources (
   rotation_seconds    SMALLINT UNSIGNED NOT NULL DEFAULT 300,
   sampling_rate       INT UNSIGNED    NOT NULL DEFAULT 1,
   is_active           TINYINT(1)      NOT NULL DEFAULT 1,
+  last_pull_at        DATETIME(6)     NULL COMMENT 'round 3: written by the real NfSen puller; NULL until one exists',
   created_at          DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at          DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   deleted_at          DATETIME(6)     NULL,
@@ -345,6 +348,7 @@ CREATE TABLE devices (
   mgmt_port       SMALLINT UNSIGNED NOT NULL DEFAULT 22,
   device_type     VARCHAR(40)     NOT NULL DEFAULT 'cisco_ios',
   role            VARCHAR(40)     NOT NULL DEFAULT 'router',
+  nfsen_source_id BIGINT UNSIGNED NULL COMMENT 'round 3: the NfSen server this device reads from (NULL = unassigned)',
   ios_version     VARCHAR(40)     NULL COMMENT 'NULL until Q-02 answered',
   is_active       TINYINT(1)      NOT NULL DEFAULT 1,
   created_at      DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -353,6 +357,8 @@ CREATE TABLE devices (
   PRIMARY KEY (id),
   UNIQUE KEY uq_devices_uuid (uuid),
   UNIQUE KEY uq_devices_name (name),
+  KEY ix_devices_nfsen (nfsen_source_id),
+  CONSTRAINT fk_devices_nfsen FOREIGN KEY (nfsen_source_id) REFERENCES nfsen_sources (id) ON DELETE SET NULL,
   CONSTRAINT ck_devices_port CHECK (mgmt_port BETWEEN 1 AND 65535),
   CONSTRAINT ck_devices_type CHECK (device_type IN ('cisco_ios')),
   CONSTRAINT ck_devices_role CHECK (role IN ('router', 'switch', 'firewall', 'ilo', 'monitor'))
@@ -384,15 +390,17 @@ CREATE TABLE services (
   service_profile_id   BIGINT UNSIGNED NULL,
   nfsen_source_id      BIGINT UNSIGNED NOT NULL,
   package              VARCHAR(120)    NOT NULL,
-  status               ENUM('pending','active','suspended','terminated','action_failed') NOT NULL DEFAULT 'pending',
+  status               ENUM('pending','active','suspended','inactive','seized','expired','terminated','action_failed') NOT NULL DEFAULT 'pending',
+  seized_reason        VARCHAR(500)    NULL COMMENT 'mandatory when status is seized; shown to the WHMCS admin only, never to the customer',
   restriction_state    ENUM('none','throttled','blocked','shutdown') NOT NULL DEFAULT 'none',
-  quota_direction      ENUM('in','out','total') NOT NULL DEFAULT 'total',
+  quota_direction      ENUM('in','out','total','inherit_customer','inherit_group') NULL DEFAULT NULL,
   monthly_quota_bytes  BIGINT UNSIGNED NOT NULL,
   billing_cycle        VARCHAR(20)     NOT NULL,
   period_start         DATETIME(6)     NOT NULL,
   period_end           DATETIME(6)     NOT NULL,
   next_due_date        DATE            NULL,
   terminated_at        DATETIME(6)     NULL,
+  provisioned_at       DATETIME(6)     NULL COMMENT 'core spec 2026-12-01: when the service was provisioned on its router (NULL = never)',
   created_at           DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at           DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   archived_at          DATETIME(6)     NULL COMMENT 'set on terminate; row is never hard-deleted',
@@ -502,6 +510,9 @@ CREATE TABLE command_templates (
   uuid            BINARY(16)      NOT NULL,
   name            VARCHAR(64)     NOT NULL,
   device_type     VARCHAR(40)     NOT NULL DEFAULT 'cisco_ios',
+  device_model    VARCHAR(100)    NOT NULL DEFAULT '',
+  action          VARCHAR(40)     NOT NULL DEFAULT '',
+  release_template_id BIGINT UNSIGNED NULL COMMENT 'paired release: the template whose shell undoes this template (core spec 2026-12-01)',
   purpose         VARCHAR(200)    NOT NULL,
   is_active       TINYINT(1)      NOT NULL DEFAULT 1,
   created_at      DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -510,6 +521,7 @@ CREATE TABLE command_templates (
   PRIMARY KEY (id),
   UNIQUE KEY uq_command_templates_uuid (uuid),
   UNIQUE KEY uq_command_templates_name (name),
+  CONSTRAINT fk_command_templates_release FOREIGN KEY (release_template_id) REFERENCES command_templates (id) ON DELETE SET NULL,
   CONSTRAINT ck_command_templates_type CHECK (device_type IN ('cisco_ios'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -545,7 +557,7 @@ CREATE TABLE command_template_versions (
 CREATE TABLE command_executions (
   id                    BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   uuid                  BINARY(16)      NOT NULL,
-  template_version_id   BIGINT UNSIGNED NOT NULL,
+  template_version_id   BIGINT UNSIGNED NULL COMMENT 'NULL for core-spec shells, which are not template versions (provision/quota/release)',
   device_id             BIGINT UNSIGNED NOT NULL,
   service_id            BIGINT UNSIGNED NULL,
   mode                  ENUM('dry_run','sandbox','execute') NOT NULL,
@@ -577,7 +589,7 @@ CREATE TABLE command_executions (
   CONSTRAINT fk_cex_approved_by FOREIGN KEY (approved_by) REFERENCES admins (id) ON DELETE RESTRICT,
   CONSTRAINT ck_cex_vars CHECK (JSON_VALID(variables_json)),
   CONSTRAINT ck_cex_dry_run_no_send CHECK (mode <> 'dry_run' OR sent_to_device = 0),
-  CONSTRAINT ck_cex_execute_needs_approval CHECK (mode <> 'execute' OR approved_by IS NOT NULL)
+  CONSTRAINT ck_cex_execute_needs_approval CHECK (mode <> 'execute' OR approved_by IS NOT NULL OR template_version_id IS NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ALTER TABLE command_template_versions
@@ -627,6 +639,7 @@ CREATE TABLE network_policies (
   name                  VARCHAR(100)    NOT NULL,
   action                ENUM('throttle','block_internet','shutdown_interface','custom') NOT NULL,
   template_version_id   BIGINT UNSIGNED NULL COMMENT 'must be approved before use (app rule)',
+  release_template_version_id BIGINT UNSIGNED NULL COMMENT 'paired release: the template version whose shell undoes this policy (core spec 2026-12-01)',
   quota_percent_trigger TINYINT UNSIGNED NOT NULL DEFAULT 100,
   is_active             TINYINT(1)      NOT NULL DEFAULT 1,
   created_at            DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -636,6 +649,7 @@ CREATE TABLE network_policies (
   UNIQUE KEY uq_network_policies_name (name),
   KEY ix_network_policies_version (template_version_id),
   CONSTRAINT fk_network_policies_version FOREIGN KEY (template_version_id) REFERENCES command_template_versions (id) ON DELETE RESTRICT,
+  CONSTRAINT fk_network_policies_release FOREIGN KEY (release_template_version_id) REFERENCES command_template_versions (id) ON DELETE SET NULL,
   CONSTRAINT ck_network_policies_trigger CHECK (quota_percent_trigger BETWEEN 1 AND 100)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -789,6 +803,7 @@ CREATE TABLE traffic_actions (
   action                 ENUM('throttle','block_internet','shutdown_interface','custom') NOT NULL,
   status                 ENUM('pending','running','succeeded','failed','rolled_back','needs_review') NOT NULL DEFAULT 'pending',
   command_execution_id   BIGINT UNSIGNED NULL,
+  release_template_version_id BIGINT UNSIGNED NULL COMMENT 'core spec 2026-12-01: the release shell resolved when this limiting action fired',
   requested_by           BIGINT UNSIGNED NULL,
   created_at             DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at             DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
@@ -796,6 +811,7 @@ CREATE TABLE traffic_actions (
   KEY ix_traffic_actions_service (service_id, status),
   CONSTRAINT fk_traffic_actions_service FOREIGN KEY (service_id) REFERENCES services (id) ON DELETE RESTRICT,
   CONSTRAINT fk_traffic_actions_exec FOREIGN KEY (command_execution_id) REFERENCES command_executions (id) ON DELETE SET NULL,
+  CONSTRAINT fk_traffic_actions_release FOREIGN KEY (release_template_version_id) REFERENCES command_template_versions (id) ON DELETE SET NULL,
   CONSTRAINT fk_traffic_actions_admin FOREIGN KEY (requested_by) REFERENCES admins (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -913,7 +929,7 @@ CREATE TABLE `email_settings` (`id` smallint NOT NULL PRIMARY KEY, `smtp_host` v
   CONSTRAINT ck_email_port CHECK (smtp_port BETWEEN 1 AND 65535),
   CONSTRAINT ck_email_timeout CHECK (timeout_seconds BETWEEN 1 AND 300));
 CREATE TABLE `site_settings` (`id` smallint NOT NULL PRIMARY KEY, `panel_domain` varchar(255) NOT NULL DEFAULT '', `updated_at` datetime(6) NOT NULL, `updated_by_id` bigint NULL);
-CREATE TABLE `service_groups` (`id` bigint AUTO_INCREMENT NOT NULL PRIMARY KEY, `name` varchar(100) NOT NULL UNIQUE, `description` varchar(500) NOT NULL DEFAULT '', `default_policy_id` bigint unsigned NULL, `is_active` tinyint(1) NOT NULL DEFAULT 1, `created_at` datetime(6) NOT NULL, `updated_at` datetime(6) NOT NULL, `deleted_at` datetime(6) NULL,
+CREATE TABLE `service_groups` (`id` bigint AUTO_INCREMENT NOT NULL PRIMARY KEY, `name` varchar(100) NOT NULL UNIQUE, `description` varchar(500) NOT NULL DEFAULT '', `traffic_basis` varchar(8) NOT NULL DEFAULT 'both', `default_policy_id` bigint unsigned NULL, `is_active` tinyint(1) NOT NULL DEFAULT 1, `created_at` datetime(6) NOT NULL, `updated_at` datetime(6) NOT NULL, `deleted_at` datetime(6) NULL,
   CONSTRAINT fk_service_groups_policy FOREIGN KEY (`default_policy_id`) REFERENCES `network_policies` (`id`) ON DELETE SET NULL);
 CREATE TABLE `service_group_members` (`id` bigint AUTO_INCREMENT NOT NULL PRIMARY KEY, `group_id` bigint NOT NULL, `service_id` bigint unsigned NOT NULL, `created_at` datetime(6) NOT NULL,
   CONSTRAINT uq_svcgroup_member UNIQUE (`group_id`, `service_id`),

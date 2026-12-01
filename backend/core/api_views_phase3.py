@@ -1,4 +1,8 @@
-"""Phase 3 API views. Mock-only: no SSH, no real NfSen, no real device commands."""
+"""Phase 3 API views. Template dry-run / queue stay sandbox (no device
+contacted); POST /command-templates/<id>/versions/<v>/execute accepts
+"mode": "execute" for the REAL path (core spec 2026-12-01), which SSHes
+to the device via core.ssh_executor and reports honestly when it
+cannot (no credentials, no paramiko, login failure)."""
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import (
@@ -31,6 +35,7 @@ from core.models_generated import (
 from core.phase3_engine import TemplateError, mask_secrets, mask_structure
 from core.phase3_services import (
     Phase3Error,
+    RealExecutionError,
     audit_logs,
     dispatch_due,
     enqueue,
@@ -95,6 +100,41 @@ def _not_found(what):
     return Response({"detail": what + " not found"}, status=status.HTTP_404_NOT_FOUND)
 
 
+_ABSENT = object()
+
+
+def _optional_id(request, field):
+    """An optional integer id from the raw request body (fields the
+    DRF serializer does not carry yet, e.g. the core-spec release
+    linkage). Returns (_ABSENT, None) when the client did not send
+    the field, (None, None) for an explicit null, (int, None) for a
+    value, or (None, error_response) when the value is not an int."""
+    if not isinstance(request.data, dict) or field not in request.data:
+        return _ABSENT, None
+    raw = request.data.get(field)
+    if raw is None:
+        return None, None
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        try:
+            raw = int(raw)
+        except (TypeError, ValueError):
+            return None, Response(
+                {"detail": field + " must be an integer or null"},
+                status=status.HTTP_400_BAD_REQUEST)
+    return raw, None
+
+
+def _with_release(data, request, field):
+    """Merge an optional release-linkage id into serializer data."""
+    value, error = _optional_id(request, field)
+    if error is not None:
+        return None, error
+    if value is not _ABSENT:
+        data = dict(data)
+        data[field] = value
+    return data, None
+
+
 def _nfsen_out(obj):
     return {
         "id": obj.id, "name": obj.name,
@@ -124,6 +164,7 @@ def _template_out(template):
         "id": template.id, "name": template.name, "purpose": template.purpose,
         "device_type": template.device_type,
         "device_model": template.device_model, "action": template.action,
+        "release_template_id": template.release_template_id_id,
         "is_active": bool(template.is_active),
         "versions": [_version_out(v) for v in rows],
     }
@@ -288,8 +329,11 @@ def templates_create(request):
         return Response({"detail": "authentication required"}, status=401)
     ser = TemplateCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
+    data, error = _with_release(ser.validated_data, request, "release_template_id")
+    if error is not None:
+        return error
     try:
-        template, version = template_create(ser.validated_data, admin)
+        template, version = template_create(data, admin)
     except (Phase3Error, TemplateError) as exc:
         return _err(exc)
     return Response(_template_out(template), status=201)
@@ -319,8 +363,11 @@ def template_update_view(request, template_id):
         return _not_found("command template")
     ser = TemplateUpdateSerializer(data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
+    data, error = _with_release(ser.validated_data, request, "release_template_id")
+    if error is not None:
+        return error
     try:
-        obj, version = template_update(obj, ser.validated_data, admin)
+        obj, version = template_update(obj, data, admin)
     except (Phase3Error, TemplateError) as exc:
         return _err(exc)
     return Response(_template_out(obj))
@@ -454,12 +501,38 @@ def template_execute_view(request, template_id, version):
     variables, device, error = _variables_request(request)
     if error:
         return error
+    # Core spec (2026-12-01): "mode": "execute" runs the shell on the
+    # device for real via the SSH engine; anything else keeps the
+    # sandbox queue. An optional service_id supplies the %var%
+    # context (%interfacemode% / %interface% / %shape% ...).
+    real = isinstance(request.data, dict) and request.data.get("mode") == "execute"
+    service = None
+    if real and isinstance(request.data, dict) and request.data.get("service_id"):
+        from core.services_services import get_service_by_uuid_or_id
+
+        service = get_service_by_uuid_or_id(request.data.get("service_id"))
+        if service is None:
+            return _not_found("service")
     try:
         execution, event, replay = template_execute(
-            version_obj, variables, device, admin
-        )
+            version_obj, variables, device, admin,
+            service=service, real=real)
+    except RealExecutionError as exc:
+        return Response({
+            "execution_id": exc.execution.id if exc.execution else None,
+            "status": "failed", "mode": "execute",
+            "sent_to_device": False, "real_device_contacted": True,
+            "detail": str(exc),
+        }, status=502)
     except (Phase3Error, TemplateError) as exc:
         return _err(exc)
+    if real:
+        return Response({
+            "execution_id": execution.id, "event_id": None,
+            "status": execution.status, "idempotent_replay": replay,
+            "mode": "execute", "sent_to_device": True,
+            "real_device_contacted": True,
+        }, status=200)
     return Response({
         "execution_id": execution.id, "event_id": event.id if event else None,
         "status": queue_view(event)["status"] if event else "success",
@@ -514,8 +587,11 @@ def policies_create(request):
         return Response({"detail": "authentication required"}, status=401)
     ser = PolicyCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
+    data, error = _with_release(ser.validated_data, request, "release_template_version_id")
+    if error is not None:
+        return error
     try:
-        policy = policy_create(ser.validated_data, admin)
+        policy = policy_create(data, admin)
     except Phase3Error as exc:
         return _err(exc)
     return Response(policy_view(policy), status=201)
@@ -545,8 +621,11 @@ def policy_update_view(request, policy_id):
         return _not_found("policy")
     ser = PolicyUpdateSerializer(data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
+    data, error = _with_release(ser.validated_data, request, "release_template_version_id")
+    if error is not None:
+        return error
     try:
-        obj = policy_update(obj, ser.validated_data, admin)
+        obj = policy_update(obj, data, admin)
     except Phase3Error as exc:
         return _err(exc)
     return Response(policy_view(obj))

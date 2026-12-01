@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { FormEvent } from 'react'
 import { Activity, Bell, FileText, Terminal } from 'lucide-react'
 import { apiGet, apiPost } from '../api'
 import { DEMO_TOKEN, DEMO_USER, isDemoMode } from '../config'
 import { demoPassword, mockTwoFaEnabled } from '../mockData'
 import { useApp } from '../context'
-import { LanguageToggle, ThemeToggle } from './Layout'
+import { LanguageToggle, ThemeToggle, usePanelName } from './Layout'
 import { Modal } from './Modal'
 
 /**
@@ -25,7 +26,7 @@ export const DEMO_PASSWORD = 'demo1234'
 
 const LABELS = {
   fa: {
-    appName: 'خودکارسازی ترافیک',
+    appName: 'سامانه پایش ترافیک AutoDS',
     subtitle: 'مدیریت ترافیک سرورهای اختصاصی',
     title: 'ورود به پنل مدیریت',
     email: 'رایانامه',
@@ -71,7 +72,7 @@ const LABELS = {
     ],
   },
   en: {
-    appName: 'AutoDS',
+    appName: 'AutoDS Traffic Monitoring System',
     subtitle: 'Dedicated-server traffic management',
     title: 'Sign in to the console',
     email: 'Email',
@@ -182,11 +183,128 @@ function socialWindow(): WindowSocial {
   return window as unknown as WindowSocial
 }
 
+/** Brand marks for the social login buttons (round 3, item 11; user,
+ * 2026-12-01): same style as LicenseManagerPro's Telegram/Google/
+ * GitHub buttons (LMP frontend/src/components/SocialBrandIcons.js,
+ * v3.0.15) — small inline SVGs, no new dependency; lucide-react has no
+ * brand icons. Google's G keeps its four brand colours; Telegram's
+ * plane uses currentColor so the button's brand colour drives it.
+ * AutoDS has no GitHub login (no handler exists), so only the two
+ * providers it actually supports get buttons. */
+function TelegramIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+    </svg>
+  )
+}
+
+function GoogleIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
+      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
+      <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z" />
+      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75z" />
+    </svg>
+  )
+}
+
+/** One social login button in LMP's style (SocialButtons.css +
+ * Login.css .social-btn, v3.0.15/v3.0.18): full-width, 48px tall,
+ * brand colour + mark, hover lift, visible focus ring. The brand
+ * styling is inline here because login.css belongs to another track —
+ * the handlers and testids are unchanged, style only. */
+const SOCIAL_BTN_BASE: CSSProperties = {
+  width: '100%',
+  minHeight: 48,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 10,
+  borderRadius: 14,
+  fontSize: 14,
+  fontWeight: 700,
+  fontFamily: 'inherit',
+  cursor: 'pointer',
+  transition: 'transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease, background-color 0.2s ease',
+}
+
+const SOCIAL_BRANDS = {
+  telegram: {
+    base: {
+      background: '#229ED9',
+      border: '1px solid #229ED9',
+      color: '#fff',
+      boxShadow: '0 6px 18px rgba(34, 158, 217, 0.35)',
+    },
+    hover: {
+      background: '#1d8cc4',
+      borderColor: '#1d8cc4',
+      boxShadow: '0 10px 24px rgba(34, 158, 217, 0.45)',
+    },
+  },
+  google: {
+    base: {
+      background: '#fff',
+      border: '1px solid #dadce0',
+      color: '#1f1f1f',
+      boxShadow: '0 6px 18px rgba(60, 64, 67, 0.16)',
+    },
+    hover: {
+      background: '#f8f9fa',
+      boxShadow: '0 10px 24px rgba(60, 64, 67, 0.24)',
+    },
+  },
+} as const
+
+function SocialButton({
+  provider,
+  testId,
+  disabled,
+  onClick,
+  children,
+}: {
+  provider: 'telegram' | 'google'
+  testId: string
+  disabled: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  const [hover, setHover] = useState(false)
+  const brand = SOCIAL_BRANDS[provider]
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      className="social-btn"
+      disabled={disabled}
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+      style={{
+        ...SOCIAL_BTN_BASE,
+        ...brand.base,
+        ...(hover && !disabled ? { ...brand.hover, transform: 'translateY(-2px)' } : {}),
+        ...(disabled ? { opacity: 0.6, cursor: 'not-allowed' } : {}),
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
 export function LoginPage() {
   const { lang, signIn, navigate } = useApp()
   // The login page has its own fa/en copy; a custom language falls back
   // to fa here (its strings live in the managed-language registry).
   const labels = LABELS[lang === 'en' ? 'en' : 'fa']
+  // Panel display name (round 3, item J): the admin-set name, fa only
+  // for the Persian UI and en for every other locale; falls back to the
+  // built-in display name above while the setting loads.
+  const panelName = usePanelName()
   const demoMode = isDemoMode()
   // LMP's demo login pre-fills the demo credentials; the demo box below
   // shows them too, so the demo is enterable without guessing.
@@ -584,7 +702,7 @@ export function LoginPage() {
         </div>
         <form className="login-form login-anim" onSubmit={step === 'code' ? submitCode : submit} data-testid="login-form">
           <img className="login-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
-          <h1>{labels.appName}</h1>
+          <h1>{panelName}</h1>
           <p className="login-subtitle">{labels.subtitle}</p>
           <h2 className="login-title">{labels.title}</h2>
           {demoMode && (
@@ -761,7 +879,27 @@ export function LoginPage() {
                 {labels.forgotPassword}
               </button>
               <div data-testid="login-social" className="login-social">
-                <p className="login-social-title">{labels.socialTitle}</p>
+                {/* LMP-style divider (Login.css .social-divider, v3.0.18):
+                    gradient title text between two hairlines, instead of
+                    the small muted label. Same text, style only. */}
+                <div
+                  className="login-social-divider"
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 15, fontWeight: 800, marginBottom: 10 }}
+                >
+                  <span aria-hidden="true" style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, transparent, var(--accent) 50%, transparent)', opacity: 0.55 }} />
+                  <span
+                    style={{
+                      background: 'var(--accent-gradient)',
+                      WebkitBackgroundClip: 'text',
+                      backgroundClip: 'text',
+                      WebkitTextFillColor: 'transparent',
+                      color: 'transparent',
+                    }}
+                  >
+                    {labels.socialTitle}
+                  </span>
+                  <span aria-hidden="true" style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, transparent, var(--accent) 50%, transparent)', opacity: 0.55 }} />
+                </div>
                 {socialError && (
                   <div data-testid="login-social-error" role="alert" className="error-message">
                     {labels.socialFailed}
@@ -769,15 +907,14 @@ export function LoginPage() {
                 )}
                 {telegramAvailable && (
                   <>
-                    <button
-                      type="button"
-                      data-testid="login-social-telegram"
-                      className="btn-ghost"
+                    <SocialButton
+                      provider="telegram"
+                      testId="login-social-telegram"
                       disabled={socialBusy !== null}
                       onClick={() => void socialLogin('telegram')}
                     >
-                      {labels.socialTelegram}
-                    </button>
+                      <TelegramIcon /> {labels.socialTelegram}
+                    </SocialButton>
                     <div
                       data-testid="login-telegram-widget"
                       ref={telegramContainerRef}
@@ -789,15 +926,14 @@ export function LoginPage() {
                 )}
                 {googleAvailable && (
                   <>
-                    <button
-                      type="button"
-                      data-testid="login-social-google"
-                      className="btn-ghost"
+                    <SocialButton
+                      provider="google"
+                      testId="login-social-google"
                       disabled={socialBusy !== null}
                       onClick={() => void socialLogin('google')}
                     >
-                      {labels.socialGoogle}
-                    </button>
+                      <GoogleIcon /> {labels.socialGoogle}
+                    </SocialButton>
                     <div
                       data-testid="login-google-widget"
                       ref={googleContainerRef}

@@ -37,7 +37,7 @@ from core.models_generated import (
 )
 from core.phase3_engine import mask_secrets
 from core.phase3_services import Phase3Error, log_system, policy_resolve, policy_view
-from core.services_common import _audit, ip_str, used_bytes_for_service_id, uuid_str
+from core.services_common import _audit, ip_str, used_bytes_for_service_id, uuid_bytes, uuid_str
 from core.services_services import (
     device_to_dict,
     get_device_by_uuid,
@@ -47,6 +47,24 @@ from core.services_services import (
 
 CHANNEL_TYPES = ("email", "sms", "telegram", "webhook")
 DEMO_PANEL_URL = "https://rzatkv.github.io/AutoDS/"
+
+# Built-in panel display name (round 3, 2026-12-01): the product's display
+# name is «سامانه پایش ترافیک AutoDS» in Persian and "AutoDS Traffic
+# Monitoring System" in English. An admin can override both via Settings;
+# an empty stored value falls back to these defaults. Resolution rule
+# (user, 2026-12-01 ~12:02): fa locale shows the fa name; ANY other
+# locale shows the en name.
+DEFAULT_PANEL_NAME_FA = "سامانه پایش ترافیک AutoDS"
+DEFAULT_PANEL_NAME_EN = "AutoDS Traffic Monitoring System"
+
+
+def resolve_panel_name(panel_name_fa, panel_name_en, lang):
+    """Resolve the displayed panel name for a locale: the fa name only
+    when the UI language is Persian, the en name for every other locale.
+    Empty/blank stored values fall back to the built-in defaults."""
+    if lang == "fa":
+        return (panel_name_fa or "").strip() or DEFAULT_PANEL_NAME_FA
+    return (panel_name_en or "").strip() or DEFAULT_PANEL_NAME_EN
 
 
 class RoundError(ValueError):
@@ -99,9 +117,23 @@ def email_settings_out(cfg):
 
 
 def site_settings_out(cfg):
+    """Stored values as-is: empty panel names mean "use the built-in
+    default" (resolved by panel_name_out / resolve_panel_name)."""
     return {
         "panel_domain": cfg.panel_domain,
+        "panel_name_fa": cfg.panel_name_fa,
+        "panel_name_en": cfg.panel_name_en,
         "updated_at": cfg.updated_at,
+    }
+
+
+def panel_name_out(cfg):
+    """Public view of the panel display name: both names resolved
+    against the built-in defaults, so the login page and browser title
+    can use it without a session. No other setting leaks here."""
+    return {
+        "panel_name_fa": resolve_panel_name(cfg.panel_name_fa, cfg.panel_name_en, "fa"),
+        "panel_name_en": resolve_panel_name(cfg.panel_name_fa, cfg.panel_name_en, "en"),
     }
 
 
@@ -178,6 +210,12 @@ def update_site_settings(data, admin=None):
     cfg = get_site_settings()
     before = site_settings_out(cfg)
     cfg.panel_domain = validate_panel_domain(data.get("panel_domain", cfg.panel_domain))
+    # Panel display name: stripped; an empty value clears the override so
+    # the built-in default shows again. Length is capped by the serializer.
+    if "panel_name_fa" in data:
+        cfg.panel_name_fa = str(data.get("panel_name_fa") or "").strip()
+    if "panel_name_en" in data:
+        cfg.panel_name_en = str(data.get("panel_name_en") or "").strip()
     if admin is not None:
         cfg.updated_by_id = admin.id
     cfg.save()
@@ -287,6 +325,8 @@ def group_out(group):
         # Round 3 (§5): the action assigned to the group, as id + type.
         "action_id": policy.id if policy else None,
         "action_type": policy.action if policy else None,
+        # Round 3 (2026-12-01, traffic basis cascade).
+        "traffic_basis": getattr(group, "traffic_basis", None) or "both",
         "is_active": bool(group.is_active),
         "members": _group_members(group),
         "member_count": ServiceGroupMember.objects.filter(group_id=group.id).count(),
@@ -327,6 +367,8 @@ def group_create(data, admin=None):
     group = ServiceGroup.objects.create(
         name=name,
         description=str(data.get("description") or "")[:500],
+        # Round 3 (2026-12-01, traffic basis cascade).
+        traffic_basis=data.get("traffic_basis") or "both",
         default_policy=policy,
         is_active=bool(data.get("is_active", True)),
         created_at=_now(),
@@ -349,6 +391,10 @@ def group_update(group, data, admin=None):
         group.name = name
     if "description" in data:
         group.description = str(data["description"] or "")[:500]
+    if "traffic_basis" in data:
+        # Round 3 (2026-12-01, traffic basis cascade): the group's
+        # explicit basis for member services that inherit from it.
+        group.traffic_basis = data["traffic_basis"]
     if "default_policy_id" in data:
         group.default_policy = _resolve_default_policy(data["default_policy_id"])
     if "is_active" in data:
@@ -728,11 +774,58 @@ def _pack_ip(value):
     return socket.inet_pton(family, str(addr))
 
 
+def _resolve_nfsen_source(value):
+    """Resolve an nfsen_source_id UUID (or None to clear) to a
+    NfsenSources row; RoundError 400 when the UUID is unknown."""
+    if value in (None, ""):
+        return None
+    from core.models_generated import NfsenSources
+
+    raw = uuid_bytes(str(value))
+    if raw is None:
+        raise RoundError("nfsen_source_id must be a valid UUID", 400)
+    source = NfsenSources.objects.filter(
+        uuid=raw, deleted_at__isnull=True).first()
+    if source is None:
+        raise RoundError("nfsen_source_id not found", 400)
+    return source
+
+
+def _store_device_credentials(device, username, password, admin=None):
+    """Store SSH credentials for a device the same encrypted way the
+    codebase already stores sensitive values: DeviceCredentials with
+    password_enc = AES-256-GCM (core.crypto.encrypt), enc_key_version 1.
+    NEVER a plaintext password in a plain column. The username is
+    stored in clear (it is not a secret); the password is write-only
+    and is never returned by any endpoint. A password without a
+    username is rejected — there is nothing to authenticate as."""
+    username = (username or "").strip()
+    password = password or ""
+    if password and not username:
+        raise RoundError("ssh_username is required when ssh_password is given", 400)
+    if not username and not password:
+        return None
+    from core.models_generated import DeviceCredentials
+
+    cred = DeviceCredentials.objects.create(
+        device_id=device,
+        username=username[:64],
+        password_enc=encrypt(password.encode("utf-8")) if password else None,
+        private_key_enc=None,
+        enc_key_version=1,
+    )
+    _audit(admin, "device.credentials_stored", "device", device.id,
+           after={"device": device.name, "username": username})
+    return cred
+
+
 @transaction.atomic
 def device_create_router(data, admin=None):
     """Create a Cisco router device (+ optional profile) for the Sources
-    page. No credentials are accepted here — only the SSH *reference*.
-    Atomic: a bad profile value creates no device at all."""
+    page. Round 3 also accepts the SSH connection username/password
+    (stored ENCRYPTED in device_credentials — never plaintext) and the
+    NfSen server the device reads from. Atomic: a bad profile value
+    creates no device at all."""
     name = str(data.get("name") or "").strip()
     if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,99}$", name):
         raise RoundError("name must be 1..100 characters (letters, digits, _ . -)")
@@ -748,6 +841,9 @@ def device_create_router(data, admin=None):
         raise RoundError("mgmt_port must be an integer")
     if not (1 <= port <= 65535):
         raise RoundError("mgmt_port must be 1..65535")
+    # Round 3: the NfSen server this device reads from (None = none
+    # assigned yet) + its SSH connection credentials, stored encrypted.
+    nfsen_source = _resolve_nfsen_source(data.get("nfsen_source_id"))
     device = Devices.objects.create(
         uuid=uuid.uuid4().bytes,
         name=name,
@@ -756,12 +852,15 @@ def device_create_router(data, admin=None):
         ios_version=(str(data.get("ios_version") or "")[:40] or None),
         mgmt_ip=packed,
         mgmt_port=port,
+        nfsen_source_id=nfsen_source,
         is_active=bool(data.get("is_active", True)),
         created_at=_now(),
         updated_at=_now(),
     )
     _audit(admin, "device.created", "device", device.id,
            after={"name": device.name, "device_type": "cisco_ios", "role": device.role})
+    _store_device_credentials(
+        device, data.get("ssh_username"), data.get("ssh_password"), admin)
     profile = None
     if any(k in data for k in (
             "model", "netflow_version", "export_destination", "sampling_rate",
@@ -819,6 +918,8 @@ def customer_out(customer, with_services=False):
         "mobile": mobile,
         "customer_type": customer.customer_type,
         "whmcs_status": customer.whmcs_status,
+        # Round 3 (2026-12-01, traffic basis cascade).
+        "traffic_basis": getattr(customer, "traffic_basis", None) or "both",
         "synced_at": customer.synced_at,
         "service_count": len(services),
         "total_quota_bytes": quota,
@@ -860,16 +961,54 @@ def customer_get(customer_id):
 
 def nfsen_source_out(obj):
     """Same shape as the phase-3 NfSen endpoints (kept in the service layer
-    so the combined Sources payload does not import the views module)."""
+    so the combined Sources payload does not import the views module).
+
+    Round 3: `last_pull_at` — the stored column when the real puller
+    has written it, else derived from the newest traffic_raw_usage
+    row for this source (the last time NfSen data actually arrived),
+    else None. `last_pull_derived` says which one it is, so the UI
+    never presents a derived time as a puller heartbeat. There is no
+    real nfdump/nfcapd read path here: the demo's traffic numbers are
+    mock, and the page labels them as such."""
+    from core.models_generated import TrafficRawUsage
+
+    last_pull = getattr(obj, "last_pull_at", None)
+    derived = False
+    if last_pull is None:
+        last = TrafficRawUsage.objects.filter(
+            nfsen_source_id=int(obj.id)).order_by("-collected_at").first()
+        if last is not None:
+            last_pull = last.collected_at
+            derived = True
     return {
         "id": obj.id, "name": obj.name,
+        # Round 3: the UUID is the source's canonical identity for
+        # device/service assignment (nfsen_source_id UUIDs); `id`
+        # stays the integer PK the phase-3 CRUD endpoints take.
+        "uuid": uuid_str(obj.uuid),
         "collector_host": obj.collector_host, "collector_port": obj.collector_port,
         "flow_version": obj.flow_version, "v5_enabled": bool(obj.v5_enabled),
         "data_root": obj.data_root, "rotation_seconds": obj.rotation_seconds,
         "sampling_rate": obj.sampling_rate, "is_active": bool(obj.is_active),
         # §8: NfSen collectors receive NetFlow exports (not SSH-managed).
         "connection_type": "netflow",
+        "last_pull_at": last_pull,
+        "last_pull_derived": derived,
     }
+
+
+def nfsen_servers_list():
+    """Round 3: the NfSen servers section — one row per server with
+    name, host, port, status and last pull. Same rows as
+    sources_combined()'s nfsen_sources, without the routers."""
+    from core.phase3_services import nfsen_list, nfsen_status
+
+    servers = []
+    for obj in nfsen_list():
+        row = nfsen_source_out(obj)
+        row["status"] = nfsen_status(obj)
+        servers.append(row)
+    return {"nfsen_servers": servers, "servers": servers}
 
 
 def sources_combined():

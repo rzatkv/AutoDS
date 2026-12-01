@@ -27,24 +27,40 @@ async function renderWithTable(route: string, testId: string) {
   await waitFor(() => expect(screen.getByTestId(testId)).toBeInTheDocument())
 }
 
-describe('round: sources (NfSen + routers)', () => {
-  it('shows NfSen sources and Cisco routers on one page', async () => {
+describe('round: NfSen servers (routers live on Devices)', () => {
+  it('shows the NfSen servers table (name, host, port, status, last pull)', async () => {
     await renderWithTable('nfsen', 'nfsen-table')
-    expect(screen.getByTestId('routers-table')).toBeInTheDocument()
-    expect(screen.getByTestId('routers-table')).toHaveTextContent('rtr-edge-01')
-    expect(screen.getByTestId('routers-table')).toHaveTextContent('ISR 4331')
-    expect(screen.getByTestId('routers-table')).toHaveTextContent('10.200.0.20:2055')
+    const table = screen.getByTestId('nfsen-table')
+    expect(table).toHaveTextContent('lab-src-01')
+    expect(table).toHaveTextContent('127.0.0.1')
+    expect(table).toHaveTextContent('2055')
+    // The old combined sources page is gone: no routers section and no
+    // per-source traffic column on #/nfsen.
+    expect(screen.queryByTestId('routers-table')).not.toBeInTheDocument()
+    expect(table).not.toHaveTextContent('128.0 GB')
   })
 
-  it('adds a router from the sources page', async () => {
-    await renderWithTable('nfsen', 'routers-table')
-    fireEvent.click(screen.getByTestId('router-add'))
-    expect(screen.getByTestId('router-add-modal')).toBeInTheDocument()
-    fireEvent.change(screen.getByTestId('router-add-name'), { target: { value: 'rtr-test-01' } })
-    fireEvent.change(screen.getByTestId('router-add-ip'), { target: { value: '10.200.0.99' } })
-    fireEvent.click(screen.getByTestId('router-add-submit'))
-    await waitFor(() => expect(screen.getByTestId('router-created')).toBeInTheDocument())
-    expect(screen.getByTestId('routers-table')).toHaveTextContent('rtr-test-01')
+  it('shows routers on the Devices page, not on the NfSen page', async () => {
+    await renderWithTable('nfsen', 'nfsen-table')
+    expect(screen.queryByTestId('routers-table')).not.toBeInTheDocument()
+    // Routers are devices now: navigate to Devices and the router-role
+    // device is listed there.
+    window.location.hash = '#/devices'
+    await waitFor(() => expect(screen.getByTestId('devices-table')).toBeInTheDocument())
+    expect(screen.getByTestId('devices-table')).toHaveTextContent('srv-01')
+    expect(screen.getByTestId('devices-table')).toHaveTextContent('router')
+  })
+
+  it('adds a router (device) from the Devices page', async () => {
+    await renderWithTable('devices', 'devices-table')
+    fireEvent.click(screen.getByTestId('device-create'))
+    expect(screen.getByTestId('device-create-modal')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('device-create-role'), { target: { value: 'router' } })
+    fireEvent.change(screen.getByTestId('device-create-hostname'), { target: { value: 'rtr-test-01' } })
+    fireEvent.change(screen.getByTestId('device-create-address'), { target: { value: '10.200.0.99' } })
+    fireEvent.click(screen.getByTestId('device-create-submit'))
+    await waitFor(() => expect(screen.getByTestId('device-notice')).toBeInTheDocument())
+    expect(screen.getByTestId('devices-table')).toHaveTextContent('rtr-test-01')
   })
 })
 

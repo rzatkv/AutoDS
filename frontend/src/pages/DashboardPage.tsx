@@ -14,9 +14,12 @@ import type { ReactNode } from 'react'
  * EXACTLY 6 widgets — nothing else. The old usage-chart, alerts and
  * news widgets are gone entirely (user correction «فقط ویجت ها و کارت
  * هایی که گفتم رو بزار»); the old analyzer/peak/top-consumers blocks
- * are gone too — the hourly chart replaces them. Widgets are draggable
- * to reorder, resizable with the mouse and collapsible; the layout
- * persists per admin (GET/PUT /dashboard/layout, localStorage fallback). */
+ * are gone too — the hourly chart replaces them. Widgets reorder by
+ * pointer-dragging the grip, resize by pointer-dragging the corner
+ * handle (width commits as a 1-or-2-column span, height as pixels —
+ * the backend's size contract), and collapse from the chevron; the
+ * layout persists per admin (GET/PUT /dashboard/layout, localStorage
+ * fallback). */
 export function DashboardPage() {
   const { lang, navigate } = useApp()
   const stats = useLiveQuery<{
@@ -91,6 +94,7 @@ export function DashboardPage() {
               onDragStart={layout.onDragStart}
               onDragEnd={layout.onDragEnd}
               onDropOn={layout.onDropOn}
+              onDragOverWidget={layout.onDragOverWidget}
             >
               {widgetBody[widgetId]}
             </WidgetShell>

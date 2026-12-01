@@ -45,10 +45,13 @@ from core.models_generated import (
     Services,
 )
 from core.services_services import (
+    SYSTEM_DEFAULT_TRAFFIC_BASIS_CHOICES,
     ServicesError,
     alerts_list,
     apply_policy_service,
     change_package_service,
+    change_service_status,
+    check_quota_and_fire,
     create_correction,
     create_manual_service,
     create_operation,
@@ -57,6 +60,7 @@ from core.services_services import (
     delete_service,
     device_to_dict,
     export_report,
+    get_default_traffic_basis,
     get_device_by_uuid,
     get_operation,
     get_service_by_uuid,
@@ -64,6 +68,9 @@ from core.services_services import (
     near_quota_services,
     nfsen_health,
     patch_service,
+    provision_service,
+    release_service,
+    set_default_traffic_basis,
     update_device,
     peak_analysis,
     rank_consumers,
@@ -74,6 +81,7 @@ from core.services_services import (
     service_to_dict,
     suspend_service,
     terminate_service,
+    test_device_connection,
     unsuspend_service,
     usage_buckets,
     usage_summary_for,
@@ -219,7 +227,8 @@ def services_list_create(request):
     qs = Services.objects.all().order_by("id")
     status = request.query_params.get("status")
     if status:
-        if status not in ("pending", "active", "suspended", "terminated", "action_failed"):
+        if status not in ("pending", "active", "suspended", "inactive",
+                          "seized", "expired", "terminated", "action_failed"):
             return Response({"detail": "invalid status"}, status=400)
         qs = qs.filter(status=status)
     if request.query_params.get("client_id"):
@@ -279,8 +288,25 @@ def service_detail(request, service_id):
         return Response({"status": "deleted", "service_id": service_id})
     ser = ServicePatchSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
+    values = dict(ser.validated_data)
     try:
-        svc = patch_service(svc, ser.validated_data, _admin(request))
+        # Round 3 (service statuses): a status change goes through
+        # change_service_status — suspend/unsuspend keep their WHMCS
+        # action + outbox sync, seized requires a reason, and leaving
+        # 'seized' clears the stored reason. A bare seized_reason only
+        # updates the reason of an already-seized service.
+        target = values.pop("status", None)
+        reason = values.pop("seized_reason", None)
+        if target is not None:
+            svc = change_service_status(svc, target, reason, _admin(request))
+        elif reason is not None:
+            if svc.status != "seized":
+                return Response(
+                    {"detail": "seized_reason only applies to a seized service"},
+                    status=400)
+            svc = change_service_status(svc, "seized", reason, _admin(request))
+        if values:
+            svc = patch_service(svc, values, _admin(request))
     except ServicesError as exc:
         return _err(exc)
     return Response(service_to_dict(svc))
@@ -376,6 +402,58 @@ def service_change_package(request, service_id):
     except ServicesError as exc:
         return _err(exc)
     return Response(ref, status=202)
+
+
+@api_view(["POST"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([_perm("services.write")])
+def service_provision(request, service_id):
+    """Core spec step 4 — «راه اندازی سرویس»: SSH to the service's
+    router and run the Shape shell when a Shape is set (no shell when
+    Shape is 0/unset). Returns the operation ref + provision result
+    (provisioned, shell_executed, execution_id, output tail)."""
+    if _admin(request) is None:
+        return _auth_error()
+    svc, error = _service_or_404(service_id)
+    if error is not None:
+        return error
+    try:
+        result = provision_service(svc, _admin(request))
+    except ServicesError as exc:
+        return _err(exc)
+    return Response(result, status=202)
+
+
+@api_view(["POST"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([_perm("services.write")])
+def service_release(request, service_id):
+    """Core spec steps 7–8 — «آزاد سازی»: run the PAIRED release
+    shell of the limiting action that fired for this service. A
+    plain no-op (released False + reason) when nothing fired — never
+    a fake release."""
+    if _admin(request) is None:
+        return _auth_error()
+    svc, error = _service_or_404(service_id)
+    if error is not None:
+        return error
+    result = release_service(svc, _admin(request))
+    return Response(result, status=200)
+
+
+@api_view(["POST"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([_perm("services.write")])
+def service_quota_check(request, service_id):
+    """Re-evaluate the quota trigger for one service on demand (same
+    check the NfSen puller runs when a pull shows the quota
+    reached)."""
+    if _admin(request) is None:
+        return _auth_error()
+    svc, error = _service_or_404(service_id)
+    if error is not None:
+        return error
+    return Response(check_quota_and_fire(svc, _admin(request)), status=200)
 
 
 @api_view(["POST"])
@@ -648,6 +726,50 @@ def device_detail(request, device_id):
     return Response(device_to_dict(dev))
 
 
+@api_view(["POST"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([_perm("services.write")])
+def device_test_connection(request, device_id):
+    """Round 3 (user, 2026-12-01): POST /devices/<id>/test-connection
+    actually attempts the connection (TCP connect first; a real SSH
+    auth attempt only when paramiko is installed and credentials are
+    stored — it is not, so the response honestly reports TCP
+    reachability only). HTTP 200 always: the test ran; ``ok`` in the
+    body carries the connection outcome. Never a faked success."""
+    if _admin(request) is None:
+        return _auth_error()
+    dev = get_device_by_uuid(device_id)
+    if dev is None:
+        return _missing("device")
+    return Response(test_device_connection(dev))
+
+
+@api_view(["POST"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([_perm("services.write")])
+def device_test_connection_adhoc(request):
+    """Round 3: the same connection test for an UNSAVED device form —
+    POST /devices/test-connection with {mgmt_ip, mgmt_port}. No
+    stored credentials exist yet, so this is TCP reachability only
+    (no SSH auth is attempted); the per-device endpoint above is the
+    full test once the device is saved."""
+    if _admin(request) is None:
+        return _auth_error()
+    body = request.data or {}
+    host = str(body.get("mgmt_ip") or "").strip()
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return Response({"detail": "mgmt_ip must be a valid IP address"}, status=400)
+    try:
+        port = int(body.get("mgmt_port") or 22)
+    except (TypeError, ValueError):
+        return Response({"detail": "mgmt_port must be an integer"}, status=400)
+    if not (1 <= port <= 65535):
+        return Response({"detail": "mgmt_port must be 1..65535"}, status=400)
+    return Response(test_device_connection(None, host=host, port=port))
+
+
 @api_view(["GET"])
 @authentication_classes([BearerSessionAuthentication])
 @permission_classes([_perm("nfsen.read")])
@@ -658,3 +780,35 @@ def nfsen_source_health(request, source_id):
     if source is None:
         return _missing("nfsen source")
     return Response(nfsen_health(source))
+
+
+@api_view(["GET", "PUT"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([_perm("settings.manage")])
+def default_traffic_basis_view(request):
+    """Round 3 (user, 2026-12-01): the system-wide default traffic
+    basis (GET/PUT /settings/default-traffic-basis). The value is what
+    a service with NO explicit basis resolves from: 'service_group'
+    (initial default — resolve from the service's group), 'customer',
+    or an explicit 'download' / 'upload' / 'both'. Stored as a
+    Settings key/value row (no migration); the service create/edit
+    form defaults its basis field to this value. GET returns the
+    current value + the allowed choices; PUT validates (400 on an
+    unknown value)."""
+    admin = _admin(request)
+    if admin is None:
+        return _auth_error()
+    if request.method == "GET":
+        return Response({
+            "default_traffic_basis": get_default_traffic_basis(),
+            "choices": list(SYSTEM_DEFAULT_TRAFFIC_BASIS_CHOICES),
+        })
+    value = str((request.data or {}).get("default_traffic_basis") or "").strip()
+    try:
+        stored = set_default_traffic_basis(value, admin=admin)
+    except ServicesError as exc:
+        return Response({"detail": str(exc)}, status=400)
+    return Response({
+        "default_traffic_basis": stored,
+        "choices": list(SYSTEM_DEFAULT_TRAFFIC_BASIS_CHOICES),
+    })

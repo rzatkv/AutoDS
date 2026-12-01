@@ -17,7 +17,12 @@ from core.services_services import device_to_dict, service_to_dict
 BILLING_CYCLES = (
     "monthly", "quarterly", "semiannually", "annually", "biennially", "triennially",
 )
-SERVICE_STATUSES = ("pending", "active", "suspended", "terminated", "action_failed")
+SERVICE_STATUSES = ("pending", "active", "suspended", "inactive", "seized",
+                    "expired", "terminated", "action_failed")
+# Statuses an admin may set from the service edit form (round 3,
+# 2026-12-01). 'pending' and 'expired' stay system states: they are
+# never accepted here — the serializer rejects them with 400.
+ADMIN_EDITABLE_STATUSES = ("active", "suspended", "inactive", "seized")
 POLICY_ACTIONS = ("throttle", "block_internet", "shutdown_interface", "custom")
 REPORT_TYPES = ("traffic", "top_consumers", "near_quota", "restricted", "audit")
 REPORT_FORMATS = ("csv", "json", "xlsx", "pdf")
@@ -56,6 +61,13 @@ class ServiceCreateSerializer(serializers.Serializer):
     package = serializers.CharField(max_length=120)
     monthly_quota_bytes = serializers.IntegerField(min_value=1)
     billing_cycle = serializers.ChoiceField(choices=BILLING_CYCLES)
+    # Round 3 (2026-12-01, traffic basis cascade): explicit basis, or
+    # null/omitted = no explicit basis -> the system default resolves
+    # it. 'in' = download, 'out' = upload, 'total' = both (code
+    # mapping — see resolve_traffic_basis).
+    quota_direction = serializers.ChoiceField(
+        choices=("in", "out", "total", "inherit_customer", "inherit_group"),
+        required=False, allow_null=True)
     period_start = serializers.DateTimeField()
     period_end = serializers.DateTimeField()
     next_due_date = serializers.DateField()
@@ -132,11 +144,29 @@ class ServicePatchSerializer(serializers.Serializer):
     interface_type = serializers.ChoiceField(
         choices=("port-channel", "vlan", "ethernet"), required=False,
         allow_null=True)
+    # Round 3 (2026-12-01, traffic basis cascade): explicit basis, or
+    # null to clear back to "no explicit basis" (system default).
+    quota_direction = serializers.ChoiceField(
+        choices=("in", "out", "total", "inherit_customer", "inherit_group"),
+        required=False, allow_null=True)
+    # Round 3 (2026-12-01, service statuses): the edit form may set the
+    # status to one of the four admin statuses. 'pending' / 'expired' /
+    # 'terminated' / 'action_failed' are NOT valid choices here (400) —
+    # pending and expired are system states, never admin-set. Setting
+    # 'seized' requires a non-blank seized_reason (validated below).
+    status = serializers.ChoiceField(
+        choices=ADMIN_EDITABLE_STATUSES, required=False)
+    seized_reason = serializers.CharField(
+        max_length=500, required=False, allow_blank=True, allow_null=True)
 
     def validate(self, attrs):
         if not attrs:
             raise serializers.ValidationError(
                 "at least one property must be provided")
+        if attrs.get("status") == "seized" and not (
+                attrs.get("seized_reason") or "").strip():
+            raise serializers.ValidationError(
+                "seized_reason is required when status is seized")
         return attrs
 
 
@@ -153,6 +183,12 @@ class DeviceUpdateSerializer(serializers.Serializer):
         choices=("router", "switch", "firewall", "ilo", "monitor"), required=False)
     ios_version = serializers.CharField(max_length=40, required=False, allow_null=True)
     is_active = serializers.BooleanField(required=False)
+    # Round 3 (user, 2026-12-01): SSH connection credentials (the
+    # password is write-only, stored encrypted, never returned) and
+    # the NfSen server this device reads from (null clears it).
+    ssh_username = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    ssh_password = serializers.CharField(max_length=256, required=False, allow_blank=True, write_only=True)
+    nfsen_source_id = serializers.UUIDField(required=False, allow_null=True)
 
     def validate(self, attrs):
         if not attrs:

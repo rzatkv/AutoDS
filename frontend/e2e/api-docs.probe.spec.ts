@@ -52,7 +52,7 @@ test.describe('docs page @ desktop', () => {
 
   test('endpoints tab: search, paginate, per-endpoint sample in all 5 languages', async ({ page }) => {
     await page.getByTestId('api-docs-tab-endpoints').click()
-    await expect(page.getByTestId('api-docs-count')).toHaveText('196')
+    await expect(page.getByTestId('api-docs-count')).toHaveText('259')
     await expect(page.getByTestId('api-docs-route-row').first()).toBeVisible()
     await page.getByTestId('api-docs-search').fill('roles/create')
     await expect(page.getByTestId('api-docs-route-row')).toHaveCount(1)
@@ -71,19 +71,19 @@ test.describe('docs page @ desktop', () => {
       await expect(sample).toContainText(marker)
       await expect(sample).not.toContainText('/api/v1/api/v1')
     }
-    // Pager: 196 routes, 6 per page at 800px height.
+    // Pager: 259 routes, 6 per page at 800px height.
     await page.getByTestId('api-docs-search').fill('')
-    await expect(page.getByTestId('docs-pager')).toContainText('1 / 33')
+    await expect(page.getByTestId('docs-pager')).toContainText('1 / 44')
     await page.getByTestId('docs-pager').getByText('بعدی').click()
-    await expect(page.getByTestId('docs-pager')).toContainText('2 / 33')
+    await expect(page.getByTestId('docs-pager')).toContainText('2 / 44')
   })
 
-  test('samples tab: all six ops render real bodies; webhooks tab shows deliveries', async ({
+  test('samples tab: all ten ops render real bodies; webhooks tab shows deliveries', async ({
     page,
   }) => {
     await page.getByTestId('api-docs-tab-samples').click()
     const ops = page.getByTestId('api-docs-sample-ops').getByRole('button')
-    await expect(ops).toHaveCount(6)
+    await expect(ops).toHaveCount(10)
     const expected = [
       'demo@autods.local',
       'monthly_quota_bytes',
@@ -91,8 +91,14 @@ test.describe('docs page @ desktop', () => {
       'suspend',
       'edge-router-01',
       '/api/v1/usage/summary',
+      // Round 3 ops (SAMPLE_OPS order): provision, connection test,
+      // API-key create, traffic-basis default — markers are the op paths.
+      'services/{service_id}/provision',
+      'devices/test-connection',
+      'settings/api-keys',
+      'settings/default-traffic-basis',
     ]
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       await ops.nth(i).click()
       await expect(page.getByTestId('docs-op-sample')).toContainText(expected[i])
       await expect(page.getByTestId('docs-op-sample')).not.toContainText('/api/v1/api/v1')

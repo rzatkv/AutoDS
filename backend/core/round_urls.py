@@ -16,6 +16,9 @@ urlpatterns = [
     path("settings/email/test", v.email_test, name="round-email-test"),
     path("settings/site", v.site_settings_get, name="round-site-settings-get"),
     path("settings/site/update", v.site_settings_put, name="round-site-settings-put"),
+    # Public: the panel display name only (login page + browser title
+    # need it before sign-in); no other setting is exposed here.
+    path("settings/panel-name", v.panel_name_get, name="round-panel-name-get"),
     # sources: NfSen collectors + Cisco routers
     path("sources", v.sources_list, name="round-sources-list"),
     path("devices/routers", v.routers_list, name="round-routers-list"),

@@ -45,6 +45,16 @@ class Phase3Error(ValueError):
     """Business-rule violation raised by services; views map it to 400/409/422."""
 
 
+class RealExecutionError(Phase3Error):
+    """The REAL template-execute path ran (or tried to run) the shell
+    on the device and it failed. Carries the failed execution row so
+    the view can report its id instead of a bare error."""
+
+    def __init__(self, message, execution=None):
+        super().__init__(message)
+        self.execution = execution
+
+
 def _now():
     return timezone.now()
 
@@ -190,10 +200,44 @@ def version_get(template_id, version):
     ).first()
 
 
+def _release_version(data):
+    """Resolve an optional release_template_version_id from a
+    create/update payload: the version must exist and be approved
+    (a release shell runs on a live device, like any executed shell).
+    Returns the version object or None; raises Phase3Error otherwise.
+    A release version must not be the policy's/template's own version
+    (a shell cannot release itself)."""
+    if data.get("release_template_version_id") is None:
+        return None
+    version = CommandTemplateVersions.objects.filter(
+        id=data["release_template_version_id"]).first()
+    if version is None:
+        raise Phase3Error("release template version not found")
+    if version.status != "approved":
+        raise Phase3Error("release template version must be approved")
+    return version
+
+
+def _release_template(data, self_id=None):
+    """Resolve an optional release_template_id (template -> template
+    paired release). The linked template must exist; a template
+    cannot release itself."""
+    if data.get("release_template_id") is None:
+        return None
+    template = CommandTemplates.objects.filter(
+        id=data["release_template_id"], deleted_at__isnull=True).first()
+    if template is None:
+        raise Phase3Error("release template not found")
+    if self_id is not None and template.id == self_id:
+        raise Phase3Error("a template cannot release itself")
+    return template
+
+
 def template_create(data, admin=None):
     body = data["body"]
     declared = list(data.get("variables", []))
     validate_body(body, declared)
+    release_template = _release_template(data)
     template = CommandTemplates.objects.create(
         uuid=_uid(),
         name=data["name"],
@@ -201,6 +245,7 @@ def template_create(data, admin=None):
         device_model=str(data.get("device_model") or "")[:100],
         action=str(data.get("action") or "")[:40],
         purpose=data["purpose"],
+        release_template_id=release_template,
         is_active=bool(data.get("is_active", True)),
         created_at=_now(),
         updated_at=_now(),
@@ -227,6 +272,9 @@ def template_update(template, data, admin=None):
     for key in ("name", "purpose", "is_active", "device_model", "action"):
         if key in data:
             setattr(template, key, data[key])
+    if "release_template_id" in data:
+        template.release_template_id = _release_template(
+            data, self_id=template.id)
     template.updated_at = _now()
     template.save()
     version = None
@@ -341,12 +389,70 @@ def template_dry_run(version, variables, device, admin=None):
     return execution, rendered, commands
 
 
-def template_execute(version, variables, device, admin=None):
-    """Queue a SIMULATED execution. It never sends anything to a device."""
+def template_execute(version, variables, device, admin=None, service=None,
+                     real=False, shell_runner=None):
+    """Queue a SIMULATED execution (default, unchanged) or — with
+    real=True — run the shell on the device for real via the SSH
+    engine (core spec). The real path requires stored credentials for
+    the device and raises Phase3Error (never a faked success) when
+    the shell cannot run; the full output lands in the execution log.
+
+    ``service`` (optional) supplies the %var% context
+    (%interfacemode% / %interface% / %shape% ...); any %var% left
+    unresolved fails the run. Returns (execution, event_or_None, replay).
+    """
     if version.status != "approved":
         raise Phase3Error("only an approved template version can be queued")
     canon, canon_json = canonical_variables(variables, version.variables_json)
     rendered, commands = render(version.body, canon, version.variables_json)
+    if real:
+        from core.ssh_executor import (
+            SshExecutionError,
+            UnresolvedVariableError,
+            execute_shell_on_device,
+            record_shell_execution,
+            resolve_percent_variables,
+        )
+
+        if service is not None:
+            from core.ssh_executor import build_service_context
+
+            try:
+                rendered = resolve_percent_variables(
+                    rendered, build_service_context(service, device))
+            except UnresolvedVariableError as exc:
+                raise Phase3Error(str(exc))
+            commands = [line for line in rendered.splitlines() if line.strip()]
+        elif "%" in rendered:
+            try:
+                resolve_percent_variables(rendered, {})
+            except UnresolvedVariableError as exc:
+                raise Phase3Error(str(exc))
+        idem = sha256_text("real|%s|%s|%s" % (version.id, device.id, canon_json))
+        existing = CommandExecutions.objects.filter(idempotency_key=idem).first()
+        if existing:
+            return existing, None, True
+        try:
+            if shell_runner is not None:
+                result = shell_runner(device, commands)
+            else:
+                result = execute_shell_on_device(device, commands)
+            output = result.get("output", "") if isinstance(result, dict) else str(result)
+        except SshExecutionError as exc:
+            execution = record_shell_execution(
+                device=device, service=service, template_version=version,
+                rendered_text=rendered, variables=canon, output="",
+                status="failed", admin=admin, error=str(exc),
+                idempotency_key=idem)
+            raise RealExecutionError("real execution failed: %s" % exc, execution)
+        execution = record_shell_execution(
+            device=device, service=service, template_version=version,
+            rendered_text=rendered, variables=canon, output=output,
+            status="succeeded", admin=admin, idempotency_key=idem)
+        log_system("info", "executor",
+                   "real execution succeeded on device " + device.name,
+                   {"execution_id": execution.id, "version_id": version.id})
+        return execution, None, False
     idem = sha256_text("sandbox|%s|%s|%s" % (version.id, device.id, canon_json))
     execution = CommandExecutions.objects.filter(idempotency_key=idem).first()
     if execution:
@@ -435,10 +541,15 @@ def policy_create(data, admin=None):
             raise Phase3Error("template version not found")
         if template_version.status != "approved":
             raise Phase3Error("policy may only use an approved template version")
+    release_version = _release_version(data)
+    if release_version is not None and template_version is not None \
+            and release_version.id == template_version.id:
+        raise Phase3Error("a policy cannot release itself")
     policy = NetworkPolicies.objects.create(
         name=data["name"],
         action=data["action"],
         template_version_id=template_version,
+        release_template_version_id=release_version,
         quota_percent_trigger=int(data.get("quota_percent_trigger", 100)),
         is_active=bool(data.get("is_active", True)),
         created_at=_now(),
@@ -475,6 +586,13 @@ def policy_update(policy, data, admin=None):
             if version is None or version.status != "approved":
                 raise Phase3Error("template version must exist and be approved")
             policy.template_version_id = version
+    if "release_template_version_id" in data:
+        release_version = _release_version(data)
+        if release_version is not None \
+                and policy.template_version_id_id is not None \
+                and release_version.id == policy.template_version_id_id:
+            raise Phase3Error("a policy cannot release itself")
+        policy.release_template_version_id = release_version
     policy.updated_at = _now()
     policy.save()
     if "alert_thresholds" in data:
@@ -607,6 +725,9 @@ def policy_resolve(service):
         "action": row.policy_id.action,
         "template_version_id": (row.policy_id.template_version_id_id
                                 if row.policy_id.template_version_id_id else None),
+        "release_template_version_id": (
+            row.policy_id.release_template_version_id_id
+            if row.policy_id.release_template_version_id_id else None),
         "quota_percent_trigger": row.policy_id.quota_percent_trigger,
         "alert_thresholds": policy_alerts(row.policy_id),
         "scope": row.scope,
@@ -621,6 +742,9 @@ def policy_view(policy):
         "action": policy.action,
         "template_version_id": (policy.template_version_id_id
                                 if policy.template_version_id_id else None),
+        "release_template_version_id": (
+            policy.release_template_version_id_id
+            if policy.release_template_version_id_id else None),
         "quota_percent_trigger": policy.quota_percent_trigger,
         "alert_thresholds": policy_alerts(policy),
         "is_active": bool(policy.is_active),

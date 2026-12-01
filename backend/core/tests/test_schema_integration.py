@@ -266,7 +266,9 @@ class SchemaDiffTests(TestCase):
         live = {name: rule for _, name, rule in rows}
         ddl = open(DDL_PATH, encoding="utf-8").read()
         ddl_fks = dict(re.findall(r"CONSTRAINT (fk_\w+) FOREIGN KEY.*?ON DELETE (CASCADE|RESTRICT|SET NULL)", ddl))
-        self.assertEqual(len(ddl_fks), 62)
+        # Round 3 (2026-12-01): +4 FKs — fk_devices_nfsen (0017), fk_command_templates_release,
+        # fk_network_policies_release, fk_traffic_actions_release (0021).
+        self.assertEqual(len(ddl_fks), 66)
         for name, rule in ddl_fks.items():
             self.assertIn(name, live, f"FK {name} missing")
             self.assertEqual(live[name], rule, f"FK {name}: live={live[name]} ddl={rule}")
@@ -277,4 +279,5 @@ class SchemaDiffTests(TestCase):
             "WHERE constraint_schema=%s AND constraint_type='FOREIGN KEY'",
             ["autods_dev"],
         )
-        self.assertEqual(rows[0][0], 67)
+        # Round 3 (2026-12-01): +4 FKs — see test_fk_on_delete_matches_ddl.
+        self.assertEqual(rows[0][0], 71)

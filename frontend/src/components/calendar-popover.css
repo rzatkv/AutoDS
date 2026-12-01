@@ -1,0 +1,56 @@
+/* Header calendar popover — phone fixes (round 3, item 15; user report,
+ * 2026-12-01 ~11:17). Loaded by CalendarPopover.tsx, after styles.css,
+ * so these rules win where they overlap. The panel's max-height is set
+ * inline from the visual viewport by the component (see place()); the
+ * CSS below is the fallback for first paint, the touch-scrolling
+ * treatment, and the compact phone layout that lets the whole popover —
+ * month grid, occasions, date converter — fit a 640px-tall phone
+ * viewport without scrolling. */
+
+/* Fallback cap in dynamic viewport units (dvh tracks the visible area
+ * with the mobile browser chrome shown; plain vh does not), plus touch
+ * scrolling that stays inside the panel instead of moving the page
+ * behind it. */
+.cal-panel {
+  max-height: calc(100dvh - 72px);
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+/* Compact phone layout (<=480px wide): the day cells stop being
+ * square (aspect-ratio: 1 at ~45px a row was the biggest single cost:
+ * 6 rows x ~45px) and drop to 36px, and the section paddings/margins
+ * tighten. Measured saving vs. the old layout at 360px wide: ~70px,
+ * which brings the full content (grid + occasions + converter) to
+ * ~546px — the converter button lands at y~604 in a 640px-tall
+ * viewport, visible without scrolling. Taller content (long occasion
+ * lists, converter results) still scrolls inside the panel via the
+ * max-height clamp. Specificity (.cal-panel .cal-day) beats the plain
+ * .cal-day rules in styles.css regardless of load order. */
+@media (max-width: 480px) {
+  .cal-panel {
+    padding: 10px;
+  }
+  .cal-panel .cal-head {
+    margin-bottom: 6px;
+  }
+  .cal-panel .cal-systems {
+    margin-bottom: 6px;
+  }
+  .cal-panel .cal-day {
+    aspect-ratio: auto;
+    height: 36px;
+  }
+  .cal-panel .cal-occasions {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+  .cal-panel .cal-converter {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+  .cal-panel .cal-converter-title {
+    margin-bottom: 6px;
+  }
+}

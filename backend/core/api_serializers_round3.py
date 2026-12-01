@@ -27,6 +27,11 @@ class CustomerCreateSerializer(serializers.Serializer):
     whmcs_client_id = serializers.IntegerField(min_value=1, required=False)
     customer_type = serializers.ChoiceField(
         choices=("individual", "legal_entity", "unknown"), required=False)
+    # Round 3 (2026-12-01, traffic basis cascade): the customer's own
+    # basis, or 'inherit_group' to resolve from the customer's group.
+    traffic_basis = serializers.ChoiceField(
+        choices=("download", "upload", "both", "inherit_group"),
+        required=False, default="both")
 
 
 class CustomerUpdateSerializer(serializers.Serializer):
@@ -36,6 +41,9 @@ class CustomerUpdateSerializer(serializers.Serializer):
     whmcs_user_id = serializers.CharField(max_length=64, required=False, allow_null=True)
     customer_type = serializers.ChoiceField(
         choices=("individual", "legal_entity", "unknown"), required=False)
+    traffic_basis = serializers.ChoiceField(
+        choices=("download", "upload", "both", "inherit_group"),
+        required=False)
 
 
 class CustomerActionSerializer(serializers.Serializer):
@@ -58,6 +66,10 @@ class CustomerGroupSerializer(serializers.Serializer):
     action_type = serializers.ChoiceField(
         choices=("throttle", "block_internet", "shutdown_interface", "custom"),
         required=False)
+    # Round 3 (2026-12-01, traffic basis cascade): the group's explicit
+    # basis for customers that inherit from it.
+    traffic_basis = serializers.ChoiceField(
+        choices=("download", "upload", "both"), required=False, default="both")
 
 
 class CustomerGroupUpdateSerializer(serializers.Serializer):
@@ -67,6 +79,8 @@ class CustomerGroupUpdateSerializer(serializers.Serializer):
     action_type = serializers.ChoiceField(
         choices=("throttle", "block_internet", "shutdown_interface", "custom"),
         required=False)
+    traffic_basis = serializers.ChoiceField(
+        choices=("download", "upload", "both"), required=False)
 
 
 class ServiceGroupActionSerializer(CustomerActionSerializer):

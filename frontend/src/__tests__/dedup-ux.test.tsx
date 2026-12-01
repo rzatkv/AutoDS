@@ -288,15 +288,17 @@ describe('dedup-ux §7: devices CRUD + shells', () => {
   })
 })
 
-describe('dedup-ux §8: nfsen sources = devices + connection type', () => {
-  it('shows the connection-type column and edits/deletes a source with shells', async () => {
+describe('dedup-ux §8: NfSen servers table (no connection-type column, no source shells)', () => {
+  it('shows the servers table and edits/deletes a server (shells live on Devices)', async () => {
     await renderWithTable('nfsen', 'nfsen-table')
-    expect(screen.getByTestId('nfsen-table')).toHaveTextContent('NetFlow')
-    expect(screen.getByTestId('routers-table')).toHaveTextContent('SSH')
-    fireEvent.click(screen.getByTestId('source-shells-1'))
-    await waitFor(() => expect(screen.getByTestId('source-shells-modal')).toBeInTheDocument())
-    expect(screen.getByTestId('source-shells-content')).toHaveTextContent('AUTODS-THROTTLE')
-    fireEvent.click(screen.getByTestId('modal-close'))
+    const table = screen.getByTestId('nfsen-table')
+    expect(table).toHaveTextContent('lab-src-01')
+    expect(table).toHaveTextContent('127.0.0.1')
+    expect(table).toHaveTextContent('2055')
+    // The old combined sources page is gone: no connection-type
+    // column and no per-source shells modal on #/nfsen.
+    expect(table).not.toHaveTextContent('NetFlow')
+    expect(screen.queryByTestId('source-shells-1')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('source-edit-1'))
     fireEvent.change(screen.getByTestId('source-edit-name'), { target: { value: 'lab-src-01-edited' } })
     fireEvent.click(screen.getByTestId('source-edit-submit'))

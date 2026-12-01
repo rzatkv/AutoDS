@@ -22,4 +22,21 @@ urlpatterns = [
     path("whmcs/services/<str:public_id>", w.whmcs_service, name="whmcs-service"),
     path("whmcs/services/<int:service_id>/usage", w.whmcs_usage, name="whmcs-usage"),
     path("whmcs/services/<int:service_id>/usage/daily", w.whmcs_usage_daily, name="whmcs-usage-daily"),
+    # Round 3 (2026-12-01, traffic basis cascade + WHMCS module
+    # dropdowns): HMAC-authenticated lists for the module's service
+    # settings (service groups, devices + interfaces) and the
+    # service-group assignment the module pushes after the admin
+    # saves. Placed before the <str:public_id> catch-all below.
+    path("whmcs/service-groups", w.whmcs_service_groups, name="whmcs-service-groups"),
+    path("whmcs/devices", w.whmcs_devices, name="whmcs-devices"),
+    path("whmcs/services/<int:service_id>/service-group",
+         w.whmcs_service_service_group, name="whmcs-service-service-group"),
+    # Core spec (2026-12-01): admin-only HMAC service view (includes
+    # seized_reason; no SSO fallback) for the WHMCS module's
+    # ServiceRecords::setSeizedReason() sync, and the HMAC provision
+    # endpoint behind the module's «راه اندازی سرویس» button.
+    path("whmcs/services/<int:service_id>/admin",
+         w.whmcs_service_admin, name="whmcs-service-admin"),
+    path("whmcs/services/<int:service_id>/provision",
+         w.whmcs_provision, name="whmcs-service-provision"),
 ]

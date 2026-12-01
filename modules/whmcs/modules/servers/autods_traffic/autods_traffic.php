@@ -40,6 +40,7 @@ require_once __DIR__ . "/lib/Outbox.php";
 require_once __DIR__ . "/lib/Mapper.php";
 require_once __DIR__ . "/lib/Redact.php";
 require_once __DIR__ . "/lib/ServiceRecords.php";
+require_once __DIR__ . "/lib/PanelLists.php";
 require_once __DIR__ . "/lib/ModuleLog.php";
 require_once __DIR__ . "/lib/ModuleSettings.php";
 require_once __DIR__ . "/lib/Packages.php";
@@ -279,6 +280,7 @@ function autods_traffic_AdminCustomButtonArray(): array
         "Dry-run preview" => "dryRunPreview",
         "Retry queue item" => "retryQueue",
         "Check & apply Shape" => "shapeCheckApply",
+        "راه اندازی سرویس" => "provisionService",
     ];
 }
 
@@ -334,6 +336,51 @@ function autods_traffic_shapeCheckApply(array $params): string
     return $result["status"] === "failed" || $result["status"] === "invalid"
         ? $result["message"]
         : "success";
+}
+
+/**
+ * Admin button «راه اندازی سرویس» (core spec, user 2026-12-01):
+ * provision the service on its router. The admin fills the service
+ * record (IP range, interface, router device, Shape) and saves, then
+ * presses this button. The filled-in data is sent to the panel's
+ * HMAC provision endpoint (POST /whmcs/services/<id>/provision),
+ * which applies it to the panel service record and runs the Shape
+ * shell on the router when a Shape is set (no shell when Shape is
+ * 0/unset). Returns "success" or the AutoDS error message.
+ */
+function autods_traffic_provisionService(array $params): string
+{
+    $serviceId = (int)($params["serviceid"] ?? 0);
+    $record = AutodsServiceRecords::getByWhmcsServiceId($serviceId);
+    if (!$record) {
+        return "No AutoDS service record for this service — save the service record first.";
+    }
+    try {
+        $client = autods_traffic_client($params);
+        $result = $client->call(
+            "POST",
+            "/whmcs/services/{$serviceId}/provision",
+            [
+                "interface_on_device" => (string)($record->interface_name ?? ""),
+                "router_device" => (string)($record->router_device ?? ""),
+                "shaped_bandwidth_mbps" => $record->shaped_bandwidth_mbps === null
+                    ? null
+                    : (float)$record->shaped_bandwidth_mbps,
+                "ip_range" => (string)($record->ip_range ?? ""),
+                "interface_type" => (string)($record->interface_type ?? ""),
+            ],
+            "provision-{$serviceId}"
+        );
+    } catch (\Throwable $e) {
+        logModuleCall("autods_traffic", "provisionService", Redact::array($params), Redact::text($e->getMessage()));
+        return Redact::text($e->getMessage());
+    }
+    if (!($result["provisioned"] ?? false)) {
+        return "Provisioning failed — AutoDS did not mark the service provisioned.";
+    }
+    return ($result["shell_executed"] ?? false)
+        ? "success"
+        : "success (provisioned without running a shell — no Shape limit is set)";
 }
 
 /**
@@ -540,6 +587,11 @@ function autods_traffic_native_client_area(array $params): array
                 "quotaGb" => $usage["quotaGb"] ?? 0,
                 "usedGb" => $usage["usedGb"] ?? 0,
                 "remainingGb" => $usage["remainingGb"] ?? 0,
+                // Round 3 (2026-12-01): which basis the numbers above
+                // were calculated on — the same basis the panel popup
+                // shows (resolved cascade).
+                "trafficBasisLabel" => AutodsPanelLists::basisLabelFaEn(
+                    is_array($usage["traffic_basis"] ?? null) ? $usage["traffic_basis"] : null),
                 "usedPercent" => $usage["usedPercent"] ?? 0,
                 "lastUpdated" => $usage["lastUpdated"] ?? null,
                 "stale" => (bool)($usage["stale"] ?? false),
@@ -684,6 +736,10 @@ function autods_traffic_AdminServicesTabFields(array $params): array
             "Monthly quota (GB)" => $u["quotaGb"] ?? "-",
             "Used (GB)" => $u["usedGb"] ?? "-",
             "Remaining (GB)" => $u["remainingGb"] ?? "-",
+            // Round 3 (2026-12-01): which basis the numbers above were
+            // calculated on — the same basis the panel popup shows.
+            "Usage basis" => AutodsPanelLists::basisLabelFaEn(
+                is_array($u["traffic_basis"] ?? null) ? $u["traffic_basis"] : null),
             "Used percent" => isset($u["usedPercent"]) ? $u["usedPercent"] . "%" : "-",
             "Period" => (($u["periodStart"] ?? "?") . " → " . ($u["periodEnd"] ?? "?")),
             "Last updated" => $u["lastUpdated"] ?? "-",
@@ -726,6 +782,9 @@ function autods_traffic_AdminServicesTabFieldsSave(array $params): void
             "autods_shaped_bandwidth_mbps" => "shaped_bandwidth_mbps",
             "autods_shape_type" => "shape_type",
             "autods_status" => "status",
+            // Admin-only (round 3): the seized reason, persisted when the
+            // tab posts it; rendered on the addon Services page only.
+            "autods_seized_reason" => "seized_reason",
         ] as $requestKey => $field) {
             if (isset($input[$requestKey]) && $input[$requestKey] !== "") {
                 $updates[$field] = $input[$requestKey];

@@ -21,6 +21,7 @@
         <tr><th>سهمیه ماهانه (GB)</th><td>{$quotaGb}</td></tr>
         <tr><th>مصرف‌شده (GB)</th><td>{$usedGb}</td></tr>
         <tr><th>باقیمانده (GB)</th><td>{$remainingGb}</td></tr>
+        <tr><th>مبنای محاسبه</th><td>{$trafficBasisLabel}</td></tr>
         <tr><th>درصد مصرف</th><td>{$usedPercent}%</td></tr>
         <tr><th>شروع دوره</th><td>{$periodStart}</td></tr>
         <tr><th>پایان دوره</th><td>{$periodEnd}</td></tr>

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { mockGet, resetMockRound, resetMockWidgetsRound } from '../mockData'
 
@@ -69,8 +69,26 @@ describe('widgets round: dashboard — exactly 4 cards, exactly 6 widgets', () =
     renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('dashboard-widgets')).toBeInTheDocument())
     expect(widgetOrder()[0]).toBe('widget-service-status')
-    fireEvent.dragStart(screen.getByTestId('widget-drag-service-status'))
-    fireEvent.drop(screen.getByTestId('widget-last-packages'))
+    // Pointer drag (round 3 item 6): the grip resolves the drop target
+    // with elementFromPoint, which jsdom has no implementation of —
+    // assign it directly. The pointerdown is a MouseEvent typed
+    // 'pointerdown': jsdom has no PointerEvent constructor, so
+    // fireEvent.pointerDown never reaches the React handler.
+    const target = screen.getByTestId('widget-last-packages')
+    const doc = document as unknown as Record<string, unknown>
+    const prev = doc.elementFromPoint
+    doc.elementFromPoint = () => target
+    try {
+      act(() => {
+        fireEvent(screen.getByTestId('widget-drag-service-status'),
+          new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
+        window.dispatchEvent(new MouseEvent('pointermove', { clientX: 10, clientY: 200 }))
+        window.dispatchEvent(new MouseEvent('pointerup', { clientX: 10, clientY: 200 }))
+      })
+    } finally {
+      if (prev === undefined) delete doc.elementFromPoint
+      else doc.elementFromPoint = prev
+    }
     expect(widgetOrder()[0]).toBe('widget-recent-customers')
     expect(widgetOrder()[3]).toBe('widget-service-status')
   })
@@ -80,13 +98,17 @@ describe('widgets round: dashboard — exactly 4 cards, exactly 6 widgets', () =
     await waitFor(() => expect(screen.getByTestId('dashboard-widgets')).toBeInTheDocument())
     const shell = screen.getByTestId('widget-service-status')
     expect(shell.style.width).toBe('')
-    fireEvent.mouseDown(screen.getByTestId('widget-resize-service-status'), { clientX: 0, clientY: 0 })
-    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 100, clientY: 50 }))
-    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 100, clientY: 50 }))
-    // Default start size 400x300 + the 100x50 mouse delta. The resize
-    // listeners live on window, so the state flush lands async.
-    await waitFor(() => expect(screen.getByTestId('widget-service-status').style.width).toBe('500px'))
-    expect(screen.getByTestId('widget-service-status').style.height).toBe('350px')
+    // Pointer resize (round 3 item 6): jsdom reports a 0 rect, so the
+    // drag starts from the 400x300 fallback; +100x50 commits span 2
+    // (any positive drag spans two in jsdom, where the grid is 0 wide)
+    // and a 350px height — the persisted size model is the backend's
+    // span contract, not pixels.
+    fireEvent(screen.getByTestId('widget-resize-service-status'),
+      new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 100, clientY: 50 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 100, clientY: 50 }))
+    await waitFor(() => expect(screen.getByTestId('widget-service-status').style.height).toBe('350px'))
+    expect(screen.getByTestId('widget-service-status').style.gridColumn).toBe('span 2')
   })
 
   it('collapses and expands a widget', async () => {
@@ -308,10 +330,16 @@ describe('widgets round: settings — API keys, sync interval, webhooks', () => 
   it('creates an API key and shows the secret once', async () => {
     await openSettingsTab('api-keys', 'api-keys-section')
     expect(screen.getByTestId('api-keys-table')).toHaveTextContent('WHMCS production')
+    // Round 3 item 10: creation moved into the modal popup.
+    fireEvent.click(screen.getByTestId('api-key-create-open'))
+    await waitFor(() => expect(screen.getByTestId('api-key-create-modal')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('api-key-name'), { target: { value: 'Test key' } })
     fireEvent.click(screen.getByTestId('api-key-create-submit'))
     await waitFor(() => expect(screen.getByTestId('api-key-secret')).toBeInTheDocument())
     expect(screen.getByTestId('api-key-secret')).toHaveTextContent('autods_live_')
+    // Closing the modal discards the once-only secret.
+    fireEvent.click(screen.getByTestId('api-key-secret-done'))
+    await waitFor(() => expect(screen.queryByTestId('api-key-secret')).not.toBeInTheDocument())
     expect(screen.getByTestId('api-keys-table')).toHaveTextContent('Test key')
   })
 

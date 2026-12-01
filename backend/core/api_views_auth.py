@@ -35,6 +35,7 @@ from core.auth_login import (
     record_auth_failure,
 )
 from core.auth_permissions import (
+    HasPermission,
     ReauthRequired,
     SessionAuthentication,
     with_perm,
@@ -80,6 +81,51 @@ def _perm_codes(admin) -> list[str]:
 
 def _role_codes(admin) -> list[str]:
     return list(Roles.objects.filter(admin_roles_role_id_set__admin_id=admin.id).values_list("code", flat=True))
+
+
+# ---------- granular admin permissions (round 3, item 9) ----------
+# The roles model used to gate every admin write behind the single
+# `admins.manage` code. Item 9 splits it into admins.create /
+# admins.update / admins.delete. `admins.manage` still implies all
+# three, so existing super-admin grants keep working and the
+# list/detail reads stay on `admins.manage`. Server-side enforcement
+# only — the frontend gating is cosmetic and never trusted.
+def _with_admin_perm(code: str):
+    """HasPermission subclass accepting `code` or `admins.manage`."""
+
+    class _P(HasPermission):
+        required_permission = code
+
+        def has_permission(self, request, view):
+            admin = request.user
+            if admin is None or not getattr(admin, "id", None):
+                return False
+            return RolePermissions.objects.filter(
+                role_id__admin_roles_role_id_set__admin_id=admin.id,
+                permission_id__code__in=[code, "admins.manage"],
+            ).exists()
+
+    return _P
+
+
+class _AdminDetailPermission(HasPermission):
+    """GET /admins/<id> needs admins.manage; DELETE needs
+    admins.delete (or admins.manage). One view serves both methods
+    so no URL change is needed for the new delete endpoint."""
+
+    def has_permission(self, request, view):
+        admin = request.user
+        if admin is None or not getattr(admin, "id", None):
+            return False
+        wanted = (
+            ["admins.delete", "admins.manage"]
+            if request.method == "DELETE"
+            else ["admins.manage"]
+        )
+        return RolePermissions.objects.filter(
+            role_id__admin_roles_role_id_set__admin_id=admin.id,
+            permission_id__code__in=wanted,
+        ).exists()
 
 
 def _packed_ip(ip):
@@ -797,7 +843,7 @@ def admins_list(request):
 
 @api_view(["POST"])
 @authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("admins.manage")])
+@permission_classes([_with_admin_perm("admins.create")])
 def admins_create(request):
     ser = AdminCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
@@ -820,19 +866,41 @@ def admins_create(request):
     return Response(_admin_payload(a), status=status.HTTP_201_CREATED)
 
 
-@api_view(["GET"])
+@api_view(["GET", "DELETE"])
 @authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("admins.manage")])
+@permission_classes([_AdminDetailPermission])
 def admin_detail(request, admin_id: int):
     a = Admin.objects.filter(id=admin_id).first()
     if a is None:
         return Response({"detail": "not found"}, status=status.HTTP_404_NOT_FOUND)
+    if request.method == "DELETE":
+        # No self-delete, and the last active Super Admin is protected
+        # (same guards as deactivate).
+        if a.id == request.user.id:
+            return Response({"detail": "cannot delete yourself"}, status=status.HTTP_409_CONFLICT)
+        if "super_admin" in _role_codes(a):
+            remaining = Admin.objects.filter(
+                is_active=True, deleted_at=None,
+                admin_roles_admin_id_set__role_id__code="super_admin",
+            ).exclude(id=a.id).count()
+            if remaining == 0:
+                return Response(
+                    {"detail": "cannot delete the last active Super Admin"},
+                    status=status.HTTP_409_CONFLICT,
+                )
+        a.is_active = False
+        a.deleted_at = timezone.now()
+        a.save(update_fields=["is_active", "deleted_at"])
+        AdminSessions.objects.filter(admin_id=a, revoked_at__isnull=True).update(revoked_at=timezone.now())
+        Audit("admin", request.user.id, "admins.deleted", object_type="admin", object_id=a.id,
+              before={"username": a.username, "roles": _role_codes(a)})
+        return Response({"status": "deleted"})
     return Response(_admin_payload(a))
 
 
 @api_view(["PUT"])
 @authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("admins.manage")])
+@permission_classes([_with_admin_perm("admins.update")])
 def admin_update(request, admin_id: int):
     a = Admin.objects.filter(id=admin_id).first()
     if a is None:
@@ -851,7 +919,7 @@ def admin_update(request, admin_id: int):
         if "super_admin" in before_roles and "super_admin" not in d["role_codes"]:
             remaining = Admin.objects.filter(
                 is_active=True, deleted_at=None,
-                admin_roles_role_id_set__role_id__code="super_admin",
+                admin_roles_admin_id_set__role_id__code="super_admin",
             ).exclude(id=a.id).count()
             if remaining == 0:
                 return Response(
@@ -876,7 +944,7 @@ def admin_update(request, admin_id: int):
 
 @api_view(["POST"])
 @authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("admins.manage")])
+@permission_classes([_with_admin_perm("admins.update")])
 def admin_activate(request, admin_id: int):
     a = Admin.all_objects.filter(id=admin_id).first()
     if a is None:
@@ -889,7 +957,7 @@ def admin_activate(request, admin_id: int):
 
 @api_view(["POST"])
 @authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("admins.manage")])
+@permission_classes([_with_admin_perm("admins.update")])
 def admin_deactivate(request, admin_id: int):
     a = Admin.all_objects.filter(id=admin_id).first()
     if a is None:
@@ -900,7 +968,7 @@ def admin_deactivate(request, admin_id: int):
     if "super_admin" in target_roles:
         remaining = Admin.objects.filter(
             is_active=True, deleted_at=None,
-            admin_roles_role_id_set__role_id__code="super_admin",
+            admin_roles_admin_id_set__role_id__code="super_admin",
         ).exclude(id=a.id).count()
         if remaining == 0:
             return Response(

@@ -27,6 +27,8 @@ class EmailTestSerializer(serializers.Serializer):
 
 class SiteSettingsSerializer(serializers.Serializer):
     panel_domain = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    panel_name_fa = serializers.CharField(max_length=190, required=False, allow_blank=True)
+    panel_name_en = serializers.CharField(max_length=190, required=False, allow_blank=True)
 
 
 class ServiceGroupCreateSerializer(serializers.Serializer):
@@ -34,6 +36,10 @@ class ServiceGroupCreateSerializer(serializers.Serializer):
     description = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
     default_policy_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
     is_active = serializers.BooleanField(default=True)
+    # Round 3 (2026-12-01, traffic basis cascade): the group's explicit
+    # basis for member services that inherit from it.
+    traffic_basis = serializers.ChoiceField(
+        choices=("download", "upload", "both"), required=False, default="both")
 
 
 class ServiceGroupUpdateSerializer(serializers.Serializer):
@@ -41,6 +47,8 @@ class ServiceGroupUpdateSerializer(serializers.Serializer):
     description = serializers.CharField(max_length=500, required=False, allow_blank=True)
     default_policy_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
     is_active = serializers.BooleanField(required=False)
+    traffic_basis = serializers.ChoiceField(
+        choices=("download", "upload", "both"), required=False)
 
 
 class GroupMemberSerializer(serializers.Serializer):
@@ -85,6 +93,16 @@ class RouterDeviceCreateSerializer(serializers.Serializer):
     sampling_rate = serializers.IntegerField(min_value=1, required=False)
     ssh_username_ref = serializers.CharField(max_length=120, required=False, allow_blank=True)
     ssh_key_ref = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    # Round 3 (user, 2026-12-01): a device is reached over SSH, so the
+    # create form collects the connection info — username + password.
+    # Stored ENCRYPTED in device_credentials (AES-256-GCM, see
+    # services_round.device_create_router); the password is write-only
+    # and never appears in any response. The *_ref fields above stay
+    # as vault references for key-based auth; they are NOT secrets.
+    ssh_username = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    ssh_password = serializers.CharField(max_length=256, required=False, allow_blank=True, write_only=True)
+    # Round 3: the NfSen server this device reads its traffic from.
+    nfsen_source_id = serializers.UUIDField(required=False, allow_null=True)
     notes = serializers.CharField(max_length=500, required=False, allow_blank=True)
 
 

@@ -1,6 +1,7 @@
+import { useEffect } from 'react'
 import { AppProvider, useApp } from './context'
 import { LiveProvider } from './live/LiveProvider'
-import { Layout } from './components/Layout'
+import { Layout, usePanelName } from './components/Layout'
 import { LoginPage } from './components/LoginPage'
 import { ResetPasswordPage } from './components/ResetPasswordPage'
 import {
@@ -13,6 +14,13 @@ import {
 
 function CurrentPage() {
   const { route, authenticated } = useApp()
+  // Browser title follows the panel display name + locale (round 3,
+  // item J): the fa name for the Persian UI, the en name for every
+  // other locale. Runs on every page, including the login page.
+  const panelName = usePanelName()
+  useEffect(() => {
+    document.title = panelName
+  }, [panelName])
   if (route === 'login') return <LoginPage />
   // The reset page is public (the user arrives from the emailed link
   // without a session); it must render before the auth guard.

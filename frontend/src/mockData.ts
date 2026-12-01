@@ -59,7 +59,51 @@ export type ServiceItem = {
   shaped_bandwidth_mbps?: number | null
   ip_range?: string
   interface_type?: 'port-channel' | 'vlan' | 'ethernet'
+  /** Admin-set reason when the service is seized (round 3, 2026-12-01);
+   * mandatory server-side, shown to the WHMCS admin only. */
+  seized_reason?: string | null
+  /** Core spec (2026-12-01): when the service was provisioned on its
+   * router (ISO timestamp; null/absent = never provisioned). */
+  provisioned_at?: string | null
+  /** Traffic basis (round 3, 2026-12-01, cascade): the service's
+   * STORED basis — 'in' = download, 'out' = upload, 'total' = both,
+   * 'inherit_customer' / 'inherit_group', null = no explicit basis
+   * (the system default resolves it). */
+  quota_direction?: 'in' | 'out' | 'total' | 'inherit_customer' | 'inherit_group' | null
+  /** The RESOLVED basis actually applied to this service's usage
+   * (attached by the mock's /services handler, like the backend's
+   * service_to_dict). */
+  traffic_basis?: TrafficBasisResolved
+  /** Remaining traffic in the current period (round 3, 2026-12-01):
+   * purchased − used, never below zero — the same number the panel
+   * popup and the WHMCS module show, from service_to_dict. */
+  remaining_bytes?: number
+  /** NfSen provenance (round 3, 2026-12-01, B2 fix): which NfSen
+   * server the service's consumption was read from, via its device
+   * (backend service_to_dict.nfsen_consumption). Absent in the demo
+   * mock — the popup only shows the line when the backend provides
+   * it, never a fabricated mapping. */
+  nfsen_consumption?: {
+    device_id?: string | null; device_name?: string | null
+    nfsen_source_id?: string | null; nfsen_source_name?: string | null
+    used_bytes?: number; read_from?: string
+  }
 }
+
+/** Resolved traffic basis (round 3, 2026-12-01): mirrors the
+ * backend's resolve_traffic_basis() shape exactly. */
+export type TrafficBasisResolved = {
+  direction: 'in' | 'out' | 'total'
+  basis: 'download' | 'upload' | 'both'
+  resolved_from: 'service' | 'customer' | 'customer_group' | 'service_group' | 'system_default' | 'default'
+  system_default?: string | null
+}
+
+export type SystemDefaultBasis = 'service_group' | 'customer' | 'download' | 'upload' | 'both'
+
+/** The mock's system-wide default basis (Settings key
+ * default_traffic_basis): initially 'service_group', like the backend. */
+export let mockDefaultTrafficBasis: SystemDefaultBasis = 'service_group'
 
 const GIB = 1024 ** 3
 const gib = (value: number): number => Math.round(value * GIB)
@@ -96,18 +140,88 @@ const SERVICE_USED_BYTES: number[] = (() => {
 })()
 
 const services: ServiceItem[] = [
-  { id: 1, public_id: 'ADS-SRV-2026-000001', status: 'active', package: 'DS-PRO-256', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[0]), customer: 'demo-customer-01', used_bytes: SERVICE_USED_BYTES[0], origin: 'whmcs', interface_on_device: 'Port-channel1', router_device: 'rtr-edge-01', shaped_bandwidth_mbps: 100, ip_range: '10.200.1.0/24', interface_type: 'port-channel' },
-  { id: 2, public_id: 'ADS-SRV-2026-000002', status: 'suspended', package: 'DS-PRO-192', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[1]), customer: 'demo-customer-02', used_bytes: SERVICE_USED_BYTES[1], origin: 'whmcs', interface_on_device: 'GigabitEthernet0/1', router_device: 'rtr-core-01', shaped_bandwidth_mbps: 50, ip_range: '10.200.2.0/24', interface_type: 'ethernet' },
-  { id: 3, public_id: 'ADS-SRV-2026-000003', status: 'active', package: 'DS-PRO-128', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[2]), customer: 'demo-customer-03', used_bytes: SERVICE_USED_BYTES[2], origin: 'whmcs', interface_on_device: 'Vlan100', router_device: 'rtr-edge-01', shaped_bandwidth_mbps: 200, ip_range: '10.200.3.0/24', interface_type: 'vlan' },
-  { id: 4, public_id: 'ADS-SRV-2026-000004', status: 'active', package: 'DS-STD-80', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[3]), customer: 'demo-customer-04', used_bytes: SERVICE_USED_BYTES[3], origin: 'whmcs', interface_on_device: 'GigabitEthernet0/2', router_device: 'rtr-core-01', shaped_bandwidth_mbps: 25, ip_range: '10.200.4.0/24', interface_type: 'ethernet' },
-  { id: 5, public_id: 'ADS-SRV-2026-000005', status: 'suspended', package: 'DS-LITE-48', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[4]), customer: 'demo-customer-05', used_bytes: SERVICE_USED_BYTES[4], origin: 'whmcs', interface_on_device: 'Vlan200', router_device: 'rtr-edge-01', shaped_bandwidth_mbps: 10, ip_range: '10.200.5.0/24', interface_type: 'vlan' },
-  { id: 6, public_id: 'ADS-SRV-2026-000006', status: 'active', package: 'DS-PRO-320', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[5]), customer: 'demo-customer-06', used_bytes: SERVICE_USED_BYTES[5], origin: 'whmcs', interface_on_device: 'Port-channel2', router_device: 'rtr-core-01', shaped_bandwidth_mbps: 500, ip_range: '10.200.6.0/24', interface_type: 'port-channel' },
+  { id: 1, public_id: 'ADS-SRV-2026-000001', status: 'active', package: 'DS-PRO-256', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[0]), customer: 'demo-customer-01', used_bytes: SERVICE_USED_BYTES[0], origin: 'whmcs', interface_on_device: 'Port-channel1', router_device: 'rtr-edge-01', shaped_bandwidth_mbps: 100, ip_range: '10.200.1.0/24', interface_type: 'port-channel', quota_direction: 'total' },
+  { id: 2, public_id: 'ADS-SRV-2026-000002', status: 'suspended', package: 'DS-PRO-192', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[1]), customer: 'demo-customer-02', used_bytes: SERVICE_USED_BYTES[1], origin: 'whmcs', interface_on_device: 'GigabitEthernet0/1', router_device: 'rtr-core-01', shaped_bandwidth_mbps: 50, ip_range: '10.200.2.0/24', interface_type: 'ethernet', quota_direction: 'in' },
+  { id: 3, public_id: 'ADS-SRV-2026-000003', status: 'active', package: 'DS-PRO-128', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[2]), customer: 'demo-customer-03', used_bytes: SERVICE_USED_BYTES[2], origin: 'whmcs', interface_on_device: 'Vlan100', router_device: 'rtr-edge-01', shaped_bandwidth_mbps: 200, ip_range: '10.200.3.0/24', interface_type: 'vlan', quota_direction: 'inherit_customer' },
+  { id: 4, public_id: 'ADS-SRV-2026-000004', status: 'active', package: 'DS-STD-80', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[3]), customer: 'demo-customer-04', used_bytes: SERVICE_USED_BYTES[3], origin: 'whmcs', interface_on_device: 'GigabitEthernet0/2', router_device: 'rtr-core-01', shaped_bandwidth_mbps: 25, ip_range: '10.200.4.0/24', interface_type: 'ethernet', quota_direction: 'inherit_group' },
+  { id: 5, public_id: 'ADS-SRV-2026-000005', status: 'suspended', package: 'DS-LITE-48', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[4]), customer: 'demo-customer-05', used_bytes: SERVICE_USED_BYTES[4], origin: 'whmcs', interface_on_device: 'Vlan200', router_device: 'rtr-edge-01', shaped_bandwidth_mbps: 10, ip_range: '10.200.5.0/24', interface_type: 'vlan', quota_direction: null },
+  { id: 6, public_id: 'ADS-SRV-2026-000006', status: 'active', package: 'DS-PRO-320', monthly_quota_bytes: gib(SERVICE_QUOTA_GIB[5]), customer: 'demo-customer-06', used_bytes: SERVICE_USED_BYTES[5], origin: 'whmcs', interface_on_device: 'Port-channel2', router_device: 'rtr-core-01', shaped_bandwidth_mbps: 500, ip_range: '10.200.6.0/24', interface_type: 'port-channel', quota_direction: 'out' },
 ]
 
 /** Used percent per service, derived from quota and used (single source). */
 export function usedPercentOf(service: ServiceItem): number {
   if (!service.monthly_quota_bytes) return 0
   return Math.round(((service.used_bytes ?? 0) / service.monthly_quota_bytes) * 1000) / 10
+}
+
+/** Traffic basis cascade (round 3, 2026-12-01) — the mock mirror of
+ * the backend's resolve_traffic_basis(): service explicit ->
+ * customer -> customer group, service -> service group, no basis ->
+ * the system default (mockDefaultTrafficBasis, initially
+ * 'service_group'), nothing anywhere -> both. Direction mapping is
+ * the code's: download = 'in', upload = 'out', both = 'total'.
+ * NOTE: the mock's used_bytes are static seeds, NOT flow-derived, so
+ * the cascade applies to the RESOLVED BASIS shown with the usage —
+ * it does not recompute the seeded numbers. */
+const MOCK_BASIS_TO_DIRECTION = { download: 'in', upload: 'out', both: 'total' } as const
+export function resolveMockTrafficBasis(service: ServiceItem): TrafficBasisResolved {
+  const explicit = service.quota_direction ?? null
+  if (explicit === 'in' || explicit === 'out' || explicit === 'total') {
+    return { direction: explicit, basis: explicit === 'in' ? 'download' : explicit === 'out' ? 'upload' : 'both', resolved_from: 'service', system_default: null }
+  }
+  const customer = customers.find((c) => service.customer === `demo-customer-0${c.id}`)
+  const fromCustomer = (): TrafficBasisResolved => {
+    if (!customer) return { direction: 'total', basis: 'both', resolved_from: 'default', system_default: null }
+    const basis = (customer as { traffic_basis?: string }).traffic_basis ?? 'both'
+    if (basis === 'download' || basis === 'upload' || basis === 'both') {
+      return { direction: MOCK_BASIS_TO_DIRECTION[basis], basis, resolved_from: 'customer', system_default: null }
+    }
+    if (basis === 'inherit_group') {
+      const group = mockCustomerGroups.find((g) => g.member_ids.includes(customer.id))
+      const groupBasis = (group as { traffic_basis?: string } | undefined)?.traffic_basis ?? 'both'
+      if (groupBasis === 'download' || groupBasis === 'upload' || groupBasis === 'both') {
+        return { direction: MOCK_BASIS_TO_DIRECTION[groupBasis], basis: groupBasis, resolved_from: 'customer_group', system_default: null }
+      }
+    }
+    return { direction: 'total', basis: 'both', resolved_from: 'default', system_default: null }
+  }
+  const fromServiceGroup = (systemDefault: string | null): TrafficBasisResolved => {
+    const group = mockGroups.find((g) => g.member_ids.includes(Number(service.id)))
+    if (!group) {
+      // No membership (or an inactive/deleted group): nothing to
+      // inherit from — the default, like the backend resolver.
+      return { direction: 'total', basis: 'both', resolved_from: 'default', system_default: systemDefault }
+    }
+    const groupBasis = (group as { traffic_basis?: string }).traffic_basis ?? 'both'
+    if (groupBasis === 'download' || groupBasis === 'upload' || groupBasis === 'both') {
+      return { direction: MOCK_BASIS_TO_DIRECTION[groupBasis], basis: groupBasis, resolved_from: 'service_group', system_default: systemDefault }
+    }
+    return { direction: 'total', basis: 'both', resolved_from: 'default', system_default: systemDefault }
+  }
+  if (explicit === 'inherit_customer') return fromCustomer()
+  if (explicit === 'inherit_group') return fromServiceGroup(null)
+  const systemDefault = mockDefaultTrafficBasis
+  if (systemDefault === 'download' || systemDefault === 'upload' || systemDefault === 'both') {
+    return { direction: MOCK_BASIS_TO_DIRECTION[systemDefault], basis: systemDefault, resolved_from: 'system_default', system_default: systemDefault }
+  }
+  if (systemDefault === 'customer') {
+    const resolved = fromCustomer()
+    return { ...resolved, system_default: systemDefault }
+  }
+  return fromServiceGroup(systemDefault)
+}
+
+/** A service row as the /services handler returns it: with the
+ * resolved traffic basis attached, like service_to_dict — plus the
+ * remaining traffic (purchased − used, never below zero), the same
+ * number the panel popup and the WHMCS module show. */
+export function serviceRowWithBasis(service: ServiceItem): ServiceItem {
+  const used = service.used_bytes ?? 0
+  return {
+    ...service,
+    traffic_basis: resolveMockTrafficBasis(service),
+    remaining_bytes: Math.max(0, (service.monthly_quota_bytes ?? 0) - used),
+  }
 }
 
 // Alerts: only thresholds the named service has actually crossed.
@@ -196,10 +310,20 @@ const NFSEN_TRAFFIC_BYTES: number[] = (() => {
   return [...first, TOTAL_USED_BYTES - first.reduce((a, b) => a + b, 0)]
 })()
 
-let nfsenSources = [
-  { id: 1, name: 'lab-src-01', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2055', bytes_total: NFSEN_TRAFFIC_BYTES[0], connection_type: 'NetFlow' },
-  { id: 2, name: 'lab-src-02', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2056', bytes_total: NFSEN_TRAFFIC_BYTES[1], connection_type: 'NetFlow' },
-  { id: 3, name: 'edge-src-01', flow_version: 'v5', is_active: true, collector: '10.200.0.20:2055', bytes_total: NFSEN_TRAFFIC_BYTES[2], connection_type: 'NetFlow' },
+type MockNfsenSource = {
+  id: number; uuid: string; name: string; flow_version: string; is_active: boolean
+  collector: string; bytes_total: number; connection_type: string
+  last_pull_at: string | null; last_pull_derived: boolean
+}
+let nfsenSources: MockNfsenSource[] = [
+  // Round 3: uuid is the canonical identity for device assignment;
+  // last_pull_at is MOCK here (derived from the demo traffic data —
+  // no real NfSen puller exists in the demo), marked derived so the
+  // UI never presents it as a puller heartbeat. edge-src-01 has
+  // never pulled (null exercises the "never pulled" state).
+  { id: 1, uuid: '11111111-1111-4111-8111-111111111111', name: 'lab-src-01', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2055', bytes_total: NFSEN_TRAFFIC_BYTES[0], connection_type: 'NetFlow', last_pull_at: '2026-12-01T07:55:00Z', last_pull_derived: true },
+  { id: 2, uuid: '22222222-2222-4222-8222-222222222222', name: 'lab-src-02', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2056', bytes_total: NFSEN_TRAFFIC_BYTES[1], connection_type: 'NetFlow', last_pull_at: '2026-12-01T07:50:00Z', last_pull_derived: true },
+  { id: 3, uuid: '33333333-3333-4333-8333-333333333333', name: 'edge-src-01', flow_version: 'v5', is_active: true, collector: '10.200.0.20:2055', bytes_total: NFSEN_TRAFFIC_BYTES[2], connection_type: 'NetFlow', last_pull_at: null, last_pull_derived: false },
 ]
 let nextSourceId = 4
 // Shell templates, one per device model + action (dedup-ux round §9):
@@ -219,35 +343,71 @@ let templates: CommandTemplate[] = [
 ]
 let nextTemplateId = 5
 // Shell execution log (mock): dry-run + executed template runs, newest first.
-const shellExecutions = [
+type ShellExecution = {
+  id: number; template: string; device: string; service: string
+  mode: string; status: string; created_at: string
+  /** Core spec (2026-12-01): demo-mock runs are SIMULATED — no device
+   * was ever contacted. The full (simulated) shell output rides here. */
+  simulated?: boolean; output?: string
+}
+const shellExecutions: ShellExecution[] = [
   { id: 1, template: 'AUTODS-THROTTLE', device: 'rtr-edge-01', service: 'ADS-SRV-2026-000003', mode: 'dry_run', status: 'ok', created_at: '2026-11-26T09:44:00Z' },
   { id: 2, template: 'AUTODS-SUSPEND', device: 'rtr-edge-01', service: 'ADS-SRV-2026-000002', mode: 'execute', status: 'ok', created_at: '2026-11-25T10:02:00Z' },
   { id: 3, template: 'AUTODS-NOTIFY', device: 'rtr-core-01', service: 'ADS-SRV-2026-000004', mode: 'dry_run', status: 'failed', created_at: '2026-11-26T09:45:00Z' },
 ]
-const policies = [
-  { id: 1, name: 'Quota-80', action: 'throttle', quota_percent_trigger: 80, is_active: true },
-  { id: 2, name: 'Quota-95', action: 'throttle', quota_percent_trigger: 95, is_active: true },
-  { id: 3, name: 'Quota-100', action: 'suspend', quota_percent_trigger: 100, is_active: true },
-  { id: 4, name: 'Night-Window', action: 'notify', quota_percent_trigger: 50, is_active: false },
+let policies = [
+  { id: 1, name: 'Quota-80', action: 'throttle', quota_percent_trigger: 80, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+  { id: 2, name: 'Quota-95', action: 'throttle', quota_percent_trigger: 95, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+  { id: 3, name: 'Quota-100', action: 'suspend', quota_percent_trigger: 100, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+  { id: 4, name: 'Night-Window', action: 'notify', quota_percent_trigger: 50, is_active: false, template_version_id: null as number | null, release_template_version_id: null as number | null },
 ]
+let nextPolicyId = 5
 
-let devices = [
-  { id: 1, hostname: 'srv-01', role: 'router', address: '10.200.0.11', status: 'active' },
-  { id: 2, hostname: 'sw-01', role: 'switch', address: '10.200.0.12', status: 'active' },
-  { id: 3, hostname: 'ilo-01', role: 'ilo', address: '10.200.0.13', status: 'suspended' },
-  { id: 4, hostname: 'fw-01', role: 'firewall', address: '10.200.0.14', status: 'active' },
-  { id: 5, hostname: 'srv-02', role: 'router', address: '10.200.0.15', status: 'active' },
-  { id: 6, hostname: 'mon-01', role: 'monitor', address: '10.200.0.16', status: 'active' },
+/** Core spec (2026-12-01): split "GigabitEthernet0/1" into
+ * ("GigabitEthernet", "0/1") for the provision/release shells —
+ * the same split as the backend's ssh_executor.split_interface. */
+function splitMockInterface(iface: string): [string, string] {
+  const match = /^([A-Za-z][A-Za-z-]*)\s*([0-9][0-9/]*(?:\.[0-9]+)?)$/.exec((iface || '').trim())
+  return match ? [match[1], match[2]] : ['', (iface || '').trim()]
+}
+
+type MockDevice = {
+  id: number; hostname: string; role: string; address: string; status: string
+  mgmt_port: number; nfsen_source_id: string | null
+  ssh_username: string | null; credential_set: boolean
+}
+let devices: MockDevice[] = [
+  // Round 3: each device is assigned its own NfSen server
+  // (nfsen_source_id = the server's uuid). ssh_username is shown;
+  // the password is NEVER stored in mock state (credential_set is
+  // presence-only, exactly like the real backend).
+  { id: 1, hostname: 'srv-01', role: 'router', address: '10.200.0.11', status: 'active', mgmt_port: 22, nfsen_source_id: '11111111-1111-4111-8111-111111111111', ssh_username: 'netops', credential_set: true },
+  { id: 2, hostname: 'sw-01', role: 'switch', address: '10.200.0.12', status: 'active', mgmt_port: 22, nfsen_source_id: '22222222-2222-4222-8222-222222222222', ssh_username: 'netops', credential_set: true },
+  { id: 3, hostname: 'ilo-01', role: 'ilo', address: '10.200.0.13', status: 'suspended', mgmt_port: 22, nfsen_source_id: null, ssh_username: null, credential_set: false },
+  { id: 4, hostname: 'fw-01', role: 'firewall', address: '10.200.0.14', status: 'active', mgmt_port: 22, nfsen_source_id: '33333333-3333-4333-8333-333333333333', ssh_username: null, credential_set: false },
+  { id: 5, hostname: 'srv-02', role: 'router', address: '10.200.0.15', status: 'active', mgmt_port: 22, nfsen_source_id: '11111111-1111-4111-8111-111111111111', ssh_username: null, credential_set: false },
+  { id: 6, hostname: 'mon-01', role: 'monitor', address: '10.200.0.16', status: 'active', mgmt_port: 22, nfsen_source_id: null, ssh_username: null, credential_set: false },
 ]
 let nextDeviceId = 7
 
-const admins = [
-  { id: 1, username: 'admin', role: 'super_admin', is_active: true },
-  { id: 2, username: 'ops', role: 'operator', is_active: true },
-  { id: 3, username: 'viewer', role: 'viewer', is_active: false },
-  { id: 4, username: 'billing', role: 'operator', is_active: true },
-  { id: 5, username: 'auditor', role: 'viewer', is_active: true },
+let admins = [
+  { id: 1, username: 'admin', email: 'admin@autods.local', full_name: 'Admin', role: 'super_admin', is_active: true },
+  { id: 2, username: 'ops', email: 'ops@autods.local', full_name: 'Ops', role: 'operator', is_active: true },
+  { id: 3, username: 'viewer', email: 'viewer@autods.local', full_name: 'Viewer', role: 'viewer', is_active: false },
+  { id: 4, username: 'billing', email: 'billing@autods.local', full_name: 'Billing', role: 'operator', is_active: true },
+  { id: 5, username: 'auditor', email: 'auditor@autods.local', full_name: 'Auditor', role: 'viewer', is_active: true },
 ]
+let nextAdminId = 6
+
+function seedMockAdmins(): typeof admins {
+  return [
+    { id: 1, username: 'admin', email: 'admin@autods.local', full_name: 'Admin', role: 'super_admin', is_active: true },
+    { id: 2, username: 'ops', email: 'ops@autods.local', full_name: 'Ops', role: 'operator', is_active: true },
+    { id: 3, username: 'viewer', email: 'viewer@autods.local', full_name: 'Viewer', role: 'viewer', is_active: false },
+    { id: 4, username: 'billing', email: 'billing@autods.local', full_name: 'Billing', role: 'operator', is_active: true },
+    { id: 5, username: 'auditor', email: 'auditor@autods.local', full_name: 'Auditor', role: 'viewer', is_active: true },
+  ]
+}
 
 const auditLogs = [
   { id: 1, actor: 'admin', action: 'login', target: 'console', created_at: '2026-11-24T09:00:00Z' },
@@ -354,12 +514,12 @@ let mockResetTokens: Record<string, string> = {}
 // truth in production; the demo shows one customer per service). Quotas
 // and used bytes follow the same single-source totals as the services.
 const customers = [
-  { id: 1, whmcs_client_id: 810001, display_name: 'Demo Customer 01', full_name: 'Demo Customer 01', email: 'customer01@example.test', mobile: '09120000001', whmcs_user_id: 810001, created_at: '2026-11-21T08:00:00Z', status: 'active' },
-  { id: 2, whmcs_client_id: 810002, display_name: 'Demo Customer 02', full_name: 'Demo Customer 02', email: 'customer02@example.test', mobile: '09120000002', whmcs_user_id: 810002, created_at: '2026-11-22T08:00:00Z', status: 'suspended' },
-  { id: 3, whmcs_client_id: 810003, display_name: 'Demo Customer 03', full_name: 'Demo Customer 03', email: 'customer03@example.test', mobile: '09120000003', whmcs_user_id: 810003, created_at: '2026-11-23T08:00:00Z', status: 'active' },
-  { id: 4, whmcs_client_id: 810004, display_name: 'Demo Customer 04', full_name: 'Demo Customer 04', email: 'customer04@example.test', mobile: '09120000004', whmcs_user_id: 810004, created_at: '2026-11-24T08:00:00Z', status: 'active' },
-  { id: 5, whmcs_client_id: 810005, display_name: 'Demo Customer 05', full_name: 'Demo Customer 05', email: 'customer05@example.test', mobile: '09120000005', whmcs_user_id: 810005, created_at: '2026-11-25T08:00:00Z', status: 'suspended' },
-  { id: 6, whmcs_client_id: 810006, display_name: 'Demo Customer 06', full_name: 'Demo Customer 06', email: 'customer06@example.test', mobile: '09120000006', whmcs_user_id: 810006, created_at: '2026-11-26T08:00:00Z', status: 'active' },
+  { id: 1, whmcs_client_id: 810001, display_name: 'Demo Customer 01', full_name: 'Demo Customer 01', email: 'customer01@example.test', mobile: '09120000001', whmcs_user_id: 810001, created_at: '2026-11-21T08:00:00Z', status: 'active', traffic_basis: 'upload' },
+  { id: 2, whmcs_client_id: 810002, display_name: 'Demo Customer 02', full_name: 'Demo Customer 02', email: 'customer02@example.test', mobile: '09120000002', whmcs_user_id: 810002, created_at: '2026-11-22T08:00:00Z', status: 'suspended', traffic_basis: 'download' },
+  { id: 3, whmcs_client_id: 810003, display_name: 'Demo Customer 03', full_name: 'Demo Customer 03', email: 'customer03@example.test', mobile: '09120000003', whmcs_user_id: 810003, created_at: '2026-11-23T08:00:00Z', status: 'active', traffic_basis: 'both' },
+  { id: 4, whmcs_client_id: 810004, display_name: 'Demo Customer 04', full_name: 'Demo Customer 04', email: 'customer04@example.test', mobile: '09120000004', whmcs_user_id: 810004, created_at: '2026-11-24T08:00:00Z', status: 'active', traffic_basis: 'inherit_group' },
+  { id: 5, whmcs_client_id: 810005, display_name: 'Demo Customer 05', full_name: 'Demo Customer 05', email: 'customer05@example.test', mobile: '09120000005', whmcs_user_id: 810005, created_at: '2026-11-25T08:00:00Z', status: 'suspended', traffic_basis: 'both' },
+  { id: 6, whmcs_client_id: 810006, display_name: 'Demo Customer 06', full_name: 'Demo Customer 06', email: 'customer06@example.test', mobile: '09120000006', whmcs_user_id: 810006, created_at: '2026-11-26T08:00:00Z', status: 'active', traffic_basis: 'download' },
 ]
 
 function customerRow(customer: (typeof customers)[number]) {
@@ -383,16 +543,17 @@ function customerDetail(customer: (typeof customers)[number]) {
       public_id: s.public_id, package: s.package, status: s.status,
       monthly_quota_bytes: s.monthly_quota_bytes, used_bytes: s.used_bytes ?? 0,
       used_percent: usedPercentOf(s), service_group: groupNameForService(Number(s.id)),
+      quota_direction: s.quota_direction ?? null, traffic_basis: resolveMockTrafficBasis(s),
     })),
   }
 }
 
 // Service groups (mock): one group per service at most; a group's
 // default policy is the fallback for members without their own action.
-type MockGroup = { id: number; name: string; description: string; default_policy_id: number | null; member_ids: number[]; action_type: string }
+type MockGroup = { id: number; name: string; description: string; default_policy_id: number | null; member_ids: number[]; action_type: string; traffic_basis: 'download' | 'upload' | 'both' }
 let mockGroups: MockGroup[] = [
-  { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend' },
-  { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle' },
+  { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend', traffic_basis: 'upload' },
+  { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle', traffic_basis: 'download' },
 ]
 let nextGroupId = 3
 
@@ -407,6 +568,7 @@ function groupRow(group: MockGroup) {
     default_policy_id: group.default_policy_id,
     default_policy_name: policy ? policy.name : null,
     action_type: group.action_type,
+    traffic_basis: group.traffic_basis,
     member_count: group.member_ids.length, is_active: true,
     created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z',
   }
@@ -479,7 +641,17 @@ let mockEmailSettings = {
   from_address: '', from_name: 'AutoDS', use_tls: true, use_ssl: false,
   timeout_seconds: 30, configured: false,
 }
-let mockSiteSettings = { panel_domain: 'https://rzatkv.github.io/AutoDS/' }
+// Built-in panel display name (round 3, item J) — mirrors the backend
+// defaults in core.services_round: the fa name shows only when the UI
+// is Persian, the en name in every other locale. Empty stored values
+// fall back to these.
+export const DEFAULT_PANEL_NAME_FA = 'سامانه پایش ترافیک AutoDS'
+export const DEFAULT_PANEL_NAME_EN = 'AutoDS Traffic Monitoring System'
+let mockSiteSettings = {
+  panel_domain: 'https://rzatkv.github.io/AutoDS/',
+  panel_name_fa: '',
+  panel_name_en: '',
+}
 
 // Demo roles + permissions (§11), integration settings (§12), managed
 // languages (§13) and connected accounts (§18) — mock only, session-local.
@@ -488,7 +660,8 @@ let mockSiteSettings = { panel_domain: 'https://rzatkv.github.io/AutoDS/' }
 // booleans for secrets, never values. Permission codes mirror the
 // backend's with_perm() set.
 export const MOCK_PERMISSION_CODES = [
-  'admins.manage', 'audit.read', 'nfsen.read', 'nfsen.write',
+  'admins.manage', 'admins.create', 'admins.update', 'admins.delete',
+  'audit.read', 'nfsen.read', 'nfsen.write',
   'policies.read', 'policies.write', 'reports.read', 'roles.read',
   'roles.write', 'services.read', 'services.write', 'settings.manage',
   'templates.execute', 'templates.read', 'templates.write',
@@ -498,6 +671,26 @@ export const MOCK_PERMISSION_CODES = [
 const mockPermissionsList = MOCK_PERMISSION_CODES.map((code, i) => ({
   id: i + 1, code, description: code,
 }))
+
+// Current admin for permission-gated mock writes (round 3, item 9).
+// Default is the demo super_admin; tests switch it to a limited admin
+// to prove the UI gating AND the mock's server-side-style rejection
+// (the mock mirrors the backend: admins.manage implies the granular
+// admins.create / admins.update / admins.delete codes).
+let mockCurrentMe: { id: number; roles: string[]; permissions: string[] } = {
+  id: 1, roles: ['super_admin'], permissions: [],
+}
+/** Switch the mock's current admin (tests only). */
+export function setMockCurrentMe(roles: string[], permissions: string[]): void {
+  mockCurrentMe = { id: 1, roles, permissions }
+}
+function mockHasPerm(code: string): boolean {
+  return mockCurrentMe.roles.includes('super_admin')
+    || mockCurrentMe.permissions.includes(code)
+}
+function mockCanAdmin(code: string): boolean {
+  return mockHasPerm(code) || mockHasPerm('admins.manage')
+}
 
 export type MockRole = {
   id: number
@@ -687,9 +880,10 @@ function resetMockSystemState(): void {
 
 /** Reset round mock state (tests only). */
 export function resetMockRound(): void {
+  mockDefaultTrafficBasis = 'service_group'
   mockGroups = [
-    { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend' },
-    { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle' },
+    { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend', traffic_basis: 'upload' },
+    { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle', traffic_basis: 'download' },
   ]
   nextGroupId = 3
   mockRouters = [
@@ -699,12 +893,12 @@ export function resetMockRound(): void {
   nextRouterId = 3
   // Dedup-ux round state: devices, templates, sources, assignments.
   devices = [
-    { id: 1, hostname: 'srv-01', role: 'router', address: '10.200.0.11', status: 'active' },
-    { id: 2, hostname: 'sw-01', role: 'switch', address: '10.200.0.12', status: 'active' },
-    { id: 3, hostname: 'ilo-01', role: 'ilo', address: '10.200.0.13', status: 'suspended' },
-    { id: 4, hostname: 'fw-01', role: 'firewall', address: '10.200.0.14', status: 'active' },
-    { id: 5, hostname: 'srv-02', role: 'router', address: '10.200.0.15', status: 'active' },
-    { id: 6, hostname: 'mon-01', role: 'monitor', address: '10.200.0.16', status: 'active' },
+    { id: 1, hostname: 'srv-01', role: 'router', address: '10.200.0.11', status: 'active', mgmt_port: 22, nfsen_source_id: '11111111-1111-4111-8111-111111111111', ssh_username: 'netops', credential_set: true },
+    { id: 2, hostname: 'sw-01', role: 'switch', address: '10.200.0.12', status: 'active', mgmt_port: 22, nfsen_source_id: '22222222-2222-4222-8222-222222222222', ssh_username: 'netops', credential_set: true },
+    { id: 3, hostname: 'ilo-01', role: 'ilo', address: '10.200.0.13', status: 'suspended', mgmt_port: 22, nfsen_source_id: null, ssh_username: null, credential_set: false },
+    { id: 4, hostname: 'fw-01', role: 'firewall', address: '10.200.0.14', status: 'active', mgmt_port: 22, nfsen_source_id: '33333333-3333-4333-8333-333333333333', ssh_username: null, credential_set: false },
+    { id: 5, hostname: 'srv-02', role: 'router', address: '10.200.0.15', status: 'active', mgmt_port: 22, nfsen_source_id: '11111111-1111-4111-8111-111111111111', ssh_username: null, credential_set: false },
+    { id: 6, hostname: 'mon-01', role: 'monitor', address: '10.200.0.16', status: 'active', mgmt_port: 22, nfsen_source_id: null, ssh_username: null, credential_set: false },
   ]
   nextDeviceId = 7
   templates = [
@@ -714,10 +908,17 @@ export function resetMockRound(): void {
     { id: 4, name: 'AUTODS-NOTIFY', purpose: 'quota notice', version: 3, status: 'draft', device_type: 'cisco_ios', variables: 'service_id, quota_percent', model: 'cisco_ios', action: 'notify', enabled: false, content: 'echo "quota {quota_percent}% reached" # service {service_id}' },
   ]
   nextTemplateId = 5
+  policies = [
+    { id: 1, name: 'Quota-80', action: 'throttle', quota_percent_trigger: 80, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+    { id: 2, name: 'Quota-95', action: 'throttle', quota_percent_trigger: 95, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+    { id: 3, name: 'Quota-100', action: 'suspend', quota_percent_trigger: 100, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+    { id: 4, name: 'Night-Window', action: 'notify', quota_percent_trigger: 50, is_active: false, template_version_id: null as number | null, release_template_version_id: null as number | null },
+  ]
+  nextPolicyId = 5
   nfsenSources = [
-    { id: 1, name: 'lab-src-01', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2055', bytes_total: NFSEN_TRAFFIC_BYTES[0], connection_type: 'NetFlow' },
-    { id: 2, name: 'lab-src-02', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2056', bytes_total: NFSEN_TRAFFIC_BYTES[1], connection_type: 'NetFlow' },
-    { id: 3, name: 'edge-src-01', flow_version: 'v5', is_active: true, collector: '10.200.0.20:2055', bytes_total: NFSEN_TRAFFIC_BYTES[2], connection_type: 'NetFlow' },
+    { id: 1, uuid: '11111111-1111-4111-8111-111111111111', name: 'lab-src-01', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2055', bytes_total: NFSEN_TRAFFIC_BYTES[0], connection_type: 'NetFlow', last_pull_at: '2026-12-01T07:55:00Z', last_pull_derived: true },
+    { id: 2, uuid: '22222222-2222-4222-8222-222222222222', name: 'lab-src-02', flow_version: 'v9', is_active: true, collector: '127.0.0.1:2056', bytes_total: NFSEN_TRAFFIC_BYTES[1], connection_type: 'NetFlow', last_pull_at: '2026-12-01T07:50:00Z', last_pull_derived: true },
+    { id: 3, uuid: '33333333-3333-4333-8333-333333333333', name: 'edge-src-01', flow_version: 'v5', is_active: true, collector: '10.200.0.20:2055', bytes_total: NFSEN_TRAFFIC_BYTES[2], connection_type: 'NetFlow', last_pull_at: null, last_pull_derived: false },
   ]
   nextSourceId = 4
   mockPolicyAssignments = [
@@ -730,12 +931,15 @@ export function resetMockRound(): void {
     from_address: '', from_name: 'AutoDS', use_tls: true, use_ssl: false,
     timeout_seconds: 30, configured: false,
   }
-  mockSiteSettings = { panel_domain: 'https://rzatkv.github.io/AutoDS/' }
+  mockSiteSettings = { panel_domain: 'https://rzatkv.github.io/AutoDS/', panel_name_fa: '', panel_name_en: '' }
   // Remove identifier-only + manual services created during the session.
   for (let i = services.length - 1; i >= 0; i--) {
     if (services[i].package === 'unassigned' || services[i].origin === 'manual') services.splice(i, 1)
   }
   nextServiceSeq = 7
+  admins = seedMockAdmins()
+  nextAdminId = 6
+  mockCurrentMe = { id: 1, roles: ['super_admin'], permissions: [] }
   resetMockWidgetsRound()
   resetMockSystemState()
 }
@@ -776,6 +980,9 @@ export const DEFAULT_DASHBOARD_ORDER = [
 export type DashboardWidgetId = (typeof DEFAULT_DASHBOARD_ORDER)[number]
 export type DashboardLayout = {
   order: string[]
+  // Sizes follow the backend contract: w is the grid-column span
+  // (1 or 2), h is pixels. A pixel width stored by the old build is
+  // NOT a span — the PUT handler below normalizes it to 1.
   sizes: Record<string, { w?: number; h?: number }>
   collapsed: Record<string, boolean>
 }
@@ -801,14 +1008,15 @@ function persistLayout(layout: DashboardLayout): void {
 }
 
 /** Service-status group of one service (dashboard widget): active /
- * activating / exhausted (used >= quota) / not-renewed (suspended or
- * expired). The backend's status strings map the same way. */
+ * activating / exhausted (used >= quota) / not-renewed (suspended,
+ * expired, deleted or seized — seized is NOT active). The backend's
+ * status strings map the same way. */
 export type ServiceStatusGroup = 'active' | 'activating' | 'exhausted' | 'not-renewed'
 export function serviceStatusGroup(service: ServiceItem): ServiceStatusGroup {
   if (service.status === 'pending' || service.status === 'activating') return 'activating'
   if (service.status === 'exhausted' || service.status === 'limited'
     || (service.monthly_quota_bytes > 0 && (service.used_bytes ?? 0) >= service.monthly_quota_bytes)) return 'exhausted'
-  if (service.status === 'suspended' || service.status === 'expired' || service.status === 'deleted') return 'not-renewed'
+  if (service.status === 'suspended' || service.status === 'expired' || service.status === 'deleted' || service.status === 'seized') return 'not-renewed'
   return 'active'
 }
 
@@ -824,10 +1032,10 @@ export function hourlyTrafficForToday(): Array<{ hour: string; bytes_total: numb
 }
 
 // Customer groups (widgets round): popup CRUD + assigned actions.
-export type MockCustomerGroup = { id: number; name: string; description: string; action_type: string; member_ids: number[] }
+export type MockCustomerGroup = { id: number; name: string; description: string; action_type: string; member_ids: number[]; traffic_basis: 'download' | 'upload' | 'both' }
 let mockCustomerGroups: MockCustomerGroup[] = [
-  { id: 1, name: 'VIP', description: 'High-value customers', action_type: 'notify', member_ids: [1, 3] },
-  { id: 2, name: 'Standard', description: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6] },
+  { id: 1, name: 'VIP', description: 'High-value customers', action_type: 'notify', member_ids: [1, 3], traffic_basis: 'download' },
+  { id: 2, name: 'Standard', description: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6], traffic_basis: 'both' },
 ]
 let nextCustomerGroupId = 3
 // Per-customer / per-service assigned actions (widgets round).
@@ -920,8 +1128,8 @@ export function resetMockWidgetsRound(): void {
   mockDashboardLayout = { order: [...DEFAULT_DASHBOARD_ORDER], sizes: {}, collapsed: {} }
   try { window.localStorage.removeItem('autods.dashboard.layout') } catch { /* non-browser */ }
   mockCustomerGroups = [
-    { id: 1, name: 'VIP', description: 'High-value customers', action_type: 'notify', member_ids: [1, 3] },
-    { id: 2, name: 'Standard', description: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6] },
+    { id: 1, name: 'VIP', description: 'High-value customers', action_type: 'notify', member_ids: [1, 3], traffic_basis: 'download' },
+    { id: 2, name: 'Standard', description: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6], traffic_basis: 'both' },
   ]
   nextCustomerGroupId = 3
   mockPurchasedTraffic = [
@@ -968,9 +1176,25 @@ export function mockGet(path: string, body?: unknown): unknown {
   if (clean === '/dashboard/layout') {
     if (body) {
       const b = body as Partial<DashboardLayout>
+      // Normalize sizes to the backend contract (w: span 1|2, h:
+      // pixels, clamped): a legacy pixel width stored by the broken
+      // build (e.g. w: 472) becomes span 1 instead of wedging the
+      // grid, and a missing/invalid height keeps the previous one.
+      const rawSizes = (b.sizes ?? mockDashboardLayout.sizes) as Record<string, { w?: unknown; h?: unknown }>
+      const sizes: DashboardLayout['sizes'] = {}
+      for (const [widgetId, size] of Object.entries(rawSizes)) {
+        if (!size || typeof size !== 'object') continue
+        const prevH = mockDashboardLayout.sizes[widgetId]?.h
+        sizes[widgetId] = {
+          w: size.w === 2 ? 2 : 1,
+          h: typeof size.h === 'number' && Number.isFinite(size.h)
+            ? Math.min(800, Math.max(180, Math.round(size.h)))
+            : prevH,
+        }
+      }
       const layout: DashboardLayout = {
         order: Array.isArray(b.order) && b.order.length ? b.order.filter((id) => (DEFAULT_DASHBOARD_ORDER as readonly string[]).includes(id)) : [...DEFAULT_DASHBOARD_ORDER],
-        sizes: b.sizes ?? mockDashboardLayout.sizes,
+        sizes,
         collapsed: b.collapsed ?? mockDashboardLayout.collapsed,
       }
       // Keep any unknown-but-valid widget ids out; defaults fill gaps.
@@ -1061,7 +1285,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     const c = customers.find((x) => x.id === id) as unknown as Record<string, unknown> | undefined
     if (c) {
       const b = body as Record<string, unknown>
-      for (const key of ['full_name', 'display_name', 'email', 'mobile', 'whmcs_user_id', 'whmcs_client_id', 'status']) {
+      for (const key of ['full_name', 'display_name', 'email', 'mobile', 'whmcs_user_id', 'whmcs_client_id', 'status', 'traffic_basis']) {
         if (b[key] !== undefined) c[key] = b[key]
       }
       if (b.full_name !== undefined) c.display_name = b.full_name
@@ -1070,13 +1294,14 @@ export function mockGet(path: string, body?: unknown): unknown {
     return {}
   }
   if (clean === '/customers' && body) {
-    const b = body as { full_name?: string; display_name?: string; email?: string; mobile?: string; whmcs_user_id?: number; whmcs_client_id?: number; status?: string }
+    const b = body as { full_name?: string; display_name?: string; email?: string; mobile?: string; whmcs_user_id?: number; whmcs_client_id?: number; status?: string; traffic_basis?: string }
     const id = Math.max(0, ...customers.map((c) => c.id)) + 1
     const row = {
       id, whmcs_client_id: b.whmcs_client_id ?? b.whmcs_user_id ?? 810000 + id,
       display_name: b.full_name ?? b.display_name ?? '', full_name: b.full_name ?? b.display_name ?? '',
       email: b.email ?? '', mobile: b.mobile ?? '', whmcs_user_id: b.whmcs_user_id ?? b.whmcs_client_id ?? 810000 + id,
       created_at: new Date().toISOString(), status: b.status ?? 'active',
+      traffic_basis: b.traffic_basis ?? 'both',
     }
     customers.push(row)
     return { status: 'created', customer: customerRow(row) }
@@ -1091,20 +1316,22 @@ export function mockGet(path: string, body?: unknown): unknown {
     const id = Number(clean.split('/').pop())
     const g = mockCustomerGroups.find((x) => x.id === id)
     if (g) {
-      const b = body as { name?: string; description?: string; action_type?: string; actions?: string[]; member_ids?: number[] }
+      const b = body as { name?: string; description?: string; action_type?: string; traffic_basis?: string; actions?: string[]; member_ids?: number[] }
       if (b.name !== undefined) g.name = b.name
       if (b.description !== undefined) g.description = b.description
       if (b.action_type !== undefined) g.action_type = b.action_type
+      if (b.traffic_basis !== undefined) g.traffic_basis = b.traffic_basis as MockCustomerGroup['traffic_basis']
       if (Array.isArray(b.member_ids)) g.member_ids = b.member_ids
       return { status: 'ok', group: { ...g, member_count: g.member_ids.length } }
     }
     return {}
   }
   if (clean === '/customer-groups' && body) {
-    const b = body as { name?: string; description?: string; action_type?: string; member_ids?: number[] }
+    const b = body as { name?: string; description?: string; action_type?: string; traffic_basis?: string; member_ids?: number[] }
     const group: MockCustomerGroup = {
       id: nextCustomerGroupId, name: b?.name || `Group-${nextCustomerGroupId}`,
       description: b?.description || '', action_type: b?.action_type || 'notify',
+      traffic_basis: (b?.traffic_basis as MockCustomerGroup['traffic_basis']) || 'both',
       member_ids: b?.member_ids ?? [],
     }
     nextCustomerGroupId += 1
@@ -1201,6 +1428,20 @@ export function mockGet(path: string, body?: unknown): unknown {
     return { status: 'created', package: p }
   }
   if (clean === '/whmcs/module/packages') return { packages: mockWhmcsPackages }
+  if (clean === '/settings/default-traffic-basis') {
+    if (body) {
+      const b = body as { default_traffic_basis?: string }
+      const value = b?.default_traffic_basis
+      if (value !== undefined) {
+        if (!['service_group', 'customer', 'download', 'upload', 'both'].includes(value)) {
+          throw new Error('unknown default_traffic_basis')
+        }
+        mockDefaultTrafficBasis = value as SystemDefaultBasis
+      }
+      return { default_traffic_basis: mockDefaultTrafficBasis, choices: ['service_group', 'customer', 'download', 'upload', 'both'] }
+    }
+    return { default_traffic_basis: mockDefaultTrafficBasis, choices: ['service_group', 'customer', 'download', 'upload', 'both'] }
+  }
   if (clean === '/settings/sync-interval') {
     if (body) {
       const b = body as { interval_minutes?: number }
@@ -1243,7 +1484,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     return { status: 'ok' }
   }
   if (clean === '/settings/api-keys' && body) {
-    const b = body as { name?: string; scopes?: string[]; expires_at?: string | null }
+    const b = body as { name?: string; scopes?: string[]; expires_at?: string | null; rotate_from?: number }
     const secret = `autods_live_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`
     const key: MockApiKey = {
       id: nextApiKeyId, name: b?.name || `Key ${nextApiKeyId}`,
@@ -1252,7 +1493,14 @@ export function mockGet(path: string, body?: unknown): unknown {
     }
     nextApiKeyId += 1
     mockApiKeys.push(key)
-    return { status: 'created', key, secret }
+    // Rotation (backend contract: create with rotate_from revokes the
+    // old key; the dedicated /rotate URL has no backend route).
+    let rotatedFrom: number | undefined
+    if (typeof b?.rotate_from === 'number') {
+      rotatedFrom = b.rotate_from
+      mockApiKeys = mockApiKeys.filter((k) => k.id !== rotatedFrom)
+    }
+    return { status: 'created', key, secret, ...(rotatedFrom !== undefined ? { rotated_from: rotatedFrom } : {}) }
   }
   if (clean === '/settings/api-keys') return { keys: mockApiKeys }
   // Per-service action assignment.
@@ -1269,10 +1517,12 @@ export function mockGet(path: string, body?: unknown): unknown {
   if (clean.includes('/nfsen-sources/create')) {
     const b = body as { name?: string; flow_version?: string; collector?: string; collector_host?: string; collector_port?: number; data_root?: string } | undefined
     const source = {
-      id: nextSourceId, name: b?.name || `demo-src-${String(nextSourceId).padStart(2, '0')}`,
+      id: nextSourceId, uuid: `00000000-0000-4000-8000-${String(nextSourceId).padStart(12, '0')}`,
+      name: b?.name || `demo-src-${String(nextSourceId).padStart(2, '0')}`,
       flow_version: b?.flow_version || 'v9', is_active: true,
       collector: b?.collector || (b?.collector_host ? `${b.collector_host}:${b.collector_port ?? 2055}` : '127.0.0.1:2057'),
       bytes_total: 0, connection_type: 'NetFlow',
+      last_pull_at: null, last_pull_derived: false,
     }
     nextSourceId += 1
     nfsenSources.push(source)
@@ -1351,12 +1601,12 @@ export function mockGet(path: string, body?: unknown): unknown {
     return { status: 'ok', enabled: template ? template.enabled : false }
   }
   if (clean.includes('/command-templates/create')) {
-    const b = body as { name?: string; model?: string; device_model?: string; action?: string; content?: string; body?: string; purpose?: string; device_type?: string; variables?: string } | undefined
+    const b = body as { name?: string; model?: string; device_model?: string; action?: string; content?: string; body?: string; purpose?: string; device_type?: string; variables?: string | string[] } | undefined
     const template: CommandTemplate = {
       id: nextTemplateId, name: b?.name || `AUTODS-TEMPLATE-${nextTemplateId}`,
       purpose: b?.purpose || b?.action || 'custom', version: 1,
       status: 'draft', device_type: b?.device_type || b?.device_model || b?.model || 'cisco_ios',
-      variables: b?.variables || 'service_id',
+      variables: Array.isArray(b?.variables) ? b.variables.join(', ') : (b?.variables || 'service_id'),
       model: b?.model || b?.device_model || b?.device_type || 'cisco_ios', action: b?.action || 'notify',
       enabled: true, content: b?.content ?? b?.body ?? '',
     }
@@ -1373,7 +1623,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     const id = Number((clean.match(/\/command-templates\/(\d+)\/update/) || [])[1])
     const template = templates.find((t) => t.id === id)
     if (body && template) {
-      const b = body as Partial<CommandTemplate> & { device_model?: string; body?: string; is_active?: boolean }
+      const b = body as Partial<CommandTemplate> & { device_model?: string; body?: string; is_active?: boolean; variables?: string | string[] }
       if (b.name !== undefined) template.name = b.name
       if (b.model !== undefined || b.device_model !== undefined) {
         template.model = b.model ?? b.device_model ?? template.model
@@ -1382,6 +1632,12 @@ export function mockGet(path: string, body?: unknown): unknown {
       if (b.action !== undefined) { template.action = b.action; template.purpose = b.action }
       if (b.content !== undefined || b.body !== undefined) template.content = b.content ?? b.body ?? template.content
       if (b.purpose !== undefined) template.purpose = b.purpose
+      // Round 3 item 3 clarification: the edit form sends the shell
+      // variables together with the body (the real backend requires
+      // both) — accept an array (real shape) or a string (mock shape).
+      if (b.variables !== undefined) {
+        template.variables = Array.isArray(b.variables) ? b.variables.join(', ') : b.variables
+      }
       if (b.is_active !== undefined) {
         template.enabled = b.is_active
         template.status = b.is_active ? 'approved' : 'draft'
@@ -1405,7 +1661,9 @@ export function mockGet(path: string, body?: unknown): unknown {
       if (b.action !== undefined) { template.action = b.action; template.purpose = b.action }
       if (b.content !== undefined) template.content = b.content
       if (b.purpose !== undefined) template.purpose = b.purpose
-      if (b.variables !== undefined) template.variables = b.variables
+      if (b.variables !== undefined) {
+        template.variables = Array.isArray(b.variables) ? b.variables.join(', ') : b.variables
+      }
       if (b.enabled !== undefined) {
         template.enabled = b.enabled
         template.status = b.enabled ? 'approved' : 'draft'
@@ -1414,8 +1672,55 @@ export function mockGet(path: string, body?: unknown): unknown {
     }
     return template ? { template } : {}
   }
+  // Round 3 item 3: POST /policies/create — a new policy rule (quota
+  // condition → action) appears in the policies list immediately.
+  if (clean.includes('/policies/create')) {
+    const b = body as { name?: string; action?: string; quota_percent_trigger?: number | string; is_active?: boolean; template_version_id?: number | null; release_template_version_id?: number | null } | undefined
+    const policy = {
+      id: nextPolicyId,
+      name: b?.name || `Quota-${nextPolicyId}`,
+      action: b?.action || 'throttle',
+      quota_percent_trigger: Number(b?.quota_percent_trigger ?? 100),
+      is_active: b?.is_active ?? true,
+      template_version_id: b?.template_version_id ?? null,
+      release_template_version_id: b?.release_template_version_id ?? null,
+    }
+    nextPolicyId += 1
+    policies.push(policy)
+    return { status: 'created', policy }
+  }
+  // Round 3 item 3 clarification: full policy CRUD — update (PATCH
+  // /policies/<id>/update), delete (DELETE /policies/<id>/delete) and
+  // a toggle that actually flips the stored is_active (the old stub
+  // always answered is_active:false without mutating anything).
+  if (clean.match(/\/policies\/\d+\/update/)) {
+    const id = Number((clean.match(/\/policies\/(\d+)\/update/) || [])[1])
+    const policy = policies.find((p) => p.id === id)
+    if (policy && body) {
+      const b = body as Partial<typeof policy>
+      if (b.name !== undefined) policy.name = b.name
+      if (b.action !== undefined) policy.action = b.action
+      if (b.quota_percent_trigger !== undefined) policy.quota_percent_trigger = Number(b.quota_percent_trigger)
+      if (b.is_active !== undefined) policy.is_active = b.is_active
+      if (b.template_version_id !== undefined) policy.template_version_id = b.template_version_id
+      if (b.release_template_version_id !== undefined) policy.release_template_version_id = b.release_template_version_id
+      return { status: 'ok', policy }
+    }
+    return policy ? { policy } : {}
+  }
+  if (clean.match(/\/policies\/\d+\/delete/)) {
+    const id = Number((clean.match(/\/policies\/(\d+)\/delete/) || [])[1])
+    policies = policies.filter((p) => p.id !== id)
+    return { status: 'deleted' }
+  }
   if (clean.match(/\/policies\/\d+\/toggle/)) {
-    return { status: 'ok', is_active: false }
+    const id = Number((clean.match(/\/policies\/(\d+)\/toggle/) || [])[1])
+    const policy = policies.find((p) => p.id === id)
+    const wanted = (body as { is_active?: boolean } | undefined)?.is_active
+    if (policy) {
+      policy.is_active = wanted !== undefined ? wanted : !policy.is_active
+    }
+    return { status: 'ok', is_active: policy ? policy.is_active : false }
   }
   // ---------- round endpoints (mock) ----------
   if (clean.match(/\/whmcs\/services\/[^/]+$/)) {
@@ -1507,11 +1812,12 @@ export function mockGet(path: string, body?: unknown): unknown {
     return { status: 'ok' }
   }
   if (clean.includes('/service-groups/create')) {
-    const b = body as { name?: string; description?: string; default_policy_id?: number | null; action_type?: string } | undefined
+    const b = body as { name?: string; description?: string; default_policy_id?: number | null; action_type?: string; traffic_basis?: string } | undefined
     const group: MockGroup = {
       id: nextGroupId, name: b?.name || `Group-${nextGroupId}`,
       description: b?.description || '', default_policy_id: b?.default_policy_id ?? null,
       member_ids: [], action_type: b?.action_type || 'notify',
+      traffic_basis: (b?.traffic_basis as MockGroup['traffic_basis']) || 'both',
     }
     nextGroupId += 1
     mockGroups.push(group)
@@ -1522,11 +1828,12 @@ export function mockGet(path: string, body?: unknown): unknown {
     const group = mockGroups.find((g) => g.id === groupId)
     if (!group) return {}
     if (body && !(body as { _method?: string })._method) {
-      const b = body as { name?: string; description?: string; default_policy_id?: number | null; action_type?: string }
+      const b = body as { name?: string; description?: string; default_policy_id?: number | null; action_type?: string; traffic_basis?: string }
       if (b.name !== undefined) group.name = b.name
       if (b.description !== undefined) group.description = b.description
       if (b.default_policy_id !== undefined) group.default_policy_id = b.default_policy_id
       if (b.action_type !== undefined) group.action_type = b.action_type
+      if (b.traffic_basis !== undefined) group.traffic_basis = b.traffic_basis as MockGroup['traffic_basis']
     }
     return {
       group: {
@@ -1592,6 +1899,10 @@ export function mockGet(path: string, body?: unknown): unknown {
   if (clean.match(/\/policies\/\d+$/)) {
     const policyId = Number(clean.split('/').pop())
     const policy = policies.find((p) => p.id === policyId)
+    if ((body as { _method?: string } | undefined)?._method === 'DELETE') {
+      policies = policies.filter((p) => p.id !== policyId)
+      return { status: 'ok' }
+    }
     if (!policy) return {}
     return {
       ...policy,
@@ -1616,7 +1927,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     return { nfsen_sources: nfsenSources, routers: mockRouters }
   }
   if (clean.includes('/devices/create')) {
-    const b = body as { name?: string; hostname?: string; role?: string; device_type?: string; address?: string; status?: string; is_active?: boolean; mgmt_ip?: string; mgmt_port?: number; model?: string; netflow_version?: string; export_destination?: string; sampling_rate?: number; ssh_username_ref?: string; ssh_key_ref?: string; notes?: string } | undefined
+    const b = body as { name?: string; hostname?: string; role?: string; device_type?: string; address?: string; status?: string; is_active?: boolean; mgmt_ip?: string; mgmt_port?: number; model?: string; netflow_version?: string; export_destination?: string; sampling_rate?: number; ssh_username_ref?: string; ssh_key_ref?: string; notes?: string; ssh_username?: string; ssh_password?: string; nfsen_source_id?: string | null } | undefined
     // A device (hostname/role/device_type) vs a router (mgmt_ip +
     // NetFlow profile): both are created through this endpoint; the
     // shape of the body decides which list grows.
@@ -1625,6 +1936,13 @@ export function mockGet(path: string, body?: unknown): unknown {
         id: nextDeviceId, hostname: b.hostname || b.name || `dev-${nextDeviceId}`,
         role: b.role || b.device_type || 'router', address: b.address || b.mgmt_ip || '',
         status: b.status || (b.is_active === false ? 'suspended' : 'active'),
+        mgmt_port: b.mgmt_port ?? 22,
+        // Round 3: the assigned NfSen server + SSH username. The
+        // password is NEVER stored in mock state (presence-only,
+        // exactly like the real backend).
+        nfsen_source_id: b.nfsen_source_id ?? null,
+        ssh_username: b.ssh_username || null,
+        credential_set: Boolean(b.ssh_username || b.ssh_password),
       }
       nextDeviceId += 1
       devices.push(device)
@@ -1645,6 +1963,32 @@ export function mockGet(path: string, body?: unknown): unknown {
     mockRouters.push(router)
     return { status: 'created', device: router }
   }
+  // Round 3 — device connection test (mock): the demo has no real
+  // devices, so nothing is actually contacted. The result is honest
+  // about that (mock: true, ssh_attempted: false — TCP reachability
+  // only, like the real backend without paramiko). Must precede the
+  // generic /devices/<id> handler below.
+  if (clean === '/devices/test-connection') {
+    const b = body as { mgmt_ip?: string; mgmt_port?: number } | undefined
+    if (!b?.mgmt_ip) throw new Error('mgmt_ip must be a valid IP address')
+    return {
+      device_id: null, host: b.mgmt_ip, port: b.mgmt_port ?? 22, ok: true,
+      method: 'tcp', ssh_attempted: false, ssh_available: false,
+      tcp_reachable: true, ssh_banner: null, error: null, mock: true,
+      detail: `Mock: TCP connection to ${b.mgmt_ip}:${b.mgmt_port ?? 22} succeeded (demo data — no real device was contacted). No SSH authentication was attempted (TCP reachability only).`,
+    }
+  }
+  if (clean.match(/^\/devices\/\d+\/test-connection$/)) {
+    const deviceId = Number(clean.split('/')[2])
+    const device = devices.find((d) => d.id === deviceId)
+    if (!device) throw new Error('device not found')
+    return {
+      device_id: device.id, host: device.address, port: device.mgmt_port ?? 22,
+      ok: true, method: 'tcp', ssh_attempted: false, ssh_available: false,
+      tcp_reachable: true, ssh_banner: null, error: null, mock: true,
+      detail: `Mock: TCP connection to ${device.address}:${device.mgmt_port ?? 22} succeeded (demo data — no real device was contacted). No SSH authentication was attempted (TCP reachability only).`,
+    }
+  }
   if (clean.match(/\/devices\/\d+\/shells/)) {
     const deviceId = Number(clean.split('/')[2])
     const device = devices.find((d) => d.id === deviceId)
@@ -1662,12 +2006,21 @@ export function mockGet(path: string, body?: unknown): unknown {
       return { status: 'ok' }
     }
     if (body && device) {
-      const b = body as { hostname?: string; name?: string; role?: string; device_type?: string; address?: string; mgmt_ip?: string; status?: string; is_active?: boolean }
+      const b = body as { hostname?: string; name?: string; role?: string; device_type?: string; address?: string; mgmt_ip?: string; mgmt_port?: number; status?: string; is_active?: boolean; ssh_username?: string; ssh_password?: string; nfsen_source_id?: string | null }
       if (b.hostname !== undefined || b.name !== undefined) device.hostname = b.hostname ?? b.name ?? device.hostname
       if (b.role !== undefined || b.device_type !== undefined) device.role = b.role ?? b.device_type ?? device.role
       if (b.address !== undefined || b.mgmt_ip !== undefined) device.address = b.address ?? b.mgmt_ip ?? device.address
+      if (b.mgmt_port !== undefined) device.mgmt_port = b.mgmt_port
       if (b.status !== undefined) device.status = b.status
       if (b.is_active !== undefined) device.status = b.is_active ? 'active' : 'suspended'
+      // Round 3: NfSen server assignment + SSH username (the password
+      // is never stored — credential_set is presence-only).
+      if (b.nfsen_source_id !== undefined) device.nfsen_source_id = b.nfsen_source_id
+      if (b.ssh_username !== undefined && b.ssh_username) {
+        device.ssh_username = b.ssh_username
+        device.credential_set = true
+      }
+      if (b.ssh_password) device.credential_set = true
       return { status: 'ok', device }
     }
     if (body && router) {
@@ -1715,14 +2068,36 @@ export function mockGet(path: string, body?: unknown): unknown {
     return { ...mockEmailSettings }
   }
   if (clean.includes('/settings/email')) return { ...mockEmailSettings }
+  if (clean.includes('/settings/panel-name')) {
+    // Public (no session), like the real GET /settings/panel-name:
+    // both names resolved against the built-in defaults.
+    return {
+      panel_name_fa: mockSiteSettings.panel_name_fa.trim() || DEFAULT_PANEL_NAME_FA,
+      panel_name_en: mockSiteSettings.panel_name_en.trim() || DEFAULT_PANEL_NAME_EN,
+    }
+  }
   if (clean.includes('/settings/site/update')) {
-    const b = body as { panel_domain?: string } | undefined
-    const value = (b?.panel_domain || '').trim()
-    if (value) {
-      if (!/^https?:\/\/[^/]+$/.test(value.replace(/\/+$/, ''))) throw new Error('panel_domain must be a valid http(s) URL')
-      mockSiteSettings = { panel_domain: value.replace(/\/+$/, '') }
-    } else {
-      mockSiteSettings = { panel_domain: '' }
+    const b = body as { panel_domain?: string; panel_name_fa?: string; panel_name_en?: string } | undefined
+    // Each key is applied only when present (partial-update contract,
+    // like the backend): a PUT carrying only panel names must not wipe
+    // the stored domain, and vice versa.
+    if (b && 'panel_domain' in b) {
+      const value = (b.panel_domain || '').trim()
+      if (value) {
+        if (!/^https?:\/\/[^/]+$/.test(value.replace(/\/+$/, ''))) throw new Error('panel_domain must be a valid http(s) URL')
+        mockSiteSettings = { ...mockSiteSettings, panel_domain: value.replace(/\/+$/, '') }
+      } else {
+        mockSiteSettings = { ...mockSiteSettings, panel_domain: '' }
+      }
+    }
+    // Panel display name: a provided value (even empty, which clears the
+    // override back to the default) replaces the stored one; an absent
+    // key keeps it — same partial-update contract as the backend.
+    if (b && 'panel_name_fa' in b) {
+      mockSiteSettings = { ...mockSiteSettings, panel_name_fa: String(b.panel_name_fa ?? '').trim() }
+    }
+    if (b && 'panel_name_en' in b) {
+      mockSiteSettings = { ...mockSiteSettings, panel_name_en: String(b.panel_name_en ?? '').trim() }
     }
     return { ...mockSiteSettings }
   }
@@ -1757,7 +2132,7 @@ export function mockGet(path: string, body?: unknown): unknown {
   // removes. A body distinguishes a write from the plain GET list/single
   // reads below (apiGet calls mockGet with no body).
   if (clean === '/services' && body && !(body as { _method?: string })._method) {
-    const b = body as { public_id?: string; package?: string; monthly_quota_bytes?: number; monthly_quota_gb?: number; customer?: string; customer_name?: string; customer_id?: number | string; status?: string; origin?: string; interface_on_device?: string; router_device?: string; shaped_bandwidth_mbps?: number | null; ip_range?: string; interface_type?: 'port-channel' | 'vlan' | 'ethernet' }
+    const b = body as { public_id?: string; package?: string; monthly_quota_bytes?: number; monthly_quota_gb?: number; customer?: string; customer_name?: string; customer_id?: number | string; status?: string; origin?: string; interface_on_device?: string; router_device?: string; shaped_bandwidth_mbps?: number | null; ip_range?: string; interface_type?: 'port-channel' | 'vlan' | 'ethernet'; quota_direction?: ServiceItem['quota_direction'] }
     const quota = b.monthly_quota_bytes
       ?? (b.monthly_quota_gb !== undefined ? gib(b.monthly_quota_gb) : gib(32))
     // Backend manual-create contract: the server sets status 'pending'
@@ -1774,16 +2149,105 @@ export function mockGet(path: string, body?: unknown): unknown {
       interface_on_device: b.interface_on_device, router_device: b.router_device,
       shaped_bandwidth_mbps: b.shaped_bandwidth_mbps ?? null,
       ip_range: b.ip_range, interface_type: b.interface_type,
+      quota_direction: b.quota_direction ?? null,
     }
     nextManualServiceId += 1
     services.push(service)
-    return { status: 'created', service }
+    return { status: 'created', service: serviceRowWithBasis(service) }
   }
   if (clean.match(/\/services\/\d+\/(suspend|unsuspend)/)) {
     const id = Number(clean.split('/')[2])
     const service = services.find((s) => Number(s.id) === id)
     if (service) service.status = clean.includes('/suspend') && !clean.includes('/unsuspend') ? 'suspended' : 'active'
     return { status: 'ok', service: service ?? null }
+  }
+  // Core spec (user, 2026-12-01) — provision / release, DEMO MOCK.
+  // POST /services/<id>/provision («راه اندازی سرویس»): with a Shape
+  // set and != 0 the Shape shell is "run" and its FULL output is
+  // logged to shellExecutions; with Shape 0/unset the service is
+  // marked provisioned with NO shell run. Everything here is
+  // SIMULATED (simulated:true on the execution row) — no device is
+  // ever contacted from the demo.
+  if (clean.match(/\/services\/\d+\/provision/)) {
+    const id = Number(clean.split('/')[2])
+    const service = services.find((s) => Number(s.id) === id)
+    if (!service) return { status: 'not_found' }
+    const shape = service.shaped_bandwidth_mbps ?? null
+    service.provisioned_at = new Date().toISOString()
+    if (service.status === 'pending') service.status = 'active'
+    if (shape === null || shape === 0) {
+      return {
+        provisioned: true, shell_executed: false,
+        reason: 'no Shape limit set (shaped_bandwidth_mbps is 0/unset) — no shell was run',
+        execution_id: null,
+        operation: { operation_id: `op-mock-provision-${id}`, status: 'succeeded' },
+      }
+    }
+    const [mode, number] = splitMockInterface(service.interface_on_device ?? '')
+    const commands = [
+      `show run interface ${mode} ${number}`,
+      'conf t',
+      `interface ${mode} ${number}`,
+      `service-policy output ${shape}m`,
+      'end',
+      'copy run st',
+      `show run interface ${mode} ${number}`,
+    ]
+    const output = '[simulated — demo mock, no device contacted]\n' + commands
+      .map((c) => `router# ${c}\n<simulated output for ${c}>`).join('\n')
+    const executionId = Math.max(0, ...shellExecutions.map((e) => e.id)) + 1
+    shellExecutions.unshift({
+      id: executionId, template: 'PROVISION-SHAPE', device: service.router_device ?? '',
+      service: service.public_id, mode: 'execute', status: 'ok',
+      created_at: new Date().toISOString(), simulated: true, output,
+    })
+    return {
+      provisioned: true, shell_executed: true, execution_id: executionId,
+      output_tail: output.slice(-500),
+      operation: { operation_id: `op-mock-provision-${id}`, status: 'succeeded' },
+    }
+  }
+  // POST /services/<id>/release («آزاد سازی», core spec): runs the
+  // PAIRED release shell of the limiting action that fired — in the
+  // mock, a limiting execution is a mode:'execute' AUTODS-THROTTLE /
+  // AUTODS-SUSPEND row for this service. Nothing fired → a plain
+  // no-op with a reason, never a fake release.
+  if (clean.match(/\/services\/\d+\/release/)) {
+    const id = Number(clean.split('/')[2])
+    const service = services.find((s) => Number(s.id) === id)
+    if (!service) return { status: 'not_found' }
+    const limiting = shellExecutions.find((e) => e.service === service.public_id
+      && e.mode === 'execute' && (e.template === 'AUTODS-THROTTLE' || e.template === 'AUTODS-SUSPEND'))
+    if (!limiting) {
+      return {
+        released: false, reason_code: 'no_limiting_action',
+        reason: 'no limiting action was executed for this service — nothing to release (demo mock)',
+        execution_id: null,
+      }
+    }
+    const [mode, number] = splitMockInterface(service.interface_on_device ?? '')
+    const shape = service.shaped_bandwidth_mbps ?? 0
+    const commands = [
+      'conf t',
+      `interface ${mode} ${number}`,
+      `no service-policy output ${shape}m`,
+      'end',
+      'copy run st',
+    ]
+    const output = '[simulated — demo mock, no device contacted]\n' + commands
+      .map((c) => `router# ${c}\n<simulated output for ${c}>`).join('\n')
+    const executionId = Math.max(0, ...shellExecutions.map((e) => e.id)) + 1
+    shellExecutions.unshift({
+      id: executionId, template: 'RELEASE-SHAPE', device: service.router_device ?? '',
+      service: service.public_id, mode: 'execute', status: 'ok',
+      created_at: new Date().toISOString(), simulated: true, output,
+    })
+    return {
+      released: true, reason_code: 'released',
+      reason: `release shell of the limiting action '${limiting.template}' ran (simulated)`,
+      execution_id: executionId, limiting_execution_id: limiting.id,
+      output_tail: output.slice(-500),
+    }
   }
   if (clean.match(/\/services\/\d+\/usage/)) {
     const id = Number(clean.split('/')[2])
@@ -1808,7 +2272,7 @@ export function mockGet(path: string, body?: unknown): unknown {
       return { status: 'ok' }
     }
     if (body && service) {
-      const b = body as { package?: string; monthly_quota_bytes?: number; monthly_quota_gb?: number; customer?: string; status?: string; interface_on_device?: string; router_device?: string; shaped_bandwidth_mbps?: number | null; ip_range?: string; interface_type?: 'port-channel' | 'vlan' | 'ethernet' }
+      const b = body as { package?: string; monthly_quota_bytes?: number; monthly_quota_gb?: number; customer?: string; status?: string; seized_reason?: string | null; interface_on_device?: string; router_device?: string; shaped_bandwidth_mbps?: number | null; ip_range?: string; interface_type?: 'port-channel' | 'vlan' | 'ethernet'; quota_direction?: ServiceItem['quota_direction'] }
       if (b.interface_on_device !== undefined) service.interface_on_device = b.interface_on_device
       if (b.router_device !== undefined) service.router_device = b.router_device
       if (b.shaped_bandwidth_mbps !== undefined) service.shaped_bandwidth_mbps = b.shaped_bandwidth_mbps
@@ -1819,11 +2283,13 @@ export function mockGet(path: string, body?: unknown): unknown {
       if (b.monthly_quota_gb !== undefined) service.monthly_quota_bytes = gib(b.monthly_quota_gb)
       if (b.customer !== undefined) service.customer = b.customer
       if (b.status !== undefined) service.status = b.status
-      return { status: 'ok', service }
+      if (b.seized_reason !== undefined) service.seized_reason = b.seized_reason
+      if (b.quota_direction !== undefined) service.quota_direction = b.quota_direction
+      return { status: 'ok', service: serviceRowWithBasis(service) }
     }
     return service || {}
   }
-  if (clean.includes('/services')) return { services }
+  if (clean.includes('/services')) return { services: services.map(serviceRowWithBasis) }
   if (clean.includes('/nfsen-sources')) return { sources: nfsenSources }
   if (clean.includes('/command-templates')) {
     const model = query.get('model')
@@ -1877,6 +2343,45 @@ export function mockGet(path: string, body?: unknown): unknown {
   }
   if (clean.includes('/reports')) return { rows: series.daily }
   if (clean.includes('/devices')) return { devices }
+  // Admins CRUD (round 3, item 9): permission-gated like the backend
+  // (admins.create / update / delete, admins.manage implies all).
+  // These branches must precede the generic '/admins' list branch.
+  if (clean === '/admins/create' && body) {
+    if (!mockCanAdmin('admins.create')) throw new Error('API 403')
+    const b = body as { username?: string; email?: string; full_name?: string; role_codes?: string[] }
+    if (!b?.username || !b?.email) throw new Error('username and email are required')
+    const row = {
+      id: nextAdminId, username: b.username, email: b.email,
+      full_name: b.full_name || b.username,
+      role: b.role_codes?.[0] || 'operator', is_active: true,
+    }
+    nextAdminId += 1
+    admins.push(row)
+    return row
+  }
+  if (clean.match(/^\/admins\/\d+\/update$/) && body) {
+    if (!mockCanAdmin('admins.update')) throw new Error('API 403')
+    const id = Number(clean.split('/')[2])
+    const row = admins.find((a) => a.id === id)
+    if (!row) throw new Error('admin not found')
+    const b = body as { email?: string; full_name?: string; role_codes?: string[] }
+    if (b?.email) row.email = b.email
+    if (b?.full_name) row.full_name = b.full_name
+    if (b?.role_codes?.[0]) row.role = b.role_codes[0]
+    return row
+  }
+  if (clean.match(/^\/admins\/\d+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    if (!mockCanAdmin('admins.delete')) throw new Error('API 403')
+    const id = Number(clean.split('/').pop())
+    if (id === mockCurrentMe.id) throw new Error('cannot delete yourself')
+    const row = admins.find((a) => a.id === id)
+    if (!row) throw new Error('admin not found')
+    if (row.role === 'super_admin' && !admins.some((a) => a.id !== id && a.role === 'super_admin')) {
+      throw new Error('cannot delete the last active Super Admin')
+    }
+    admins = admins.filter((a) => a.id !== id)
+    return { status: 'deleted' }
+  }
   if (clean.includes('/admins')) return { admins }
   // Activity history (dedup-ux round §5): audit + system logs merged
   // into one feed, filterable by type, user, date range and text.
@@ -2160,8 +2665,8 @@ export function mockGet(path: string, body?: unknown): unknown {
   if (clean.includes('/settings')) return settings
   if (clean.includes('/auth/me')) {
     return {
-      id: 1, username: 'demo', email: 'demo@autods.local', full_name: 'Demo',
-      totp_enabled: mockTwoFaOn, roles: ['super_admin'], permissions: [],
+      id: mockCurrentMe.id, username: 'demo', email: 'demo@autods.local', full_name: 'Demo',
+      totp_enabled: mockTwoFaOn, roles: mockCurrentMe.roles, permissions: mockCurrentMe.permissions,
     }
   }
   if (clean.includes('/auth/2fa/setup')) {

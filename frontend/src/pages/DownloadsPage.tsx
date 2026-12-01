@@ -71,9 +71,19 @@ export function DownloadsPage() {
                 <tbody>
                   {logs.data.logs.map((row) => (
                     <tr key={row.id} data-testid="module-log-row">
-                      <td data-testid={`module-log-category-${row.category}`}>{row.category}</td>
-                      <td>{row.message}</td>
-                      <td>{formatDate(row.created_at)}</td>
+                      {/* Round 3, item 14 — full-page defect audit
+                          (user, 2026-12-01): on phones the date cell
+                          wrapped mid-date ("2026-" / "11-20") because
+                          the 3-column table is squeezed into ~350px
+                          and the time cell had white-space: normal.
+                          Dates and categories never wrap now; the
+                          message column takes the remaining width and
+                          wraps there, and long unbroken tokens
+                          (service ids) break inside it instead of
+                          forcing the table wider. */}
+                      <td data-testid={`module-log-category-${row.category}`} style={{ whiteSpace: 'nowrap' }}>{row.category}</td>
+                      <td style={{ overflowWrap: 'anywhere' }}>{row.message}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{formatDate(row.created_at)}</td>
                     </tr>
                   ))}
                 </tbody>

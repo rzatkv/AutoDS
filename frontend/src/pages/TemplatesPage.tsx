@@ -10,14 +10,24 @@ import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 
-type TemplateForm = { name: string; purpose: string; model: string; action: string; content: string }
+type TemplateForm = { name: string; purpose: string; model: string; action: string; content: string; variables: string }
 
 function emptyForm(): TemplateForm {
-  return { name: '', purpose: '', model: 'cisco_ios', action: 'notify', content: '' }
+  return { name: '', purpose: '', model: 'cisco_ios', action: 'notify', content: '', variables: '' }
 }
 
 function formOf(template: CommandTemplate): TemplateForm {
-  return { name: template.name, purpose: template.purpose, model: template.model, action: template.action, content: template.content }
+  return {
+    name: template.name, purpose: template.purpose, model: template.model,
+    action: template.action, content: template.content,
+    variables: Array.isArray(template.variables) ? template.variables.join(', ') : template.variables,
+  }
+}
+
+/** Comma-separated variables input → the string[] the backend
+ * TemplateUpdateSerializer expects. */
+function parseVariables(value: string): string[] {
+  return value.split(',').map((item) => item.trim()).filter(Boolean)
 }
 
 /** Normalize one template row: the demo mock returns the flat
@@ -57,15 +67,22 @@ export function TemplatesPage() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [modelFilter, setModelFilter] = useState('')
-  const [actionFilter, setActionFilter] = useState('')
+  // Round 3 item 8: templates are tabbed by action (throttle / suspend /
+  // resume / notify), one table per tab, with counts. The action filter
+  // select below stays as a second control for the same state, so
+  // existing callers of `template-action-filter` keep working.
+  const [actionTab, setActionTab] = useState('all')
   const params = new URLSearchParams()
   if (modelFilter) params.set('model', modelFilter)
-  if (actionFilter) params.set('action', actionFilter)
   const query = params.toString()
   const { data, loading, error: loadError, retry } = useLiveQuery<{ templates: Array<CommandTemplate | BackendTemplateRow> }>(
     `/command-templates${query ? `?${query}` : ''}`, { templates: [] },
   )
-  const templates = data.templates.map(normalizeTemplate)
+  const allTemplates = data.templates.map(normalizeTemplate)
+  const actions = [...new Set(allTemplates.map((t) => t.action))]
+  const orderedActions = ['throttle', 'suspend', 'resume', 'notify'].filter((value) => actions.includes(value))
+    .concat(actions.filter((value) => !['throttle', 'suspend', 'resume', 'notify'].includes(value)).sort())
+  const templates = actionTab === 'all' ? allTemplates : allTemplates.filter((t) => t.action === actionTab)
   // Shell library (2026-11-29): command templates ARE the shell library —
   // each template names its target device type and its variables, runs a
   // dry-run, and leaves an execution log. No real SSH is ever built:
@@ -78,8 +95,7 @@ export function TemplatesPage() {
   const [editing, setEditing] = useState<CommandTemplate | null>(null)
   const [editForm, setEditForm] = useState<TemplateForm>(emptyForm())
   const [deleteTarget, setDeleteTarget] = useState<CommandTemplate | null>(null)
-  const models = [...new Set(templates.map((t) => t.model))]
-  const actions = [...new Set(templates.map((t) => t.action))]
+  const models = [...new Set(allTemplates.map((t) => t.model))]
   async function toggleTemplate(template: CommandTemplate) {
     setError(null)
     try {
@@ -108,10 +124,11 @@ export function TemplatesPage() {
             {models.map((model) => <option key={model} value={model}>{model}</option>)}
           </select>
           <label className="settings-meta" htmlFor="template-action-filter">{t(lang, 'action')}</label>
-          <select id="template-action-filter" data-testid="template-action-filter" value={actionFilter}
-            onChange={(event) => setActionFilter(event.target.value)}>
+          <select id="template-action-filter" data-testid="template-action-filter"
+            value={actionTab === 'all' ? '' : actionTab}
+            onChange={(event) => setActionTab(event.target.value || 'all')}>
             <option value="">{t(lang, 'all')}</option>
-            {actions.map((action) => <option key={action} value={action}>{action}</option>)}
+            {orderedActions.map((action) => <option key={action} value={action}>{action}</option>)}
           </select>
           <button data-testid="template-create" type="button"
             onClick={() => { setCreateForm(emptyForm()); setCreateOpen(true) }}
@@ -120,9 +137,29 @@ export function TemplatesPage() {
         {notice && <p data-testid="template-notice" className="success-message">{notice}</p>}
         <LoadState loading={loading} error={loadError} onRetry={retry} />
         {!loading && !loadError && (
-          templates.length === 0 ? (
+          allTemplates.length === 0 ? (
             <EmptyState testId="templates-table-empty" />
           ) : (
+            <>
+              <div className="docs-tabs" role="tablist" aria-label={t(lang, 'commandTemplates')}>
+                <button type="button" role="tab" aria-selected={actionTab === 'all'}
+                  data-testid="template-action-tab-all"
+                  className={`docs-tab${actionTab === 'all' ? ' active' : ''}`}
+                  onClick={() => setActionTab('all')}>
+                  {t(lang, 'all')} · {allTemplates.length}
+                </button>
+                {orderedActions.map((value) => (
+                  <button key={value} type="button" role="tab" aria-selected={actionTab === value}
+                    data-testid={`template-action-tab-${value}`}
+                    className={`docs-tab${actionTab === value ? ' active' : ''}`}
+                    onClick={() => setActionTab(value)}>
+                    {value} · {allTemplates.filter((t) => t.action === value).length}
+                  </button>
+                ))}
+              </div>
+              {templates.length === 0 ? (
+                <EmptyState testId="templates-table-empty" />
+              ) : (
             <div className="table-wrap">
               <table data-testid="templates-table">
                 <thead>
@@ -168,6 +205,8 @@ export function TemplatesPage() {
                 </tbody>
               </table>
             </div>
+              )}
+            </>
           )
         )}
         <button data-testid="template-dry-run" type="button"
@@ -238,8 +277,9 @@ export function TemplatesPage() {
               apiPost('/command-templates/create', {
                 name: createForm.name, purpose: createForm.purpose || createForm.action,
                 device_model: createForm.model, action: createForm.action, body: createForm.content,
+                variables: parseVariables(createForm.variables),
               })
-                .then(() => { setNotice(t(lang, 'templateCreated')); setCreateOpen(false); retry() })
+                .then(() => { setNotice(t(lang, 'templateCreated')); setCreateOpen(false); setActionTab('all'); retry() })
                 .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
             }}>
             <div className="form-group">
@@ -272,6 +312,11 @@ export function TemplatesPage() {
               <input id="template-create-content" data-testid="template-create-content"
                 value={createForm.content} onChange={(event) => setCreateForm({ ...createForm, content: event.target.value })} required />
             </div>
+            <div className="form-group">
+              <label htmlFor="template-create-variables">{t(lang, 'templateVariables')}</label>
+              <input id="template-create-variables" data-testid="template-create-variables"
+                value={createForm.variables} onChange={(event) => setCreateForm({ ...createForm, variables: event.target.value })} />
+            </div>
             <div className="modal-actions">
               <button type="button" className="btn-ghost" onClick={() => setCreateOpen(false)}>
                 {t(lang, 'cancel')}
@@ -292,6 +337,10 @@ export function TemplatesPage() {
               apiPatch(`/command-templates/${editing.id}/update`, {
                 name: editForm.name, purpose: editForm.purpose || editForm.action,
                 device_model: editForm.model, action: editForm.action, body: editForm.content,
+                // The backend requires body and variables together on
+                // update — the old form sent body alone and the real
+                // backend rejected it with 400.
+                variables: parseVariables(editForm.variables),
               })
                 .then(() => { setNotice(t(lang, 'templateUpdated')); setEditing(null); retry() })
                 .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
@@ -326,6 +375,11 @@ export function TemplatesPage() {
               <input id="template-edit-content" data-testid="template-edit-content"
                 value={editForm.content} onChange={(event) => setEditForm({ ...editForm, content: event.target.value })} required />
             </div>
+            <div className="form-group">
+              <label htmlFor="template-edit-variables">{t(lang, 'templateVariables')}</label>
+              <input id="template-edit-variables" data-testid="template-edit-variables"
+                value={editForm.variables} onChange={(event) => setEditForm({ ...editForm, variables: event.target.value })} />
+            </div>
             <div className="modal-actions">
               <button type="button" className="btn-ghost" onClick={() => setEditing(null)}>
                 {t(lang, 'cancel')}
@@ -340,7 +394,7 @@ export function TemplatesPage() {
       {deleteTarget && (
         <ConfirmDialog
           title={t(lang, 'delete')}
-          message={t(lang, 'confirmDeleteTemplate')}
+          message={`${t(lang, 'confirmDeleteTemplate')} (${deleteTarget.name})`}
           confirmLabel={t(lang, 'delete')}
           onCancel={() => setDeleteTarget(null)}
           onConfirm={() => {

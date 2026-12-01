@@ -49,6 +49,7 @@ from core.services_round import (
     group_remove_member,
     group_update,
     panel_base_url,
+    panel_name_out,
     router_list,
     router_profile_out,
     router_profile_upsert,
@@ -169,6 +170,17 @@ def site_settings_get(request):
     if _need_auth(request) is None:
         return _unauthorized()
     return Response(site_settings_out(get_site_settings()))
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([])
+def panel_name_get(request):
+    """Public (no session): the panel display name only, resolved against
+    the built-in defaults. The login page and browser title need the name
+    before anyone signs in, and the name itself is public — no other
+    setting is returned here."""
+    return Response(panel_name_out(get_site_settings()))
 
 
 @api_view(["PUT"])

@@ -189,7 +189,7 @@ class CommandExecutions(models.Model):
 
     id = UnsignedBigAutoField(primary_key=True)
     uuid = RawField('binary(16)')
-    template_version_id = models.ForeignKey('CommandTemplateVersions', on_delete=models.RESTRICT, related_name='command_executions_template_version_id_set', db_column='template_version_id', db_constraint=True)
+    template_version_id = models.ForeignKey('CommandTemplateVersions', on_delete=models.RESTRICT, related_name='command_executions_template_version_id_set', db_column='template_version_id', db_constraint=True, null=True)
     device_id = models.ForeignKey('Devices', on_delete=models.RESTRICT, related_name='command_executions_device_id_set', db_column='device_id', db_constraint=True)
     service_id = models.ForeignKey('Services', on_delete=models.SET_NULL, related_name='command_executions_service_id_set', db_column='service_id', db_constraint=True, null=True)
     mode = RawField("enum('dry_run','sandbox','execute')", choices=[('dry_run', 'dry_run'), ('sandbox', 'sandbox'), ('execute', 'execute')], max_length=7)
@@ -259,6 +259,14 @@ class CommandTemplates(models.Model):
     device_model = models.CharField(max_length=100, default='')
     action = models.CharField(max_length=40, default='')
     purpose = models.CharField(max_length=200)
+    # Core spec (user, 2026-12-01): PAIRED release — the template whose
+    # shell undoes THIS template's shell (e.g. the bandwidth-limit
+    # template links its own release shell; an interface-shutdown
+    # template links a different one). NULL = no release shell linked.
+    release_template_id = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True,
+        db_column='release_template_id',
+        related_name='command_templates_release_template_id_set')
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
     updated_at = models.DateTimeField(db_default=CurrentTimestamp6())
@@ -318,6 +326,10 @@ class Customers(models.Model):
     whmcs_user_id = models.CharField(max_length=64, null=True, unique=True)
     customer_type = RawField("enum('individual','legal_entity','unknown')", default='unknown', choices=[('individual', 'individual'), ('legal_entity', 'legal_entity'), ('unknown', 'unknown')], max_length=12)
     customer_group_id = models.ForeignKey('CustomerGroups', on_delete=models.SET_NULL, related_name='customers_customer_group_id_set', db_column='customer_group_id', db_constraint=True, null=True)
+    # Round 3 (2026-12-01, traffic basis cascade): the customer's own
+    # basis — 'download' / 'upload' / 'both', or 'inherit_group' to
+    # resolve from the customer's group. Default 'both'.
+    traffic_basis = RawField("enum('download','upload','both','inherit_group')", default='both', choices=[('download', 'download'), ('upload', 'upload'), ('both', 'both'), ('inherit_group', 'inherit_group')], max_length=13)
     display_name = models.CharField(max_length=190, help_text='person full name or organisation name; masked in logs')
     email = models.CharField(max_length=190, help_text='sensitive: masked in logs/URLs', null=True)
     phone_enc = RawField('varbinary(256)', help_text='landline, optional; AES-256-GCM envelope', null=True)
@@ -359,6 +371,9 @@ class CustomerGroups(models.Model):
     # Added 2026-11-30 round 3: free-text description (panel parity with
     # service groups, which already had one).
     description = models.CharField(max_length=500, default="")
+    # Round 3 (2026-12-01, traffic basis cascade): the group's explicit
+    # basis — 'download' / 'upload' / 'both'. Default 'both'.
+    traffic_basis = RawField("enum('download','upload','both')", default='both', choices=[('download', 'download'), ('upload', 'upload'), ('both', 'both')], max_length=8)
     default_policy_id = models.ForeignKey('NetworkPolicies', on_delete=models.SET_NULL, related_name='customer_groups_default_policy_id_set', db_column='default_policy_id', db_constraint=True, null=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
     updated_at = models.DateTimeField(db_default=CurrentTimestamp6())
@@ -462,6 +477,13 @@ class Devices(models.Model):
     # from a dropdown in the panel — NOT the OS family in device_type,
     # which the command templates match on.
     role = models.CharField(max_length=40, default='router')
+    # Round 3 (user, 2026-12-01): EACH device reads its traffic from
+    # its own NfSen server — the server this device is assigned to.
+    # Nullable: a device with no server assigned reads nothing yet.
+    nfsen_source_id = models.ForeignKey(
+        'NfsenSources', on_delete=models.SET_NULL, null=True,
+        db_column='nfsen_source_id',
+        related_name='devices_nfsen_source_id_set')
     ios_version = models.CharField(max_length=40, help_text='NULL until Q-02 answered', null=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
@@ -568,6 +590,13 @@ class NetworkPolicies(models.Model):
     name = models.CharField(max_length=100)
     action = RawField("enum('throttle','block_internet','shutdown_interface','custom')", choices=[('throttle', 'throttle'), ('block_internet', 'block_internet'), ('shutdown_interface', 'shutdown_interface'), ('custom', 'custom')], max_length=18)
     template_version_id = models.ForeignKey('CommandTemplateVersions', on_delete=models.RESTRICT, related_name='network_policies_template_version_id_set', db_column='template_version_id', db_constraint=True, null=True)
+    # Core spec (user, 2026-12-01): PAIRED release — the template
+    # version whose shell undoes THIS policy's limiting action.
+    # Preferred over the template-level link when both are set.
+    release_template_version_id = models.ForeignKey(
+        'CommandTemplateVersions', on_delete=models.SET_NULL, null=True,
+        blank=True, db_column='release_template_version_id',
+        related_name='network_policies_release_template_version_id_set')
     quota_percent_trigger = RawField('tinyint(3) unsigned', default=100)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
@@ -599,6 +628,12 @@ class NfsenSources(models.Model):
     rotation_seconds = RawField('smallint(5) unsigned', default=300)
     sampling_rate = RawField('int(10) unsigned', default=1)
     is_active = models.BooleanField(default=True)
+    # Round 3 (user, 2026-12-01): when the NfSen data was last pulled
+    # from this server. Written by the real puller when one exists;
+    # until then the API derives it from the newest traffic_raw_usage
+    # row for the source (see services_round.nfsen_source_out) and
+    # leaves this column NULL — never faked.
+    last_pull_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
     updated_at = models.DateTimeField(db_default=CurrentTimestamp6())
     deleted_at = models.DateTimeField(null=True)
@@ -772,9 +807,24 @@ class Services(models.Model):
     service_profile_id = models.ForeignKey('ServiceProfiles', on_delete=models.SET_NULL, related_name='services_service_profile_id_set', db_column='service_profile_id', db_constraint=True, null=True)
     nfsen_source_id = models.ForeignKey('NfsenSources', on_delete=models.RESTRICT, related_name='services_nfsen_source_id_set', db_column='nfsen_source_id', db_constraint=True)
     package = models.CharField(max_length=120)
-    status = RawField("enum('pending','active','suspended','terminated','action_failed')", default='pending', choices=[('pending', 'pending'), ('active', 'active'), ('suspended', 'suspended'), ('terminated', 'terminated'), ('action_failed', 'action_failed')], max_length=13)
+    status = RawField("enum('pending','active','suspended','inactive','seized','expired','terminated','action_failed')", default='pending', choices=[('pending', 'pending'), ('active', 'active'), ('suspended', 'suspended'), ('inactive', 'inactive'), ('seized', 'seized'), ('expired', 'expired'), ('terminated', 'terminated'), ('action_failed', 'action_failed')], max_length=13)
+    # Added 2026-12-01 round 3 (service statuses): admin-settable
+    # 'inactive' / 'seized' plus the 'expired' system state; 'pending'
+    # stays a system state. seized_reason is mandatory (server-side)
+    # when the status becomes 'seized' and is shown to the WHMCS admin
+    # only — never to the customer.
+    seized_reason = models.CharField(max_length=500, null=True, blank=True)
     restriction_state = RawField("enum('none','throttled','blocked','shutdown')", default='none', choices=[('none', 'none'), ('throttled', 'throttled'), ('blocked', 'blocked'), ('shutdown', 'shutdown')], max_length=9)
-    quota_direction = RawField("enum('in','out','total')", default='total', choices=[('in', 'in'), ('out', 'out'), ('total', 'total')], max_length=5)
+    # Round 3 (2026-12-01, traffic basis cascade): 'in' = download
+    # (traffic toward the customer, bytes_in), 'out' = upload
+    # (bytes_out), 'total' = both — this is the CODE's mapping
+    # (phase4 _metric: in -> bytes_in, out -> bytes_out), NOT the
+    # router-perspective reading. 'inherit_customer' / 'inherit_group'
+    # resolve down the cascade (resolve_traffic_basis in
+    # services_services.py); NULL = no explicit basis -> the
+    # admin-configured system default (Settings key
+    # default_traffic_basis, initially 'service_group').
+    quota_direction = RawField("enum('in','out','total','inherit_customer','inherit_group')", default=None, choices=[('in', 'in'), ('out', 'out'), ('total', 'total'), ('inherit_customer', 'inherit_customer'), ('inherit_group', 'inherit_group')], max_length=16, null=True, blank=True)
     # Added 2026-11-30 combined round (§6): 'whmcs' for services created
     # through WHMCS, 'manual' for services an admin creates in the panel.
     # Added 2026-11-30 round 3 (§5): admin-filled service record fields.
@@ -799,6 +849,10 @@ class Services(models.Model):
     period_end = models.DateTimeField()
     next_due_date = models.DateField(null=True)
     terminated_at = models.DateTimeField(null=True)
+    # Core spec (user, 2026-12-01): set when the service was
+    # provisioned on its router (POST /services/<id>/provision).
+    # NULL = never provisioned.
+    provisioned_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
     updated_at = models.DateTimeField(db_default=CurrentTimestamp6())
     archived_at = models.DateTimeField(help_text='set on terminate; row is never hard-deleted', null=True)
@@ -926,6 +980,14 @@ class TrafficActions(models.Model):
     action = RawField("enum('throttle','block_internet','shutdown_interface','custom')", choices=[('throttle', 'throttle'), ('block_internet', 'block_internet'), ('shutdown_interface', 'shutdown_interface'), ('custom', 'custom')], max_length=18)
     status = RawField("enum('pending','running','succeeded','failed','rolled_back','needs_review')", default='pending', choices=[('pending', 'pending'), ('running', 'running'), ('succeeded', 'succeeded'), ('failed', 'failed'), ('rolled_back', 'rolled_back'), ('needs_review', 'needs_review')], max_length=12)
     command_execution_id = models.ForeignKey('CommandExecutions', on_delete=models.SET_NULL, related_name='traffic_actions_command_execution_id_set', db_column='command_execution_id', db_constraint=True, null=True)
+    # Core spec (user, 2026-12-01): the release shell resolved when
+    # THIS limiting action fired (policy link preferred, else the
+    # template link) — release runs exactly this shell even if the
+    # policy/template link changes later. NULL = no release linked.
+    release_template_version_id = models.ForeignKey(
+        'CommandTemplateVersions', on_delete=models.SET_NULL, null=True,
+        blank=True, db_column='release_template_version_id',
+        related_name='traffic_actions_release_template_version_id_set')
     requested_by = models.ForeignKey('core.Admin', on_delete=models.SET_NULL, related_name='traffic_actions_requested_by_set', db_column='requested_by', db_constraint=True, null=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
     updated_at = models.DateTimeField(db_default=CurrentTimestamp6())

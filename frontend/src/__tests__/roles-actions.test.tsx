@@ -123,18 +123,28 @@ describe('GAP 6: Actions list page is functional', () => {
     await waitFor(() => expect(screen.getByTestId('templates-table')).toBeInTheDocument())
   })
 
-  it('per-row manage buttons navigate to policies and templates', async () => {
+  it('per-row manage buttons open full management modals for policies and templates', async () => {
+    // Round 3 item 3 clarification: the manage buttons no longer
+    // navigate away — they open the full management modal (edit every
+    // field, enable/disable, delete with confirm) in place.
     renderAuthed('device-actions')
     await waitFor(() => expect(screen.getByTestId('device-actions-table')).toBeInTheDocument())
     expect(screen.getByTestId('device-actions-policy-manage-1')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('device-actions-policy-manage-1'))
-    await waitFor(() => expect(screen.getByTestId('policies-table')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('device-actions-policy-manage-modal')).toBeInTheDocument())
+    expect(screen.getByTestId('device-actions-policy-manage-name')).toBeInTheDocument()
+    expect(screen.getByTestId('device-actions-policy-manage-toggle')).toBeInTheDocument()
+    expect(screen.getByTestId('device-actions-policy-manage-delete')).toBeInTheDocument()
     window.location.hash = '#/device-actions'
     await waitFor(() => expect(screen.getByTestId('device-actions-table')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('device-actions-tab-templates'))
     await waitFor(() => expect(screen.getByTestId('device-actions-templates')).toBeInTheDocument())
     expect(screen.getByTestId('device-actions-template-manage-1')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('device-actions-template-manage-1'))
-    await waitFor(() => expect(screen.getByTestId('templates-table')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('device-actions-template-manage-modal')).toBeInTheDocument())
+    expect(screen.getByTestId('device-actions-template-manage-content')).toBeInTheDocument()
+    expect(screen.getByTestId('device-actions-template-manage-variables')).toBeInTheDocument()
+    expect(screen.getByTestId('device-actions-template-manage-toggle')).toBeInTheDocument()
+    expect(screen.getByTestId('device-actions-template-manage-delete')).toBeInTheDocument()
   })
 })

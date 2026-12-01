@@ -16,6 +16,7 @@ Verified on 2026-11-22. Method: licence text fetched from the upstream repositor
 | Celery | 5.7.0 | BSD-3-Clause (LICENSE file verified; docs under CC BY-SA 4.0, not shipped) | https://pypi.org/project/celery/ ; https://github.com/celery/celery/blob/main/LICENSE | jobs, Beat scheduler |
 | redis (redis-py) | 8.1.0 | MIT | https://pypi.org/project/redis/ ; https://github.com/redis/redis-py/blob/master/LICENSE | Redis client |
 | argon2-cffi | 25.1.0 | MIT (verify in registry metadata before install) | https://pypi.org/project/argon2-cffi/ | Argon2id password hashing |
+| paramiko | 5.1.0 (verified 2026-12-01, PyPI `license_expression: LGPL-2.1`) | LGPL-2.1 | https://pypi.org/project/paramiko/ ; https://github.com/paramiko/paramiko/blob/main/LICENSE | SSH client: device connection tests + service provisioning (Shape shell over SSH) |
 
 Removed 2026-11-29: PyOTP was listed for TOTP 2FA but no code imports it —
 `core/totp.py` is hand-rolled (hmac/hashlib) — so the dependency was dropped
@@ -26,7 +27,7 @@ from `backend/requirements.txt`. Do not re-add it without a code import.
 Not yet chosen (must be selected and verified before use):
 - MariaDB driver (`mysqlclient` vs `PyMySQL`): UNVERIFIED.
 - Daphne (ASGI server) version and licence: UNVERIFIED.
-- Paramiko or AsyncSSH for router SSH: UNVERIFIED. Must be chosen by a Phase 4 design review.
+- Paramiko for router SSH: CHOSEN 2026-12-01 (paramiko 5.1.0, LGPL-2.1, verified above; in `backend/requirements.txt`, imported by `core/services_services.py` and `core/ssh_executor.py`). AsyncSSH remains unchosen.
 - nfdump / nfcapd (system package, GPL-2.0 per upstream, NOT a Python dependency): UNVERIFIED licence check required before packaging. Used only as an external tool invoked through a constrained wrapper, not linked.
 
 
