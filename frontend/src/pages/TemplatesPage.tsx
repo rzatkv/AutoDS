@@ -2,10 +2,10 @@ import { apiDelete, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { formatDateTime, t } from '../i18n'
 import { type CommandTemplate } from '../mockData'
 import { type Row } from './shared'
-import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
+import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
 
@@ -149,7 +149,7 @@ export function TemplatesPage() {
                           label={t(lang, template.enabled ? 'enabled' : 'disable')}
                         />
                       </td>
-                      <td>
+                      <td className="actions-cell">
                         <button type="button" data-testid={`template-edit-${template.id}`}
                           onClick={(event) => { event.stopPropagation(); setEditForm(formOf(template)); setEditing(template) }}
                           className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
@@ -188,11 +188,44 @@ export function TemplatesPage() {
         <h3 className="chart-title">{t(lang, 'executions')}</h3>
         <LoadState loading={executions.loading} error={executions.error} onRetry={executions.retry} />
         {!executions.loading && !executions.error && (
-          <DataTable
-            rows={executions.data.executions}
-            testId="shell-executions-table"
-            caption={t(lang, 'executions')}
-          />
+          executions.data.executions.length === 0 ? (
+            <EmptyState testId="shell-executions-table-empty" />
+          ) : (
+            // Explicit columns with Persian labels: the shared DataTable
+            // rendered the raw API keys (created_at, status, mode, ...)
+            // and a raw ISO timestamp as the headers and values.
+            <div className="table-wrap">
+              <table data-testid="shell-executions-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t(lang, 'name')}</th>
+                    <th scope="col">{t(lang, 'device')}</th>
+                    <th scope="col">{t(lang, 'service')}</th>
+                    <th scope="col">{t(lang, 'mode')}</th>
+                    <th scope="col">{t(lang, 'status')}</th>
+                    <th scope="col">{t(lang, 'time')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {executions.data.executions.map((row, index) => (
+                    <tr key={String(row.id ?? index)}>
+                      <td>{String(row.template ?? '—')}</td>
+                      <td className="key-cell">{String(row.device ?? '—')}</td>
+                      <td className="key-cell">{String(row.service ?? '—')}</td>
+                      <td>{row.mode === 'dry_run' ? t(lang, 'dryRun') : row.mode === 'execute' ? t(lang, 'modeExecute') : String(row.mode ?? '—')}</td>
+                      <td>
+                        <StatusPill
+                          status={row.status === 'ok' ? 'active' : 'failed'}
+                          label={t(lang, row.status === 'ok' ? 'statusOk' : 'failed')}
+                        />
+                      </td>
+                      <td>{formatDateTime(String(row.created_at ?? ''), lang)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         )}
       </div>
       {createOpen && (

@@ -31,14 +31,14 @@ function renderAuthed(route: string) {
   return renderRoute(route)
 }
 
-/** LMP parity: language is a globe menu, not a text toggle — open the
+/** Language is a globe menu, not a text toggle — open the
  * menu and pick a language. */
 function chooseLanguage(code: 'fa' | 'en') {
   fireEvent.click(screen.getByTestId('language-toggle'))
   fireEvent.click(screen.getByTestId(`language-option-${code}`))
 }
 
-/** LMP parity: logout lives in the profile menu, not the topbar. */
+/** Logout lives in the profile menu, not the topbar. */
 function openProfileMenu() {
   fireEvent.click(screen.getByTestId('profile-menu-button'))
 }
@@ -548,7 +548,7 @@ describe('new wireframe pages', () => {
 })
 
 describe('demo mode', () => {
-  // 2026-11-29 redirect: the demo boots to the LMP-style login page,
+  // 2026-11-29 redirect: the demo boots to the login page,
   // never straight into the dashboard. The demo credentials on that
   // page (demo@autods.local / demo1234) open the dashboard.
   it('lands on the login page in demo mode and the demo credentials open the dashboard', async () => {
@@ -559,7 +559,7 @@ describe('demo mode', () => {
     expect(screen.queryByTestId('demo-login')).not.toBeInTheDocument()
     expect(screen.getByTestId('demo-credentials')).toHaveTextContent('demo@autods.local')
     expect(screen.getByTestId('demo-credentials')).toHaveTextContent('demo1234')
-    // Credentials are pre-filled like LMP's demo login: submit as-is.
+    // Credentials are pre-filled: submit as-is.
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     expect(screen.getByTestId('hourly-traffic-chart')).toBeInTheDocument()

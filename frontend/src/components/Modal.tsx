@@ -7,7 +7,7 @@ import { usedPercentOf, type Alert, type ServiceItem } from '../mockData'
 import { StatusPill } from './widgets'
 
 /**
- * Shared animated glass modal (LMP-style): fade + scale-in panel on a
+ * Shared animated glass modal: fade + scale-in panel on a
  * blurred backdrop, closable via ×, Escape and backdrop click. Rendered
  * through a portal to document.body so no ancestor's backdrop-filter
  * or overflow can clip it. Content is capped to the viewport with its

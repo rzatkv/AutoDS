@@ -5,7 +5,7 @@ import { Modal } from './Modal'
 import { t, type Lang, type TranslationKey } from '../i18n'
 
 /**
- * Change password for the Profile page (LMP Profile style: glass card).
+ * Change password for the Profile page (glass card).
  * The backend endpoint already existed (POST /auth/change-password,
  * current password + the 12-char mixed policy, other sessions revoked);
  * this is the UI that was missing. A wrong current password counts

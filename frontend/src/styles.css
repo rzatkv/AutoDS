@@ -3,14 +3,13 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   AutoDS design tokens — ported from LicenseManagerPro
-   (frontend/src/index.css, v2.1 design system).
+   AutoDS design tokens.
    All colours live here as CSS variables, defined for BOTH themes.
    The active preset's brand variables (--accent, --accent-2,
    --accent-soft, --accent-gradient, --hero-gradient) are applied as
-   INLINE styles on <html> by applyPresetVars in theme.ts (LMP v3.0.5);
+   INLINE styles on <html> by applyPresetVars in theme.ts;
    the :root values below are the "default" preset (magenta/violet
-   glass look), so the demo looks like LicenseManagerPro out of the box.
+   glass look), so the demo looks the same out of the box.
    --bg/--surface come from these [data-theme] rules for named presets;
    the "custom" preset sets them inline instead.
    ========================================================================== */
@@ -21,7 +20,7 @@
   --surface: #ffffff;
   --surface-2: #f1f1f8;
   --glass: rgba(255, 255, 255, 0.72);
-  /* Floating menus need a NEAR-OPAQUE glass (LMP v3.0.6): --glass at
+  /* Floating menus need a NEAR-OPAQUE glass: --glass at
      0.72 lets page text bleed through a menu opened over bright
      content. Page surfaces (cards, tables) keep 0.72. */
   --glass-menu: rgba(255, 255, 255, 0.97);
@@ -47,7 +46,7 @@
 }
 
 [data-theme='dark'] {
-  /* Dark theme — app bg kept at #111827 (LMP kit section 1.4) */
+  /* Dark theme — app bg kept at #111827 */
   --bg: #111827;
   --surface: #1a1e33;
   --surface-2: #232842;
@@ -84,10 +83,10 @@ html {
 
 body {
   margin: 0;
-  /* LMP parity (index.css): Poppins is the Latin UI font. The old stack
+  /* Poppins is the Latin UI font. The old stack
      put Vazirmatn first for every language and Inter for LTR, so
-     English text never looked like LMP's. Persian gets Vazirmatn from
-     the html[lang="fa"] rule below (LMP v3.0.5, same selector set). */
+     English text never looked right. Persian gets Vazirmatn from
+     the html[lang="fa"] rule below (same selector set). */
   font-family: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   background-color: var(--bg);
@@ -96,7 +95,7 @@ body {
   overflow-x: hidden;
 }
 
-/* Vazirmatn Persian font (LMP v3.0.5): when the document language is fa,
+/* Vazirmatn Persian font: when the document language is fa,
    Persian text renders in Vazirmatn. English keeps the Poppins/system
    stack above. (context.tsx sets documentElement.lang/dir from the
    active language, and index.html starts at lang="fa".) */
@@ -196,7 +195,7 @@ input, button, select, textarea {
 .status-expired { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.4); color: var(--danger); }
 .status-revoked { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.4); color: var(--warning); }
 
-/* ------------------------------------------------------- theme picker (LMP) */
+/* ------------------------------------------------------- theme picker */
 .segmented {
   display: inline-flex;
   border: 1px solid var(--border);
@@ -220,7 +219,7 @@ input, button, select, textarea {
 }
 
 .theme-picker-inline {
-  /* Static section in the Settings page (LMP pattern): the old fixed
+  /* Static section in the Settings page: the old fixed
      dialog is gone entirely, so the picker flows with the page — no
      viewport positioning, no internal scroll, no close button. */
   display: flex;
@@ -344,9 +343,8 @@ input, button, select, textarea {
 }
 
 /* ==========================================================================
-   LMP-mirrored app shell, login, tables, buttons, chips and charts.
-   Mirrors LicenseManagerPro frontend/src/index.css + components/Layout.css
-   + pages/Login.js styles: same tokens (above), same 24px glass radius,
+   App shell, login, tables, buttons, chips and charts.
+   Same tokens (above), same 24px glass radius,
    same gradient primary buttons, same 16px nav radius, same page-enter
    animation. No page stylesheet hard-codes a theme colour: use the vars.
    ========================================================================== */
@@ -463,7 +461,12 @@ table th {
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
-  white-space: nowrap;
+  /* Headers wrap instead of forcing their column wide: the old
+     nowrap made the customers WHMCS-ID column 152px for a 6-digit
+     value and pushed the whole 9-column table 94px past its wrapper
+     at desktop, hiding the actions column. */
+  white-space: normal;
+  line-height: 1.35;
 }
 .table-caption { padding: 10px 12px; text-align: start; font-size: 14px; font-weight: 600; color: var(--text); }
 .key-cell {
@@ -474,30 +477,40 @@ table th {
 }
 .nowrap { white-space: nowrap; }
 
-/* Narrow tables: on a phone the services table is ~670px in a ~366px
-   wrapper, so the initial RTL view half-cuts the مصرف‌شده column at
-   the left edge. Fix by sizing, not scroll: compact padding/font and
-   wrapping cells everywhere, plus a fixed 100%-width layout with
-   per-column shares on the services table, so the table fits the
-   wrapper and no column is ever half-cut at first view. IDs may wrap
-   to 3–4 lines; nothing may clip or overlap (verified by measurement
-   at 360px and 390px viewports). */
+/* Row action buttons live in the last column: give it room for two
+   buttons side by side, so a 3-button row grows to two button lines
+   instead of three (customers rows were 122px tall at desktop). */
+td.actions-cell { min-width: 148px; }
+
+/* Narrow tables: on a phone the 9-column tables cannot fit ~366px
+   without breaking every word mid-syllable, so they keep readable
+   columns and scroll horizontally inside .table-wrap instead — the
+   page itself never scrolls sideways, only the table wrapper does.
+   Cells break words only as a last resort (break-word, never
+   anywhere/break-all: the old rules split emails and "WHMCS" into
+   single letters). The old services fixed-percentage layout is gone:
+   it squeezed the actions column to ~50px and clipped all three
+   action buttons. */
 @media (max-width: 640px) {
-  table th, table td { padding: 6px 3px; font-size: 12px; overflow-wrap: anywhere; }
+  table th, table td { padding: 6px 3px; font-size: 12px; overflow-wrap: break-word; }
   table th { white-space: normal; }
   .table-wrap td.nowrap { white-space: normal; }
-  .key-cell { word-break: break-all; }
+  .key-cell { word-break: normal; }
   .status-pill { padding: 2px 4px; gap: 3px; font-size: 11px; }
   .btn-compact { padding: 3px 4px; font-size: 11px; }
-  .table-wrap > table[data-testid="services-table"] { table-layout: fixed; }
-  .table-wrap > table[data-testid="services-table"] th:nth-child(1) { width: 13%; }
-  .table-wrap > table[data-testid="services-table"] th:nth-child(2) { width: 13%; }
-  .table-wrap > table[data-testid="services-table"] th:nth-child(3) { width: 11%; }
-  .table-wrap > table[data-testid="services-table"] th:nth-child(4) { width: 12%; }
-  .table-wrap > table[data-testid="services-table"] th:nth-child(5) { width: 12%; }
-  .table-wrap > table[data-testid="services-table"] th:nth-child(6) { width: 11%; }
-  .table-wrap > table[data-testid="services-table"] th:nth-child(7) { width: 14%; }
-  .table-wrap > table[data-testid="services-table"] th:nth-child(8) { width: 14%; }
+  /* Wide tables keep a readable minimum width and scroll inside
+     their wrapper (modal tables included). */
+  .table-wrap > table[data-testid="services-table"],
+  .table-wrap > table[data-testid="routers-table"],
+  .table-wrap > table[data-testid="nfsen-table"],
+  .table-wrap > table[data-testid="templates-table"],
+  .table-wrap > table[data-testid="shell-executions-table"],
+  .table-wrap > table[data-testid="audit-table"] { min-width: 640px; }
+  .table-wrap > table[data-testid="customers-table"] { min-width: 680px; }
+  .table-wrap > table[data-testid="customer-services-table"],
+  .table-wrap > table[data-testid="group-members-table"] { min-width: 520px; }
+  .table-wrap > table[data-testid="policy-steps-table"],
+  .table-wrap > table[data-testid="policy-assignments-table"] { min-width: 440px; }
 }
 
 /* ------------------------------------------------------------------ toolbar / search / chips */
@@ -514,7 +527,7 @@ table th {
 }
 .search-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
-/* Chip / pill multi-select (LMP v2.3: chips, never checkbox groups). */
+/* Chip / pill multi-select (chips, never checkbox groups). */
 .chip-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .chip {
   display: inline-flex;
@@ -541,9 +554,9 @@ table th {
 }
 
 /* ------------------------------------------------------------------ cards / stats */
-/* LMP Dashboard.css .chart-card: 20px radius (not the 24px glass-card
+/* .chart-card: 20px radius (not the 24px glass-card
    radius) and 16px padding; the title is centred with a 28px gradient
-   icon chip, like every LMP chart header. */
+   icon chip, like every chart header. */
 .chart-card { padding: 16px; margin: 0; border-radius: 20px; }
 .chart-card-wide { grid-column: 1 / -1; }
 .chart-title { display: flex; align-items: center; justify-content: center; gap: 6px; text-align: center; font-size: 15px; font-weight: 600; margin-bottom: 12px; color: var(--text); }
@@ -555,7 +568,7 @@ table th {
  * max-height is set at runtime by useCappedList to exactly N rows, so
  * the rest scrolls inside the widget instead of growing it. Thin
  * scrollbar; a capped table keeps its header visible while scrolling. */
-.widget-list-scroll { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.widget-list-scroll { scrollbar-width: thin; scrollbar-color: var(--border) transparent; overflow-x: auto; }
 .widget-list-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
 .widget-list-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
 .widget-list-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
@@ -608,7 +621,7 @@ table th {
 .settings-meta { color: var(--muted); font-size: 14px; }
 
 /* Settings tabs (user, 2026-11-30) — one Settings page, split into
- * tabs like LMP's (Settings.css): pill buttons in a wrapping strip,
+ * tabs: pill buttons in a wrapping strip,
  * the active tab filled with the accent gradient. The strip scrolls
  * horizontally on phones instead of squeezing. */
 .settings-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 20px; flex-shrink: 0; min-width: 0; }
@@ -634,7 +647,7 @@ table th {
 .ban-row .ban-ip { font-weight: 600; font-family: ui-monospace, 'JetBrains Mono', monospace; }
 .ban-row .btn-secondary { margin-inline-start: auto; }
 
-/* ------------------------------------------------------------------ profile (LMP Profile.css) */
+/* ------------------------------------------------------------------ profile */
 .profile-container { display: flex; flex-direction: column; min-width: 0; }
 .profile-cards {
   display: grid;
@@ -701,7 +714,7 @@ table th {
 }
 .profile-form input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .profile-form input:read-only { color: var(--muted); }
-/* Avatar: gradient circle with initials, like LMP's avatar-preview. */
+/* Avatar: gradient circle with initials. */
 .avatar-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .avatar-preview {
   width: 96px; height: 96px; padding: 0; border-radius: 50%; overflow: hidden;
@@ -726,7 +739,7 @@ table th {
 .chart-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
 .chart-bar { fill: var(--accent); }
 
-/* ------------------------------------------------------------------ layout shell (LMP Layout.css) */
+/* ------------------------------------------------------------------ layout shell */
 .layout { display: flex; height: 100dvh; overflow: hidden; background: transparent; color: var(--text); position: relative; z-index: 1; }
 .layout-sidebar {
   width: 280px; flex-shrink: 0;
@@ -819,7 +832,7 @@ table th {
 .layout-bottomnav { display: none; }
 .layout-content { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding: 16px 20px; display: flex; flex-direction: column; }
 .layout-content > .page-enter { flex: 1; min-height: auto; min-width: 0; display: flex; flex-direction: column; }
-/* Grid stretch fix (user report 2026-11-30, same defect as LMP): a grid's
+/* Grid stretch fix (user report 2026-11-30): a grid's
    default align-items is stretch, so every card in a row took the row's
    (tallest card's) height — measured on the dashboard at 1280px the
    alerts card carried 52px and the reports card 88px (fa) / 184px (en)
@@ -952,21 +965,19 @@ table th {
 }
 
 /* ==========================================================================
-   LMP parity (2026-11-29): topbar controls, sidebar icons, bottom-nav
-   pill, gradient summary cards — ported from LicenseManagerPro
-   components/{Layout,ThemeToggle,LanguageMenu,ProfileMenu,
-   NotificationsBell,GlobalSearch,LiveIndicator}.css + styles/Dashboard.css.
-   Class names match LMP so the two apps render the same chrome.
+   Design parity (2026-11-29): topbar controls, sidebar icons, bottom-nav
+   pill, gradient summary cards.
+   Class names are shared so the chrome renders the same.
    ========================================================================== */
 
-/* Sidebar nav icons (LMP Layout.js: one 18px lucide icon per link). */
+/* Sidebar nav icons (one 18px lucide icon per link). */
 .layout-nav-icon { display: inline-flex; flex-shrink: 0; }
 .layout-nav-icon svg { width: 18px; height: 18px; }
 .layout-nav-sublink .layout-nav-icon { opacity: 0.85; }
-/* LMP: no underline on menu hover (the global a:hover underline). */
+/* No underline on menu hover (the global a:hover underline). */
 .layout-nav-link:hover, .layout-nav-link.active:hover, .layout-bottomnav-link:hover { text-decoration: none; }
 
-/* Shared 38px topbar control height (LMP v3.0.12 slice B): every
+/* Shared 38px topbar control height: every
    icon-button control and its wrapper is exactly 38px with
    flex-centered content, so every glyph shares one center line. */
 .layout-topbar-btn {
@@ -978,7 +989,7 @@ table th {
 }
 .layout-topbar-btn:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: translateY(-1px); }
 
-/* ---- theme toggle: animated sun/moon icon button (LMP ThemeToggle.css) */
+/* ---- theme toggle: animated sun/moon icon button */
 .theme-toggle {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   height: 38px;
@@ -1003,12 +1014,12 @@ table th {
   padding: 1px 5px; line-height: 1.4;
 }
 /* The animated switch must not cross-fade the toggle glyphs themselves
-   (LMP index.css .theme-animating exclusion). */
+   (.theme-animating exclusion). */
 .theme-animating .theme-toggle-sun, .theme-animating .theme-toggle-moon, .theme-animating .theme-toggle-auto {
   transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease !important;
 }
 
-/* ---- language menu: globe icon button + dropdown (LMP LanguageMenu.css) */
+/* ---- language menu: globe icon button + dropdown */
 .language-menu { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: center; height: 38px; }
 .language-menu-button {
   display: inline-flex; align-items: center; justify-content: center;
@@ -1046,7 +1057,7 @@ table th {
 .language-menu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .language-menu-check { color: var(--accent); font-weight: 800; flex-shrink: 0; }
 
-/* ---- profile menu: avatar + dropdown (LMP ProfileMenu.css) */
+/* ---- profile menu: avatar + dropdown */
 .profile-menu { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: center; height: 38px; }
 .profile-menu-button {
   display: flex; align-items: center; justify-content: center;
@@ -1099,7 +1110,7 @@ table th {
 .profile-menu-dropdown button:hover { transform: none; box-shadow: none; background: var(--accent-soft); }
 .profile-menu-logout { color: var(--danger) !important; }
 
-/* ---- notifications bell: 38px button, unread badge, portaled panel (LMP NotificationsBell.css) */
+/* ---- notifications bell: 38px button, unread badge, portaled panel */
 .notif-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 38px; flex-shrink: 0; }
 .notif-bell-btn {
   position: relative;
@@ -1323,7 +1334,7 @@ table th {
 .cal-converter-results { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .cal-converter-results li span { color: var(--muted); }
 
-/* ---- global search in the topbar (LMP GlobalSearch.css) */
+/* ---- global search in the topbar */
 .layout-search { flex: 1; min-width: 0; display: flex; }
 .global-search { position: relative; flex: 1 1 320px; max-width: 460px; min-width: 160px; }
 @media (max-width: 640px) {
@@ -1404,7 +1415,7 @@ table th {
   .global-search { flex-basis: 160px; }
 }
 
-/* ---- mobile bottom nav: sliding pill + icons (LMP Layout.css v3.0.5) */
+/* ---- mobile bottom nav: sliding pill + icons */
 .layout-bottomnav-indicator {
   position: absolute;
   top: 6px;
@@ -1419,7 +1430,7 @@ table th {
 .layout-bottomnav-icon { display: inline-flex; }
 .layout-bottomnav-icon svg { width: 20px; height: 20px; }
 
-/* ---- gradient summary cards (LMP Dashboard.css v3.0.5) */
+/* ---- gradient summary cards */
 .dashboard-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -1467,7 +1478,7 @@ table th {
 
 /* ---- off-limits components, restyled to the theme here (their files
    may not be edited by this track, so the overrides live in styles.css):
-   - LiveBadge (src/live/): Tailwind slate text; LMP LiveIndicator is
+   - LiveBadge (src/live/): Tailwind slate text; the live indicator is
      12px var(--muted) with the time hidden ≤640px.
    - ThemePicker toggle (src/components/ThemePicker.tsx): a slate text
      pill; restyled as a 38px topbar control. Its text label stays
@@ -1487,22 +1498,22 @@ table th {
      never hidden. (A :last-child selector would hide the label.) */
   .layout-topbar [data-testid="live-badge"] > span:nth-child(3) { display: none; }
 }
-/* ---- code block: LMP pre (14px + thin accent scrollbar) */
+/* ---- code block: pre (14px + thin accent scrollbar) */
 .code-block { font-size: 14px; scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
 .code-block::-webkit-scrollbar { height: 8px; }
 .code-block::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 4px; }
 .code-block::-webkit-scrollbar-track { background: transparent; }
 
-/* ---- chart axis labels: LMP AXIS_TICK is 11px */
+/* ---- chart axis labels: 11px */
 .chart-axis { font-size: 11px; }
 
-/* Chart title label (LMP Dashboard.css v3.0.12): the text MUST be its
+/* Chart title label: the text MUST be its
    own span — a bare text node inside the inline-flex title becomes one
    anonymous flex item that never wraps. Wraps to at most two lines. */
 .chart-title-label { flex: 1 1 auto; min-width: 0; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
 
 /* ==========================================================================
-   Popups + beauty round (2026-11-29): animated glass modals (LMP-style),
+   Popups + beauty round (2026-11-29): animated glass modals,
    clickable rows/cards, staggered entrance, hover lift, polished empties.
    ========================================================================== */
 
@@ -1662,7 +1673,7 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
   padding: 28px 16px;
 }
 
-/* Page-level empty state with an icon (LMP .empty-state in index.css):
+/* Page-level empty state with an icon:
    dashed glass panel, centred, icon above the text. */
 .empty-state {
   text-align: center;

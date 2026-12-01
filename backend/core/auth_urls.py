@@ -5,6 +5,11 @@ from core import api_views_auth as v
 urlpatterns = [
     # auth
     path("auth/login", v.login, name="auth-login"),
+    path("auth/social-config", v.social_config, name="auth-social-config"),
+    path("auth/captcha/config", v.captcha_config, name="auth-captcha-config"),
+    path("auth/captcha/challenge", v.captcha_challenge, name="auth-captcha-challenge"),
+    path("auth/social/telegram", v.social_telegram, name="auth-social-telegram"),
+    path("auth/social/google", v.social_google, name="auth-social-google"),
     path("auth/logout", v.logout, name="auth-logout"),
     path("auth/refresh", v.refresh, name="auth-refresh"),
     path("auth/change-password", v.change_password, name="auth-change-password"),

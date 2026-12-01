@@ -8,11 +8,11 @@ import { PageIntro } from './shared'
 
 export function ProfilePage() {
   const { lang, user } = useApp()
-  // LMP Profile.js: gradient avatar circle with initials, name + role
+  // Gradient avatar circle with initials, name + role
   // badge + email in the header, then the account fields as a labelled
   // read-only form inside a glass card. AutoDS has no profile-update
   // endpoint and no OAuth, so the fields stay read-only — the same
-  // data as before, presented the LMP way. Two-factor authentication
+  // data as before, presented the same way. Two-factor authentication
   // (TOTP authenticator app) lives in the section below.
   const name = user?.username || '—'
   const initials = name

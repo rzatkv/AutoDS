@@ -20,7 +20,6 @@ export function ReportsPage() {
   const [to, setTo] = useState('')
   const [scopeKind, setScopeKind] = useState<ScopeKind>('')
   const [scopeId, setScopeId] = useState('')
-  const [format, setFormat] = useState<'csv' | 'json'>('csv')
   const [exportOpen, setExportOpen] = useState(false)
   // The backend returns {data:[{public_id, used_bytes, ...}]} for
   // top-consumers; the demo mock returns {rows:[{public_id,
@@ -171,12 +170,9 @@ export function ReportsPage() {
               placeholder={t(lang, 'scopeId')}
               aria-label={t(lang, 'scopeId')} />
           )}
-          <label className="settings-meta" htmlFor="report-format">{t(lang, 'exportReport')}</label>
-          <select id="report-format" data-testid="report-format" value={format}
-            onChange={(event) => setFormat(event.target.value as 'csv' | 'json')}>
-            <option value="csv">CSV</option>
-            <option value="json">JSON</option>
-          </select>
+          {/* The format used to be a dropdown here, but the two
+              buttons below already pick the format explicitly — the
+              dropdown was read by nothing, so it is gone. */}
         </div>
         <div className="toolbar">
           <button data-testid="export-json" type="button" onClick={() => exportReport('json')}

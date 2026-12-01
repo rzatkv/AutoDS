@@ -5,12 +5,20 @@ each re-implemented UUID/IP parsing, ISO date-time parsing and the
 business-error type. They now live here exactly once; the old modules
 re-export them so existing imports keep working with no behaviour change.
 """
+import csv
+import io
 import re
 import socket
 import uuid
 from datetime import datetime, timezone as dt_timezone
 
+from django.db.models import Sum
 from django.utils import timezone
+
+from core.crypto import encrypt
+from core.models_generated import TrafficMonthlyUsage, TrafficPeriodUsage
+from core.phase3_engine import mask_structure
+from core.services_audit import Audit
 
 
 class ServicesError(Exception):
@@ -78,6 +86,136 @@ def parse_dt(value):
 
 # Backwards-compatible alias: services_services imported it as ``_parse_dt``.
 _parse_dt = parse_dt
+
+
+def csv_text(headers, rows):
+    """Render ``rows`` (dicts keyed by ``headers``) as CSV text.
+
+    Was duplicated byte-for-byte as ``services_services._csv_text`` and
+    ``phase4_services._csv``; both now delegate here.
+    """
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow(headers)
+    for row in rows:
+        writer.writerow([row.get(h, "") for h in headers])
+    return output.getvalue()
+
+
+def used_bytes_for_service_id(service_id):
+    """Bytes consumed in a service's current period: the open period's
+    used_bytes + adjustments, else the monthly rollup sum.
+
+    Was duplicated as ``services_services._used_bytes_for`` (takes the
+    service object) and ``services_round.service_used_bytes`` (takes the
+    id); both now delegate here.
+    """
+    period = (
+        TrafficPeriodUsage.objects.filter(
+            service_id=service_id, closed_at__isnull=True
+        )
+        .order_by("-period_end")
+        .first()
+    )
+    if period is not None:
+        return max(0, int(period.used_bytes or 0) + int(period.adjust_bytes or 0))
+    total = (
+        TrafficMonthlyUsage.objects.filter(service_id=service_id)
+        .aggregate(total=Sum("bytes_total"))["total"]
+    )
+    return int(total or 0)
+
+
+def _jsonable(value):
+    """Recursively convert datetime/date/UUID/Decimal/bytes to JSON-safe
+    primitives. Audit payloads must be JSON-serialisable (Audit stores
+    them in JSON columns); the *_out() dicts carry datetimes."""
+    from datetime import date, datetime
+    from decimal import Decimal
+
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).hex()
+    return value
+
+
+def _audit(admin, action, object_type, object_id, before=None, after=None):
+    """Write one audit row (secrets masked, payloads JSON-safe).
+
+    Was triplicated in ``services_round``, ``phase3_services`` and
+    ``phase6_services``. The three copies differed only cosmetically:
+    phase3/phase6 skipped the ``_jsonable`` step (their payloads are
+    already JSON-safe — strings/ints/bools/datetimes, and the models carry
+    no DecimalField — so wrapping them changes no stored value; a bytes
+    value would previously have raised in the JSON encoder and now stores
+    as hex), phase6 listed the kwargs as (after, before) — all its call
+    sites pass them by keyword — and phase6 did not return the row (no
+    caller uses the return). ``object_id`` stores "" for None (the phase3
+    behaviour; no caller in any module passes None).
+    """
+    return Audit(
+        actor_type="admin" if admin is not None and getattr(admin, "id", None) else "system",
+        actor_id=getattr(admin, "id", None),
+        action=action,
+        object_type=object_type,
+        object_id="" if object_id is None else str(object_id),
+        before=_jsonable(mask_structure(before)) if before else None,
+        after=_jsonable(mask_structure(after)) if after else None,
+    )
+
+
+def _reset_stale_lease(event, now):
+    """Return a 'running' outbox event to 'pending' (stale-lease recovery).
+
+    The identical 5-line body was duplicated in
+    ``phase3_services.recover_expired_leases`` and
+    ``phase6_services.dispatch_notifications``; each caller keeps its own
+    logging/audit around the call, only the field reset is shared.
+    """
+    event.status = "pending"
+    event.lease_until = None
+    event.next_attempt_at = now
+    event.last_error = "lease expired (crash recovery)"
+    event.save(update_fields=["status", "lease_until", "next_attempt_at", "last_error"])
+
+
+def _singleton(model):
+    """Get-or-create the id=1 singleton settings row for ``model``.
+
+    Was duplicated in ``services_new`` and ``services_round3``; both now
+    import it from here (and re-export it — ``api_views_round3`` imports
+    ``_singleton`` from ``services_new``).
+    """
+    obj, _ = model.objects.get_or_create(id=1, defaults={})
+    return obj
+
+
+def _configured(blob):
+    """True when a secret blob is stored (secrets are never returned)."""
+    return bool(blob)
+
+
+def _enc(value):
+    """Encrypt a settings secret; falsy values store as NULL.
+
+    ``services_new`` already returned None for falsy values; the
+    ``services_round3`` copy encrypted ``str(value)`` unconditionally, but
+    every one of its call sites only passes a truthy value (generated API
+    key secret, or guarded by ``if ...get("secret")``), so unifying on the
+    falsy->None behaviour changes no exercised path.
+    """
+    if not value:
+        return None
+    return encrypt(str(value).encode("utf-8"))
 
 
 def api_service_status(db_status, used_bytes=0, quota_bytes=0,

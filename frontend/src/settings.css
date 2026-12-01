@@ -19,7 +19,7 @@
 }
 .secret-status.not-configured .secret-dot { background: var(--muted-2); }
 
-/* Chip / pill multi-select (LMP chip rule): tappable rounded pills,
+/* Chip / pill multi-select (chip rule): tappable rounded pills,
    gradient + check when selected; wraps as whole units (no RTL
    character-stacking). */
 .chip-list {
@@ -118,7 +118,7 @@ html[data-theme="dark"] .missing-keys.warn { color: #fbbf24; }
 }
 .api-route-summary { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 
-/* Connected accounts (Profile, LMP social-row style). */
+/* Connected accounts (Profile, social-row style). */
 .connected-row {
   display: flex;
   align-items: center;
@@ -134,5 +134,5 @@ html[data-theme="dark"] .missing-keys.warn { color: #fbbf24; }
 .connected-handle { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .connected-row .btn-ghost, .connected-row .btn-primary { margin-inline-start: auto; }
 
-/* Keep the Profile cards reading as one coherent group (LMP spacing). */
+/* Keep the Profile cards reading as one coherent group. */
 .profile-cards .glass-card + .glass-card { margin-top: 0; }

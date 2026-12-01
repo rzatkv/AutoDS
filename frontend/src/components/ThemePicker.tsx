@@ -25,10 +25,9 @@ function presetLabel(id: string): string {
 }
 
 /**
- * Theme picker — ported from LicenseManagerPro's theme tab
- * (Settings.js: segmented light/dark/auto control + preset swatch grid
- * + custom colour builder). Rendered INLINE in the Settings page, like
- * LMP: there is no topbar button and no dialog — the dialog is gone
+ * Theme picker — segmented light/dark/auto control + preset swatch grid
+ * + custom colour builder. Rendered INLINE in the Settings page:
+ * there is no topbar button and no dialog — the dialog is gone
  * entirely (it was taller than a phone viewport, its close button
  * scrolled out of view and its bottom was cut by the bottom
  * navigation). State lives in localStorage (see theme.ts); it stays in
@@ -62,7 +61,7 @@ export function ThemePicker() {
     return () => window.removeEventListener(THEME_CHANGE_EVENT, sync)
   }, [])
 
-  // In auto mode, follow the OS theme like LMP's ThemeProvider does.
+  // In auto mode, follow the OS theme.
   useEffect(() => {
     if (mode !== 'auto' || typeof window.matchMedia !== 'function') return
     const mq = window.matchMedia('(prefers-color-scheme: dark)')

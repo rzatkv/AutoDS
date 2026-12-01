@@ -584,6 +584,10 @@ let mockCaptchaSettings = {
   enabled: false, provider: 'off', recaptcha_site_key: '', recaptcha_secret_configured: false,
   custom_models: [] as string[],
 }
+// Demo captcha challenge (GAP 2): single-use, math only — the mock
+// mirrors the backend (challenge minted server-side, answer never
+// sent to the page; the mock login enforces it like the real one).
+let mockCaptchaChallenge: { id: string; answer: string } | null = null
 // Widget row cap (user, 2026-11-30): seeded from localStorage so the
 // setting survives a demo reload (the in-memory mock otherwise forgets
 // it); the PUT branch below keeps both in sync.
@@ -672,6 +676,7 @@ function resetMockSystemState(): void {
     enabled: false, provider: 'off', recaptcha_site_key: '',
     recaptcha_secret_configured: false, custom_models: [],
   }
+  mockCaptchaChallenge = null
   mockWidgetSettings = { rows_visible: 5 }
   try { window.localStorage.removeItem('autods.widget.rows') } catch { /* non-browser */ }
   mockLanguages = seedMockLanguages()
@@ -829,10 +834,10 @@ const mockServiceActions: Record<number, string[]> = { 3: ['suspend'] }
 
 // Purchased traffic (widgets round).
 let mockPurchasedTraffic = [
-  { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', amount: 1500000, currency: 'toman', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
-  { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', amount: 800000, currency: 'toman', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
-  { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', amount: 500000, currency: 'toman', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
-  { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', amount: 2200000, currency: 'toman', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
+  { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
+  { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
+  { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
+  { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
 ]
 
 // Per-device action shells (widgets round): one shell per action per device.
@@ -861,11 +866,11 @@ function ipToNumber(ip: string): number {
 }
 
 // WHMCS module (widgets round): packages, settings, categorized logs.
-let mockWhmcsPackages: Array<{ id: number; name: string; traffic_gb: number; amount: number; currency: string | null }> = [
-  { id: 1, name: 'DS-PRO-256', traffic_gb: 256, amount: 1500000, currency: 'toman' },
-  { id: 2, name: 'DS-PRO-128', traffic_gb: 128, amount: 800000, currency: 'toman' },
-  { id: 3, name: 'DS-STD-80', traffic_gb: 80, amount: 500000, currency: 'toman' },
-  { id: 4, name: 'DS-PRO-320', traffic_gb: 320, amount: 2200000, currency: 'toman' },
+let mockWhmcsPackages: Array<{ id: number; name: string; traffic_gb: number }> = [
+  { id: 1, name: 'DS-PRO-256', traffic_gb: 256 },
+  { id: 2, name: 'DS-PRO-128', traffic_gb: 128 },
+  { id: 3, name: 'DS-STD-80', traffic_gb: 80 },
+  { id: 4, name: 'DS-PRO-320', traffic_gb: 320 },
 ]
 let nextWhmcsPackageId = 5
 let mockWhmcsSettings = {
@@ -892,10 +897,10 @@ function readStoredSyncInterval(): number {
 }
 let mockSyncInterval = readStoredSyncInterval()
 const mockWhmcsLogs = [
-  { id: 1, category: 'purchases', message: 'Customer 01 bought DS-PRO-256 (1,500,000 toman)', created_at: '2026-11-20T10:00:00Z' },
+  { id: 1, category: 'purchases', message: 'Customer 01 bought DS-PRO-256', created_at: '2026-11-20T10:00:00Z' },
   { id: 2, category: 'usage', message: 'ADS-SRV-2026-000003 reached 50% of quota', created_at: '2026-11-21T09:00:00Z' },
   { id: 3, category: 'shape', message: 'Shape 100 Mbps applied to ADS-SRV-2026-000001 on rtr-edge-01', created_at: '2026-11-20T10:05:00Z' },
-  { id: 4, category: 'wallet', message: 'Customer 04 wallet charged 500,000 toman', created_at: '2026-11-26T14:00:00Z' },
+  { id: 4, category: 'wallet', message: 'Customer 04 wallet charged', created_at: '2026-11-26T14:00:00Z' },
   { id: 5, category: 'actions', message: 'Suspend action executed for ADS-SRV-2026-000002', created_at: '2026-11-25T10:02:00Z' },
   { id: 6, category: 'errors', message: 'IPPanel SMS send failed once (retried, sent)', created_at: '2026-11-24T09:06:00Z' },
   { id: 7, category: 'webhook', message: 'WHMCS usage webhook delivered: 6 services, 307.2 GiB', created_at: '2026-11-30T10:00:00Z' },
@@ -919,10 +924,10 @@ export function resetMockWidgetsRound(): void {
   ]
   nextCustomerGroupId = 3
   mockPurchasedTraffic = [
-    { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', amount: 1500000, currency: 'toman', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
-    { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', amount: 800000, currency: 'toman', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
-    { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', amount: 500000, currency: 'toman', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
-    { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', amount: 2200000, currency: 'toman', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
+    { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
+    { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
+    { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
+    { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
   ]
   mockDeviceShells = [
     { id: 1, device_id: 1, action: 'throttle', name: 'AUTODS-THROTTLE', content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}', enabled: true },
@@ -932,10 +937,10 @@ export function resetMockWidgetsRound(): void {
   ]
   nextDeviceShellId = 5
   mockWhmcsPackages = [
-    { id: 1, name: 'DS-PRO-256', traffic_gb: 256, amount: 1500000, currency: 'toman' },
-    { id: 2, name: 'DS-PRO-128', traffic_gb: 128, amount: 800000, currency: 'toman' },
-    { id: 3, name: 'DS-STD-80', traffic_gb: 80, amount: 500000, currency: 'toman' },
-    { id: 4, name: 'DS-PRO-320', traffic_gb: 320, amount: 2200000, currency: 'toman' },
+    { id: 1, name: 'DS-PRO-256', traffic_gb: 256 },
+    { id: 2, name: 'DS-PRO-128', traffic_gb: 128 },
+    { id: 3, name: 'DS-STD-80', traffic_gb: 80 },
+    { id: 4, name: 'DS-PRO-320', traffic_gb: 320 },
   ]
   nextWhmcsPackageId = 5
   mockWhmcsSettings = {
@@ -1028,8 +1033,8 @@ export function mockGet(path: string, body?: unknown): unknown {
         .slice(0, 5)
         .map((p) => ({
           id: p.id, name: p.package, customer: p.customer,
-          service_public_id: p.service_public_id, amount: p.amount,
-          currency: p.currency, activated_at: p.purchased_at,
+          service_public_id: p.service_public_id,
+          activated_at: p.purchased_at,
         })),
     }
   }
@@ -1184,15 +1189,13 @@ export function mockGet(path: string, body?: unknown): unknown {
       const b = body as Partial<typeof mockWhmcsPackages[number]>
       if (b.name !== undefined) p.name = b.name
       if (b.traffic_gb !== undefined) p.traffic_gb = b.traffic_gb
-      if (b.amount !== undefined) p.amount = b.amount
-      if (b.currency !== undefined) p.currency = b.currency
       return { status: 'ok', package: p }
     }
     return {}
   }
   if (clean === '/whmcs/module/packages' && body) {
-    const b = body as { name?: string; traffic_gb?: number; amount?: number; currency?: string }
-    const p: { id: number; name: string; traffic_gb: number; amount: number; currency: string | null } = { id: nextWhmcsPackageId, name: b?.name || `PKG-${nextWhmcsPackageId}`, traffic_gb: b?.traffic_gb ?? 0, amount: b?.amount ?? 0, currency: b?.currency || mockWhmcsSettings.currency }
+    const b = body as { name?: string; traffic_gb?: number }
+    const p: { id: number; name: string; traffic_gb: number } = { id: nextWhmcsPackageId, name: b?.name || `PKG-${nextWhmcsPackageId}`, traffic_gb: b?.traffic_gb ?? 0 }
     nextWhmcsPackageId += 1
     mockWhmcsPackages.push(p)
     return { status: 'created', package: p }
@@ -1796,6 +1799,15 @@ export function mockGet(path: string, body?: unknown): unknown {
       for (let i = services.length - 1; i >= 0; i--) {
         if (services[i].id === id) services.splice(i, 1)
       }
+      // The live simulation holds its own snapshot of the services:
+      // drop the id there too, so the deleted service stops
+      // accumulating usage and can never resurface on the next tick.
+      // (getLiveMockState seeds lazily; the seed reads the mock array
+      // AFTER this splice, so a first seed here is already consistent.)
+      const live = getLiveMockState()
+      for (let i = live.services.length - 1; i >= 0; i--) {
+        if (live.services[i].id === id) live.services.splice(i, 1)
+      }
       return { status: 'ok' }
     }
     if (body && service) {
@@ -2222,7 +2234,63 @@ export function mockGet(path: string, body?: unknown): unknown {
     mockDemoPassword = b!.new_password!
     return { status: 'ok' }
   }
-  if (clean.includes('/auth/login')) return { status: 'ok', token: 'mock-token' }
+  // GAP 1 + GAP 2 public login endpoints (mirror the Django backend):
+  // social config (never a secret), captcha config, custom challenge,
+  // and mock social sign-in (demo only — the real providers are
+  // verified server-side in production).
+  if (clean.includes('/auth/social-config')) {
+    return {
+      telegram_enabled: mockSocialLoginSettings.telegram_enabled && mockSocialLoginSettings.telegram_bot_username !== '',
+      telegram_bot_username: mockSocialLoginSettings.telegram_bot_username,
+      telegram_configured: mockSocialLoginSettings.telegram_enabled && mockSocialLoginSettings.telegram_bot_username !== '' && mockSocialLoginSettings.telegram_bot_token_configured,
+      google_enabled: mockSocialLoginSettings.google_enabled && mockSocialLoginSettings.google_client_id !== '',
+      google_client_id: mockSocialLoginSettings.google_client_id,
+      google_configured: mockSocialLoginSettings.google_enabled && mockSocialLoginSettings.google_client_id !== '' && mockSocialLoginSettings.google_client_secret_configured,
+    }
+  }
+  if (clean.includes('/auth/captcha/config')) {
+    const enabled = mockCaptchaSettings.enabled && mockCaptchaSettings.provider !== 'off'
+    return {
+      enabled,
+      provider: enabled ? mockCaptchaSettings.provider : 'off',
+      site_key: mockCaptchaSettings.recaptcha_site_key,
+      secret_configured: mockCaptchaSettings.recaptcha_secret_configured,
+      custom_models: [...mockCaptchaSettings.custom_models],
+    }
+  }
+  if (clean.includes('/auth/captcha/challenge')) {
+    if (!(mockCaptchaSettings.enabled && mockCaptchaSettings.provider === 'custom')) {
+      throw new Error('custom captcha is not enabled')
+    }
+    const a = 1 + Math.floor(Math.random() * 9)
+    const b = 1 + Math.floor(Math.random() * 9)
+    const plus = Math.random() < 0.5
+    const answer = plus ? String(a + b) : String(Math.max(a, b) - Math.min(a, b))
+    const question = plus ? `${a} + ${b} = ?` : `${Math.max(a, b)} - ${Math.min(a, b)} = ?`
+    mockCaptchaChallenge = { id: `mock-challenge-${Date.now()}-${Math.floor(Math.random() * 1e6)}`, answer }
+    return { challenge_id: mockCaptchaChallenge.id, question, model: 'math' }
+  }
+  if (clean.includes('/auth/social/telegram') || clean.includes('/auth/social/google')) {
+    return { status: 'ok', token: 'mock-token', username: 'demo', email: 'demo@autods.local' }
+  }
+  if (clean.includes('/auth/login')) {
+    // Mock captcha enforcement (mirrors the backend): when captcha is
+    // enabled the login is refused without a valid single-use answer
+    // or token — the demo login page goes through this same check.
+    if (mockCaptchaSettings.enabled && mockCaptchaSettings.provider !== 'off') {
+      const b = body as { captcha_challenge_id?: string; captcha_answer?: string; captcha_token?: string } | undefined
+      if (mockCaptchaSettings.provider === 'custom') {
+        const ok = mockCaptchaChallenge !== null
+          && b?.captcha_challenge_id === mockCaptchaChallenge.id
+          && String(b?.captcha_answer ?? '').trim() === mockCaptchaChallenge.answer
+        mockCaptchaChallenge = null
+        if (!ok) throw new Error('captcha failed')
+      } else {
+        if (!b?.captcha_token) throw new Error('captcha required')
+      }
+    }
+    return { status: 'ok', token: 'mock-token' }
+  }
   // Defensive fallback: every path the pages call is covered above, but an
   // unknown path must never hand a page `undefined` for a list it maps over.
   // Return empty shapes for every list key instead of crashing the page.
@@ -2594,14 +2662,22 @@ export function getLiveMock(path: string): unknown {
   }
   if (clean.match(/\/services\/\d+\/effective-action/)) return mockGet(path)
   if (clean.includes('/services')) {
-    // Merge services created after the live state was seeded (manual /
-    // identifier creates) so the list never hides them behind the
-    // snapshot; live values win for services the simulation tracks.
+    // Membership + fields come from the mock array — the write path
+    // (manual/identifier creates, edits, suspend/unsuspend, deletes)
+    // lands there. The live simulation only owns the growing
+    // used_bytes, overlaid by id. The old merge returned the live
+    // snapshot's members, so a delete showed "deleted" and then the
+    // row came back on the next tick/refresh (and edits reverted too).
     const seeded = (mockGet('/services') as { services: ServiceItem[] }).services
-    const extra: LiveService[] = seeded
-      .filter((service) => !state.services.some((live) => live.id === service.id))
-      .map((service) => ({ ...service, used_bytes: service.used_bytes ?? 0 }))
-    return { services: [...state.services, ...extra] }
+    const liveById = new Map(state.services.map((live) => [live.id, live]))
+    return {
+      services: seeded.map((service) => {
+        const live = liveById.get(service.id)
+        return live
+          ? { ...service, used_bytes: live.used_bytes }
+          : { ...service, used_bytes: service.used_bytes ?? 0 }
+      }),
+    }
   }
   if (clean.includes('/reports/export')) return mockGet(path)
   if (clean.includes('/reports/top-consumers')) return { rows: topConsumersFor(state) }

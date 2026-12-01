@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { configDefaults } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 // Node types are not installed in this project; declare only what is used.
@@ -24,5 +25,10 @@ export default defineConfig({
     globals: true,
     setupFiles: './src/test/setup.ts',
     css: false,
+    // Playwright probe specs live in e2e/ and must not be collected by
+    // Vitest: it tries to transform them and fails on test.beforeEach
+    // ("Playwright Test did not expect test.beforeEach() to be called
+    // here"). Playwright runs them via playwright.config.ts instead.
+    exclude: [...configDefaults.exclude, 'e2e/**'],
   },
 })

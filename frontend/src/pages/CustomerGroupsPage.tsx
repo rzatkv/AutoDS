@@ -93,7 +93,7 @@ export function CustomerGroupsPage() {
                       <td>{group.description}</td>
                       <td>{group.action_type}</td>
                       <td>{group.member_count}</td>
-                      <td>
+                      <td className="actions-cell">
                         <button type="button" data-testid={`customer-group-edit-${group.id}`}
                           onClick={() => openEdit(group)} className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
                         <button type="button" data-testid={`customer-group-delete-${group.id}`}

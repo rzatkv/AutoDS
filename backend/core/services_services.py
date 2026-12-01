@@ -39,8 +39,6 @@ are read straight from ``TrafficHourlyUsage`` / ``TrafficDailyUsage`` /
 monthly and returns a different ``period``-keyed shape, so it is not reused
 for these endpoints). No device credentials are ever returned.
 """
-import csv
-import io
 import secrets
 import string
 import uuid
@@ -80,7 +78,9 @@ from core.services_common import (  # noqa: F401  (re-exported for existing impo
     ServicesError,
     _parse_dt,
     api_service_status,
+    csv_text,
     ip_str,
+    used_bytes_for_service_id,
     parse_dt,
     parse_uuid,
     uuid_bytes,
@@ -187,24 +187,10 @@ def get_operation(op_id):
 # ---------------------------------------------------------------------------
 
 def _used_bytes_for(svc):
-    """Bytes consumed in the service's current period (same source as
-    services_round.service_used_bytes, kept local to avoid a circular
-    import: services_round imports this module)."""
-    from django.db.models import Sum as _Sum
-    period = (
-        TrafficPeriodUsage.objects.filter(
-            service_id=svc.id, closed_at__isnull=True
-        )
-        .order_by("-period_end")
-        .first()
-    )
-    if period is not None:
-        return max(0, int(period.used_bytes or 0) + int(period.adjust_bytes or 0))
-    total = (
-        TrafficMonthlyUsage.objects.filter(service_id=svc.id)
-        .aggregate(total=_Sum("bytes_total"))["total"]
-    )
-    return int(total or 0)
+    """Bytes consumed in the service's current period. The query now lives
+    once in services_common.used_bytes_for_service_id (shared with
+    services_round.service_used_bytes)."""
+    return used_bytes_for_service_id(svc.id)
 
 
 def service_to_dict(svc):
@@ -1102,12 +1088,9 @@ def peak_analysis(granularity, date_from=None, date_to=None):
 
 
 def _csv_text(headers, rows):
-    output = io.StringIO()
-    writer = csv.writer(output, lineterminator="\n")
-    writer.writerow(headers)
-    for row in rows:
-        writer.writerow([row.get(h, "") for h in headers])
-    return output.getvalue()
+    # Was a byte-identical copy of phase4_services._csv; the body now
+    # lives once in services_common.csv_text.
+    return csv_text(headers, rows)
 
 
 def _scope_service_ids(scope=None):

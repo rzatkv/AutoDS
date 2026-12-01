@@ -17,9 +17,9 @@ function renderAuthed(route: string) {
 }
 
 /**
- * LMP design-parity guards (2026-11-29): every visible difference
- * found in the side-by-side source comparison against
- * LicenseManagerPro, pinned so a later edit cannot silently reopen it.
+ * Design-parity guards (2026-11-29): every visible difference
+ * found in the side-by-side source comparison, pinned so a later
+ * edit cannot silently reopen it.
  * Layout bugs cannot be caught by computed style (vitest runs with
  * css:false), so the stylesheet rules are pinned by reading styles.css
  * from disk, and the rendered chrome is pinned by testid.
@@ -33,11 +33,11 @@ describe('LMP parity: topbar chrome', () => {
     expect(screen.getByTestId('language-toggle')).toBeInTheDocument()
     expect(screen.getByTestId('profile-menu-button')).toBeInTheDocument()
     expect(screen.getByTestId('live-badge')).toBeInTheDocument()
-    // The preset picker lives in Settings now (LMP pattern): no topbar
+    // The preset picker lives in Settings now: no topbar
     // button and no dialog on any page.
     expect(screen.queryByTestId('theme-picker-toggle')).not.toBeInTheDocument()
     expect(screen.queryByTestId('theme-picker')).not.toBeInTheDocument()
-    // LMP v2.3.0: no page title in the header (the page heading below
+    // No page title in the header (the page heading below
     // suffices); no username chip / logout text button either — the
     // profile menu owns those.
     expect(screen.queryByTestId('page-title')).not.toBeInTheDocument()
@@ -53,11 +53,11 @@ describe('LMP parity: topbar chrome', () => {
     renderAuthed('dashboard')
     const toggle = screen.getByTestId('theme-toggle')
     expect(toggle.querySelector('svg')).not.toBeNull()
-    // Mounted mode is dark (the default); the LMP cycle from here is
+    // Mounted mode is dark (the default); the cycle from here is
     // dark -> auto -> light -> dark (auto resolves to light here).
     fireEvent.click(toggle)
     expect(document.documentElement.dataset.theme).toBe('light')
-    // Auto mode carries the "A" badge, like LMP's ThemeToggle.
+    // Auto mode carries the "A" badge.
     expect(toggle).toHaveTextContent('A')
     fireEvent.click(toggle)
     expect(document.documentElement.dataset.theme).toBe('light')
@@ -88,11 +88,11 @@ describe('LMP parity: profile page (LMP Profile.js)', () => {
     renderAuthed('profile')
     const card = screen.getByTestId('profile-card')
     expect(card).toBeInTheDocument()
-    // Gradient avatar circle with initials, like LMP's avatar-preview.
+    // Gradient avatar circle with initials.
     expect(card.querySelector('.avatar-initials')).toHaveTextContent('D')
     expect(card.querySelector('.avatar-preview')).not.toBeNull()
     expect(card).toHaveTextContent('demo@autods.local')
-    // Same data as the old stat-list, now as LMP profile-form fields.
+    // Same data as the old stat-list, now as profile-form fields.
     const username = screen.getByDisplayValue('demo')
     const email = screen.getByDisplayValue('demo@autods.local')
     const role = screen.getByDisplayValue('super_admin')
@@ -239,7 +239,7 @@ describe('LMP parity: fonts', () => {
   it('Poppins is the Latin font and Vazirmatn the Persian font, like LMP', () => {
     const css = readFileSync(join(process.cwd(), 'src/styles.css'), 'utf8')
     const main = readFileSync(join(process.cwd(), 'src/main.tsx'), 'utf8')
-    // LMP index.css: body is Poppins; html[lang="fa"] switches to Vazirmatn.
+    // Body is Poppins; html[lang="fa"] switches to Vazirmatn.
     expect(css).toMatch(/font-family:\s*'Poppins'/)
     expect(css).toContain('html[lang="fa"] body')
     expect(css).toMatch(/html\[lang="fa"\][\s\S]{0,400}'Vazirmatn'/)

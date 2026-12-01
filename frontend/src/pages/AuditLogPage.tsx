@@ -1,7 +1,7 @@
 import { RowDetailModal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { formatDateTime, t } from '../i18n'
 import { type Row } from './shared'
 import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -65,7 +65,8 @@ export function AuditLogPage() {
     [t(lang, 'filterUser')]: item.user,
     [t(lang, 'action')]: item.action,
     [t(lang, 'message')]: item.target,
-    [t(lang, 'time')]: item.time,
+    // Raw ISO timestamps showed up verbatim in the table; localize.
+    [t(lang, 'time')]: formatDateTime(item.time, lang),
   }))
   return (
     <>

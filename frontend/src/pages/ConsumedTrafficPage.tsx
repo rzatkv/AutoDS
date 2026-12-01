@@ -1,6 +1,6 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatBytes, t } from '../i18n'
+import { formatBytes, formatDate, t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
@@ -68,7 +68,7 @@ export function ConsumedTrafficPage() {
                       <td className="key-cell">{row.ip}</td>
                       <td className="nowrap">{formatBytes(row.bytes_total, lang)}</td>
                       <td className="key-cell">{row.service_public_id}</td>
-                      <td>{row.created_at.slice(0, 10)}</td>
+                      <td>{formatDate(row.created_at)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -268,7 +268,7 @@ export function ServicesPage() {
                           {t(lang, serviceOrigin(row) === 'manual' ? 'manualService' : 'whmcsService')}
                         </span>
                       </td>
-                      <td>
+                      <td className="actions-cell">
                         <button
                           type="button"
                           data-testid={`service-edit-${row.id}`}

@@ -13,8 +13,10 @@ from django.utils import timezone
 
 from core.models_generated import Notifications, Settings
 from core.phase3_services import enqueue, log_system
-from core.phase3_engine import mask_secrets
-from core.services_audit import Audit
+from core.services_common import _audit, _reset_stale_lease
+# mask_structure was a byte-identical copy of phase3_engine.mask_structure;
+# import the engine's copy (the name stays available in this module).
+from core.phase3_engine import mask_secrets, mask_structure  # noqa: F401
 
 CHANNEL_TYPES = ("email", "sms", "telegram", "webhook")
 TEMPLATE_LANGS = ("fa", "en")
@@ -57,28 +59,8 @@ def _put(key, value, admin=None):
     return value
 
 
-def mask_structure(value):
-    if isinstance(value, dict):
-        return {k: mask_structure(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [mask_structure(v) for v in value]
-    if isinstance(value, str):
-        return mask_secrets(value)
-    return value
-
-
-def _audit(admin, action, object_type, object_id, after=None, before=None):
-    Audit(
-        actor_type="admin" if getattr(admin, "id", None) else "system",
-        actor_id=getattr(admin, "id", None),
-        action=action,
-        object_type=object_type,
-        object_id=str(object_id),
-        before=mask_structure(before) if before else None,
-        after=mask_structure(after) if after else None,
-    )
-
-
+# _audit now lives once in services_common (shared with services_round
+# and phase3_services); imported below.
 def _all_with_prefix(prefix):
     rows = Settings.objects.filter(setting_key__startswith=prefix)
     values = []
@@ -458,11 +440,7 @@ def dispatch_notifications(limit=20):
         aggregate_type="notification", status="running", lease_until__lt=now
     ))
     for event in stale:
-        event.status = "pending"
-        event.lease_until = None
-        event.next_attempt_at = now
-        event.last_error = "lease expired (crash recovery)"
-        event.save(update_fields=["status", "lease_until", "next_attempt_at", "last_error"])
+        _reset_stale_lease(event, now)
         log_system("warn", "notifier", "stale notification lease recovered",
                    {"event_id": event.id})
     due = list(OutboxEvents.objects.filter(

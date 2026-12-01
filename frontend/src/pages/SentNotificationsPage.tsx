@@ -1,6 +1,6 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { formatDateTime, t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
@@ -62,10 +62,11 @@ export function SentNotificationsPage() {
             <EmptyState testId="sent-notifications-empty" label={t(lang, 'noSentNotifications')} />
           ) : (
             [...byChannel.entries()].map(([ch, rows]) => (
-              <div key={ch} className="table-wrap">
+              <div key={ch}>
                 <h3 className="chart-title" data-testid={`sent-channel-${ch}`}>
                   {ch} · {rows.length}
                 </h3>
+                <div className="table-wrap">
                 <table data-testid={`sent-notifications-table-${ch}`}>
                   <thead>
                     <tr>
@@ -82,12 +83,13 @@ export function SentNotificationsPage() {
                         <td className="key-cell">{row.server}</td>
                         <td className="key-cell">{row.owner}</td>
                         <td>{row.channel}</td>
-                        <td>{new Date(row.time).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}</td>
+                        <td>{formatDateTime(row.time, lang)}</td>
                         <td>{t(lang, row.status === 'sent' ? 'sent' : 'failed')}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             ))
           )

@@ -7,7 +7,7 @@ import { t, type Lang, type TranslationKey } from '../i18n'
 
 /**
  * Two-factor authentication (TOTP authenticator app ONLY — no SMS, no
- * email) for the Profile page, in the LMP Profile style: a glass card
+ * email) for the Profile page: a glass card
  * with a status badge, a setup flow (QR + manual secret, confirm with
  * a code), recovery codes shown exactly once, and disable/regenerate
  * actions. The backend is Django + core/totp.py; the demo mode is
@@ -167,9 +167,9 @@ export function TwoFactorSection({ lang }: { lang: Lang }) {
       )}
       {/* Popups round (user, 2026-11-30): the activation flow (QR +
           manual secret + confirm code) opens as a portaled modal like
-          LMP's Profile 2FA setup — inline it pushed the whole card
+          the Profile 2FA setup — inline it pushed the whole card
           down the page on phones. Recovery codes stay inline in the
-          card after success (LMP parity), as do disable/regenerate. */}
+          card after success, as do disable/regenerate. */}
       {setup && (
         <Modal
           title={t(lang, 'twofaSetup')}

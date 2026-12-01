@@ -360,10 +360,14 @@ part of the body or the URL. All log output goes through `lib/Redact.php`
 - `modules/addons/autods_addon/templates/help.php` — admin help.
 - `modules/addons/autods_addon/templates/about.php` — about.
 
-## Changes vs the backend import source
+## Changes vs the former backend import source
 
-This distributable copy is built from `whmcs-module/` (the backend's
-import source, left untouched) with these deliberate changes:
+This copy was originally built from `whmcs-module/` (the backend's
+import source) with these deliberate changes. Since the 2026-12-01
+dedup (GAP 3), the stale PHP tree under `whmcs-module/modules/` was
+removed and this directory is the single source of truth for the WHMCS
+module — `whmcs-module/` now holds only the Python `api_security/`
+package Django imports, plus its tests:
 
 1. **Identity-only create** — `lib/Mapper.php`: the `create` payload now
    carries only `whmcs_service_id`, `whmcs_client_id` and
@@ -411,7 +415,6 @@ WHMCS theme, and the SSO handshake against the live AutoDS backend still
 need a first run on a real WHMCS before production use. The PHP lint
 status: `php -l` was unavailable in the VM (no PHP binary), so every PHP
 file was verified with a manual brace/paren/bracket balance check instead
-— same caveat as the LicenseManagerPro modules.
 
 ## Updates
 

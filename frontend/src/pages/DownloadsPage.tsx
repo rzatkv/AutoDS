@@ -1,6 +1,6 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { formatDate, t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
@@ -73,7 +73,7 @@ export function DownloadsPage() {
                     <tr key={row.id} data-testid="module-log-row">
                       <td data-testid={`module-log-category-${row.category}`}>{row.category}</td>
                       <td>{row.message}</td>
-                      <td>{row.created_at.slice(0, 10)}</td>
+                      <td>{formatDate(row.created_at)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -8,7 +8,7 @@ import {
   CustomerGroupsPage, CustomersPage, DashboardPage, DeviceActionsPage, DevicesPage,
   DownloadsPage, NfsenPage, NotificationsPage, PoliciesPage, ProfilePage, PurchasedTrafficPage,
   ReportsPage, SentNotificationsPage, ServiceGroupsPage, ServicesPage, SettingsPage,
-  TemplatesPage, UsageGuidePage,
+  TemplatesPage, UsageGuidePage, RolesPage,
 } from './pages'
 
 function CurrentPage() {
@@ -42,6 +42,7 @@ function CurrentPage() {
       case 'policies': return <PoliciesPage />
       case 'notifications': return <NotificationsPage />
       case 'admins': return <AdminsPage />
+      case 'roles': return <RolesPage />
       case 'audit': return <AuditLogPage />
       case 'settings': return <SettingsPage />
       case 'api-docs': return <ApiDocsPage />

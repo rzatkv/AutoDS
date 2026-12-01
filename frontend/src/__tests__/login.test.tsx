@@ -96,7 +96,7 @@ describe('demo login page (2026-11-29 redirect)', () => {
 
   it('switches the login labels to English with the language toggle', () => {
     renderDemo('login')
-    // LMP parity: language is a globe menu — open it and pick English.
+    // Language is a globe menu — open it and pick English.
     fireEvent.click(screen.getByTestId('language-toggle'))
     fireEvent.click(screen.getByTestId('language-option-en'))
     expect(screen.getByText('Sign in to the console')).toBeInTheDocument()
@@ -107,7 +107,7 @@ describe('demo login page (2026-11-29 redirect)', () => {
     renderDemo('login')
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
-    // LMP parity: logout lives in the profile menu, not the topbar.
+    // Logout lives in the profile menu, not the topbar.
     fireEvent.click(screen.getByTestId('profile-menu-button'))
     fireEvent.click(screen.getByTestId('logout'))
     expect(screen.getByTestId('login-page')).toBeInTheDocument()

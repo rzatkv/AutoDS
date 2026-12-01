@@ -22,8 +22,11 @@ from core.api_serializers import (
     UnbanRequestSerializer,
     Verify2FARequestSerializer,
 )
+from core import auth_social_captcha as social_captcha
 from core.auth_login import (
     _client_ip,
+    _ip_bytes,
+    _record,
     check_bruteforce,
     get_security_settings,
     is_ip_banned,
@@ -36,9 +39,9 @@ from core.auth_permissions import (
     SessionAuthentication,
     with_perm,
 )
-from core.auth_session import hash_token, is_active, revoke
+from core.auth_session import generate_token, hash_token, is_active, revoke
 from core.crypto import decrypt
-from core.models import Admin, IpBan, PasswordResetToken, SecuritySettings
+from core.models import Admin, ConnectedAccount, IpBan, PasswordResetToken, SecuritySettings
 from core.models_generated import (
     AdminRoles,
     AdminSessions,
@@ -106,8 +109,34 @@ def _session_from_request(request):
 def login(request):
     ser = LoginRequestSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
+    identifier = ser.validated_data["identifier"]
+    # Brute-force first (banned IP 429 / locked account 423), exactly as
+    # login_attempt would — a banned IP gets no captcha oracle either.
+    bf = check_bruteforce(_client_ip(request), identifier)
+    if bf == "banned":
+        return Response(
+            {"status": "banned", "detail": "too many failed attempts; try later"},
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    if bf == "locked":
+        return Response(
+            {"status": "locked", "detail": "account temporarily locked; try later"},
+            status=status.HTTP_423_LOCKED,
+        )
+    # GAP 2: captcha is verified BEFORE the password is checked, so a
+    # bot cannot probe credentials without passing the challenge. When
+    # captcha is disabled (the default) this is a no-op. A failed
+    # challenge counts toward the brute-force thresholds like any other
+    # failed attempt, and consumes the single-use challenge.
+    captcha_err = social_captcha.captcha_error_for_login(request.data)
+    if captcha_err:
+        record_auth_failure(_client_ip(request), identifier, "bad_captcha")
+        return Response(
+            {"status": "captcha_failed", "detail": captcha_err},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     result, admin, token = login_attempt(
-        ser.validated_data["identifier"], ser.validated_data["password"], request
+        identifier, ser.validated_data["password"], request
     )
     if result == "pending_2fa":
         return Response(
@@ -129,6 +158,181 @@ def login(request):
     return Response(
         {"status": "invalid", "detail": token}, status=status.HTTP_401_UNAUTHORIZED
     )
+
+
+# ---------- social login + public captcha config (GAP 1 + GAP 2) ----------
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([])
+def social_config(request):
+    """Public: which social providers are configured for login. Never
+    returns a secret — only enabled flags and public identifiers."""
+    return Response(social_captcha.public_social_config())
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([])
+def captcha_config(request):
+    """Public: captcha state for the login page (enabled/provider/site
+    key/custom models). Never returns the secret. The server is the
+    authority — a missing config here still fails closed server-side."""
+    return Response(social_captcha.public_captcha_config())
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([])
+def captcha_challenge(request):
+    """Mint one single-use custom captcha challenge (offline). Only
+    when custom captcha is enabled; otherwise 400."""
+    from core.models import CaptchaSettings
+
+    cfg = CaptchaSettings.objects.get_or_create(id=1)[0]
+    if not cfg.enabled or cfg.provider != "custom":
+        return Response(
+            {"detail": "custom captcha is not enabled"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    model = (cfg.custom_models or ["math"])[0]
+    return Response(social_captcha.issue_challenge(model))
+
+
+def _social_session_response(admin, request):
+    """Issue a session for a verified social login, honouring 2FA
+    exactly like the password flow: a TOTP-enabled admin gets a
+    short-lived pending token, not a full session."""
+    ip = _client_ip(request)
+    now = timezone.now()
+    if admin.totp_enabled:
+        pending = generate_token()
+        AdminSessions.objects.create(
+            admin_id=admin,
+            token_hash=hash_token(pending),
+            ip=_ip_bytes(ip),
+            user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:255],
+            expires_at=now + timedelta(minutes=5),
+        )
+        _record(admin.username, ip, True, "social_ok_2fa_pending", now, actor_id=admin.id)
+        return Response(
+            {"status": "pending_2fa", "pending_token": pending},
+            status=status.HTTP_200_OK,
+        )
+    token = issue_full_session(admin, request)
+    _record(admin.username, ip, True, "social_login_ok", now, actor_id=admin.id)
+    admin.last_login_at = now
+    admin.save(update_fields=["last_login_at"])
+    Audit(
+        "admin", admin.id, "auth.social.login_ok",
+        object_type="admin", object_id=admin.id, ip=_packed_ip(ip),
+    )
+    return Response(
+        {"status": "ok", "token": token, "username": admin.username, "email": admin.email},
+        status=status.HTTP_200_OK,
+    )
+
+
+def _linked_admin(provider, handle):
+    """The admin linked to a provider identity, or None. Match is by
+    provider ID ONLY (LMP v3.0.14 rule) — never by email."""
+    link = ConnectedAccount.objects.filter(
+        provider=provider, handle=str(handle)).first()
+    if link is None:
+        return None
+    admin = link.admin
+    if admin is None or not admin.is_active or admin.deleted_at is not None:
+        return None
+    return admin
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([])
+def social_telegram(request):
+    """Telegram Login Widget callback: verify the widget payload
+    (HMAC-SHA256 against the stored bot token) and sign in the admin
+    whose ConnectedAccount links that Telegram id. Unlinked ids get
+    the same 401 as a bad hash — existence is never revealed."""
+    ip = _client_ip(request)
+    if check_bruteforce(ip) == "banned":
+        return Response(
+            {"detail": "too many failed attempts; try later"},
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    from core.models import SocialLoginSettings
+
+    cfg = SocialLoginSettings.objects.get_or_create(id=1)[0]
+    if not cfg.telegram_enabled or not cfg.telegram_bot_username or not cfg.telegram_bot_token_enc:
+        return Response(
+            {"detail": "Telegram login is not configured"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        bot_token = decrypt(bytes(cfg.telegram_bot_token_enc)).decode("utf-8")
+        fields = social_captcha.verify_telegram_auth(request.data, bot_token)
+    except ValueError as exc:
+        record_auth_failure(ip, "telegram", "bad_telegram_auth")
+        return Response({"detail": str(exc)}, status=status.HTTP_401_UNAUTHORIZED)
+    admin = _linked_admin("telegram", fields.get("id"))
+    if admin is None:
+        record_auth_failure(ip, "telegram", "social_unlinked")
+        return Response(
+            {"detail": "no account is linked to this Telegram account"},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    return _social_session_response(admin, request)
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([])
+def social_google(request):
+    """Google sign-in: either an Identity Services ID token
+    (``id_token``, from the GIS button on the login page) or an
+    authorization ``code`` + ``redirect_uri`` (OAuth code flow).
+    Either way the admin is matched by Google ``sub`` ONLY — never
+    by email."""
+    ip = _client_ip(request)
+    if check_bruteforce(ip) == "banned":
+        return Response(
+            {"detail": "too many failed attempts; try later"},
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    from core.models import SocialLoginSettings
+
+    cfg = SocialLoginSettings.objects.get_or_create(id=1)[0]
+    if not cfg.google_enabled or not cfg.google_client_id or not cfg.google_client_secret_enc:
+        return Response(
+            {"detail": "Google login is not configured"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    id_token = (request.data.get("id_token") or "").strip()
+    code = (request.data.get("code") or "").strip()
+    redirect_uri = (request.data.get("redirect_uri") or "").strip()
+    if not id_token and (not code or not redirect_uri):
+        return Response(
+            {"detail": "id_token or code + redirect_uri is required"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        if id_token:
+            info = social_captcha.verify_google_id_token(id_token, cfg.google_client_id)
+        else:
+            secret = decrypt(bytes(cfg.google_client_secret_enc)).decode("utf-8")
+            info = social_captcha.exchange_google_code(
+                code, cfg.google_client_id, secret, redirect_uri)
+    except ValueError as exc:
+        record_auth_failure(ip, "google", "bad_google_auth")
+        return Response({"detail": str(exc)}, status=status.HTTP_401_UNAUTHORIZED)
+    admin = _linked_admin("google", info.get("sub"))
+    if admin is None:
+        record_auth_failure(ip, "google", "social_unlinked")
+        return Response(
+            {"detail": "no account is linked to this Google account"},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    return _social_session_response(admin, request)
 
 
 @api_view(["POST"])

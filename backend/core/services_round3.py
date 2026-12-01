@@ -57,8 +57,11 @@ from core.models_generated import (
     TrafficRawUsage,
 )
 from core.phase4_services import ensure_period, evaluate_alerts
-from core.services_common import (
+from core.services_common import (  # noqa: F401  (_singleton/_configured/_enc re-exported)
     ServicesError,
+    _configured,
+    _enc,
+    _singleton,
     api_service_status,
     ip_str,
     uuid_str,
@@ -98,19 +101,6 @@ class InsufficientWallet(ServicesError):
 # ---------------------------------------------------------------------------
 # small helpers
 # ---------------------------------------------------------------------------
-
-def _singleton(model):
-    obj, _ = model.objects.get_or_create(id=1, defaults={})
-    return obj
-
-
-def _configured(blob):
-    return bool(blob)
-
-
-def _enc(value):
-    return encrypt(str(value).encode("utf-8"))
-
 
 def _dec(blob):
     if not blob:

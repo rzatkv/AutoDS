@@ -9,6 +9,15 @@ IDENT_RE = re.compile(r"^[\w.@+-]{1,190}$")
 class LoginRequestSerializer(serializers.Serializer):
     identifier = serializers.CharField(max_length=190)
     password = serializers.CharField(write_only=True, trim_whitespace=False)
+    # Captcha (GAP 2): optional at the serializer level — the view
+    # enforces them only when captcha is enabled in settings, so
+    # existing clients keep working while it is off.
+    captcha_challenge_id = serializers.CharField(
+        max_length=64, required=False, allow_blank=True)
+    captcha_answer = serializers.CharField(
+        max_length=32, required=False, allow_blank=True)
+    captcha_token = serializers.CharField(
+        max_length=2048, required=False, allow_blank=True)
 
     def validate_identifier(self, v):
         if not IDENT_RE.match(v):

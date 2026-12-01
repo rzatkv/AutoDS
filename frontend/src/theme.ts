@@ -2,8 +2,7 @@ import { apiGet, apiPut, getToken, isMockMode } from './api'
 import { isDemoMode } from './config'
 
 /**
- * AutoDS theme system — ported from LicenseManagerPro
- * (~/workspace/license-manager-pro/frontend/src/theme.js, v3.0.5).
+ * AutoDS theme system.
  *
  * Same 40 presets (same ids and values), same light/dark/auto modes,
  * same custom-theme support ({accent, accent2, bg, surface}), same
@@ -11,11 +10,9 @@ import { isDemoMode } from './config'
  * --accent-gradient, --hero-gradient) applied from the active preset,
  * default preset = "default" (magenta/violet glass look).
  *
- * Differences from LMP (deliberate):
- * - Persistence is localStorage only. LMP syncs the theme per-admin to
- *   its backend (PUT /users/me/preferences); AutoDS has no such
- *   endpoint and the backend is out of scope for this port, so there is
- *   no server sync here.
+ * Differences (deliberate):
+ * - Persistence is localStorage only. There is no per-admin server
+ *   sync: AutoDS has no such endpoint, so there is no server sync here.
  * - No React context of its own: the existing AppProvider in
  *   context.tsx (which this file must stay compatible with) owns the
  *   resolved light/dark state. This module keeps the legacy exports
@@ -271,8 +268,8 @@ export const THEME_PRESETS: ThemePreset[] = [
 ];
 
 /** Valid preset ids, derived from THEME_PRESETS (single source of
- * truth) plus "custom" — same lesson as LMP v3.0.5: a hand-written
- * list drifted before and dropped stored presets after reload. */
+ * truth) plus "custom" — a hand-written list drifted before and
+ * dropped stored presets after reload. */
 export const THEME_PRESET_IDS: string[] = [...THEME_PRESETS.map((p) => p.id), 'custom']
 
 export const THEME_MODES: ThemeMode[] = ['light', 'dark', 'auto']
@@ -300,7 +297,7 @@ function readJSON<T>(key: string, fallback: T): T {
 
 /** Stored mode, falling back to the legacy resolved value (a user who
  * only ever used the old light/dark toggle has no mode key) and then
- * to "dark" — LMP opens dark, so AutoDS does too. A stored choice is
+ * to "dark" — the default is dark. A stored choice is
  * never overridden: this fallback only applies when nothing is stored. */
 export function initialMode(): ThemeMode {
   if (typeof window === 'undefined') return 'dark'
@@ -362,7 +359,7 @@ export function initialTheme(): Theme {
 
 /**
  * Apply one preset's brand variables to <html> as INLINE styles —
- * the single source of truth for named presets (LMP v3.0.5).
+ * the single source of truth for named presets.
  * --bg/--surface are NOT set for named presets: they come from the
  * [data-theme] rules in styles.css. Switching away from "custom"
  * removes the inline --bg/--surface the custom preset had set.
@@ -425,8 +422,7 @@ function dispatchThemeChange(): void {
  * localStorage path itself works on one device (mode + preset + custom
  * survive logout, re-login and reload), so the gap is cross-device:
  * localStorage never leaves the device. Real mode therefore syncs the
- * theme per-admin to the backend (GET/PUT /users/me/preferences, same
- * contract as LMP's /users/me/preferences); demo mode stays
+ * theme per-admin to the backend (GET/PUT /users/me/preferences); demo mode stays
  * localStorage-only — the demo has no backend and the brief requires
  * demo changes to stay session-local.
  *

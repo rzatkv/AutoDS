@@ -175,7 +175,7 @@ export function DevicesPage() {
                           label={t(lang, device.status === 'active' ? 'active' : 'suspended')}
                         />
                       </td>
-                      <td>
+                      <td className="actions-cell">
                         <button type="button" data-testid={`device-edit-${device.id}`}
                           onClick={(event) => { event.stopPropagation(); openEdit(device) }}
                           className="btn-ghost btn-compact">{t(lang, 'edit')}</button>

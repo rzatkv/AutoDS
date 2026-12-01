@@ -95,6 +95,7 @@ export function NfsenPage() {
   const routers = data.routers.map(normalizeRouter)
   const [notice, setNotice] = useState<string | null>(null)
   const [created, setCreated] = useState(false)
+  const [disabledSource, setDisabledSource] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [disableOpen, setDisableOpen] = useState(false)
   const [name, setName] = useState('')
@@ -196,7 +197,7 @@ export function NfsenPage() {
                           label={t(lang, source.is_active ? 'active' : 'suspended')}
                         />
                       </td>
-                      <td>
+                      <td className="actions-cell">
                         <button type="button" data-testid={`source-edit-${source.id}`}
                           onClick={(event) => { event.stopPropagation(); openSourceEdit(source) }}
                           className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
@@ -218,9 +219,11 @@ export function NfsenPage() {
           <button data-testid="nfsen-add" type="button" onClick={() => setAddOpen(true)}
             className="btn-primary">{t(lang, 'add')}</button>
           <button data-testid="nfsen-disable" type="button" onClick={() => setDisableOpen(true)}
+            disabled={sources.length === 0}
             className="btn-ghost">{t(lang, 'disable')}</button>
         </div>
         {created && <p data-testid="nfsen-created" className="success-message">{t(lang, 'sourceCreated')}</p>}
+        {disabledSource && <p data-testid="nfsen-disabled" className="success-message">{t(lang, 'disabledDone')}</p>}
         {notice && <p data-testid="nfsen-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
       </div>
       <div className="col-span-full glass-card chart-card">
@@ -254,7 +257,7 @@ export function NfsenPage() {
                       <td>{router.router_profile?.netflow_version || '—'}</td>
                       <td className="key-cell">{router.router_profile?.export_destination || '—'}</td>
                       <td>{router.router_profile?.sampling_rate ?? '—'}</td>
-                      <td>
+                      <td className="actions-cell">
                         <button type="button" data-testid={`router-edit-${router.id}`}
                           onClick={(event) => { event.stopPropagation(); openRouterEdit(router) }}
                           className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
@@ -571,7 +574,9 @@ export function NfsenPage() {
       {disableOpen && (
         <ConfirmDialog
           title={t(lang, 'disable')}
-          message={t(lang, 'confirmDisableSource')}
+          // Name the target: the dialog used to disable the first
+          // listed source without saying which one.
+          message={`${t(lang, 'confirmDisableSource')} (${sources[0]?.name ?? ''})`}
           confirmLabel={t(lang, 'disable')}
           onCancel={() => setDisableOpen(false)}
           onConfirm={() => {
@@ -583,6 +588,7 @@ export function NfsenPage() {
             run(async () => {
               await apiPost(`/nfsen-sources/${target.id}/toggle`, { is_active: false })
               setNotice(null)
+              setDisabledSource(true)
               retry()
             })
           }}

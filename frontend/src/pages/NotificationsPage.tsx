@@ -1,7 +1,7 @@
 import { RowDetailModal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { formatDateTime, t } from '../i18n'
 import { type Row } from './shared'
 import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -60,8 +60,9 @@ export function NotificationsPage() {
     [t(lang, 'filterServer')]: item.server,
     [t(lang, 'owner')]: item.owner,
     [t(lang, 'channel')]: item.channel,
-    [t(lang, 'sentAt')]: item.time,
-    [t(lang, 'status')]: item.status,
+    // Raw ISO time and untranslated status showed up verbatim.
+    [t(lang, 'sentAt')]: formatDateTime(item.time, lang),
+    [t(lang, 'status')]: t(lang, item.status === 'sent' ? 'sent' : 'failed'),
   }))
   return (
     <>

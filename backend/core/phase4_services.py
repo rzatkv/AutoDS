@@ -3,8 +3,6 @@
 Mock-only. This module reads no nfcapd files, opens no network connection and
 never sends a real email or SMS. Only the isolated MariaDB databases are used.
 """
-import csv
-import io
 from datetime import datetime, timedelta, timezone as dt_timezone
 
 from django.db import transaction
@@ -24,6 +22,7 @@ from core.models_generated import (
 )
 from core.phase3_services import log_system
 from core.services_audit import Audit
+from core.services_common import csv_text
 
 THRESHOLDS = (50, 80, 90, 95, 100)  # docs/07 §9
 SEVERITY = {50: "info", 80: "warning", 90: "critical", 95: "critical", 100: "critical"}
@@ -411,12 +410,9 @@ def dashboard(service):
 # ---------------------------------------------------------------- reports --
 
 def _csv(headers, rows):
-    output = io.StringIO()
-    writer = csv.writer(output, lineterminator="\n")
-    writer.writerow(headers)
-    for row in rows:
-        writer.writerow([row.get(h, "") for h in headers])
-    return output.getvalue()
+    # Was a byte-identical copy of services_services._csv_text; the body
+    # now lives once in services_common.csv_text.
+    return csv_text(headers, rows)
 
 
 def usage_report(service, granularity="daily", fmt="json", date_from=None, date_to=None):

@@ -213,7 +213,7 @@ describe('theme picker (Settings, inline — LMP pattern)', () => {
   it('stays in sync when the header light/dark toggle is used', () => {
     renderAuthed('settings')
     fireEvent.click(screen.getByTestId('theme-mode-auto'))
-    // LMP cycle: auto -> light -> dark (two clicks from auto).
+    // Cycle: auto -> light -> dark (two clicks from auto).
     fireEvent.click(screen.getByTestId('theme-toggle'))
     expect(document.documentElement.dataset.theme).toBe('light')
     fireEvent.click(screen.getByTestId('theme-toggle'))
@@ -282,10 +282,13 @@ describe('layout CSS guards (structural)', () => {
   })
 
   it('services table fits a phone viewport without a half-cut column', () => {
-    // Fixed layout + per-column shares on the services table only,
-    // compact cells and wrapping headers/cells (see the media query).
-    expect(css).toContain('table[data-testid="services-table"] { table-layout: fixed; }')
+    // Wide tables keep a readable minimum width and scroll inside
+    // .table-wrap on phones (tables-fix round): the old fixed-layout
+    // % shares squeezed the actions column to ~50px and clipped the
+    // buttons, and split headers mid-word. Headers and cells wrap.
+    expect(css).toContain('table[data-testid="services-table"]')
     expect(css).toContain('.table-wrap td.nowrap { white-space: normal; }')
+    expect(css).not.toContain('table[data-testid="services-table"] { table-layout: fixed; }')
   })
 })
 

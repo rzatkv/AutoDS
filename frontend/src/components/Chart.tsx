@@ -4,11 +4,10 @@ export type ChartPoint = { label: string; value: number }
 export type ChartType = 'line' | 'area' | 'bar'
 
 /**
- * Dependency-free SVG chart in LicenseManagerPro's chart style
- * (LMP Dashboard.js uses recharts; AutoDS has no chart lib and adds none).
+ * Dependency-free SVG chart (AutoDS has no chart lib and adds none).
  * Accent-driven series, dashed horizontal grid, muted axis labels, glass
- * tooltip via <title>, gradient area fill (accent 0.35 -> 0.02, same as
- * LMP's trend chart). Every plotted point carries data-testid="chart-point".
+ * tooltip via <title>, gradient area fill (accent 0.35 -> 0.02).
+ * Every plotted point carries data-testid="chart-point".
  */
 export function Chart({ data, type = 'line', height = 200, testId, formatValue }: {
   data: ChartPoint[]

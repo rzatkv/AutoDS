@@ -169,7 +169,7 @@ export function CustomersPage() {
                           label={t(lang, customer.status === 'active' ? 'active' : 'suspended')}
                         />
                       </td>
-                      <td>
+                      <td className="actions-cell">
                         <button type="button" data-testid={`customer-edit-${customer.id}`}
                           onClick={(event) => { event.stopPropagation(); openEdit(customer) }}
                           className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
@@ -193,6 +193,9 @@ export function CustomersPage() {
           onClose={() => setSelectedId(null)} testId="customer-detail-modal">
           <LoadState loading={detail.loading} error={detail.error} onRetry={detail.retry} />
           {!detail.loading && !detail.error && (
+            detail.data.customer.services.length === 0 ? (
+              <EmptyState testId="customer-services-empty" />
+            ) : (
             <div className="table-wrap">
               <table data-testid="customer-services-table">
                 <thead>
@@ -226,6 +229,7 @@ export function CustomersPage() {
                 </tbody>
               </table>
             </div>
+            )
           )}
         </Modal>
       )}

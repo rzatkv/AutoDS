@@ -13,12 +13,24 @@ type TemplateRow = {
  * (one shell per model + action). Sources: GET /policies and
  * GET /command-templates. */
 export function DeviceActionsPage() {
-  const { lang } = useApp()
+  const { lang, navigate } = useApp()
   const policies = useLiveQuery<{ policies: PolicyRow[] }>('/policies', { policies: [] })
   const templates = useLiveQuery<{ templates: TemplateRow[] }>('/command-templates', { templates: [] })
   return (
     <>
       <PageIntro title={t(lang, 'deviceActions')} />
+      <div className="col-span-full">
+        <div className="toolbar">
+          <button type="button" data-testid="device-actions-manage-shells" className="btn-primary"
+            onClick={() => navigate('devices')}>
+            {t(lang, 'manageDeviceShells')}
+          </button>
+          <button type="button" data-testid="device-actions-manage-templates" className="btn-primary"
+            onClick={() => navigate('templates')}>
+            {t(lang, 'manageTemplates')}
+          </button>
+        </div>
+      </div>
       <div className="col-span-full">
         <LoadState loading={policies.loading} error={policies.error} onRetry={policies.retry} />
         {!policies.loading && !policies.error && (
@@ -33,6 +45,7 @@ export function DeviceActionsPage() {
                     <th scope="col">{t(lang, 'shellAction')}</th>
                     <th scope="col">{t(lang, 'threshold')}</th>
                     <th scope="col">{t(lang, 'status')}</th>
+                    <th scope="col"><span className="sr-only">{t(lang, 'details')}</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -42,6 +55,11 @@ export function DeviceActionsPage() {
                       <td>{policy.action}</td>
                       <td>{policy.quota_percent_trigger}%</td>
                       <td>{t(lang, policy.is_active ? 'active' : 'suspended')}</td>
+                      <td>
+                        <button type="button" data-testid={`device-actions-policy-manage-${policy.id}`}
+                          onClick={() => navigate('policies')}
+                          className="btn-ghost btn-compact">{t(lang, 'manage')}</button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -61,6 +79,7 @@ export function DeviceActionsPage() {
                   <th scope="col">{t(lang, 'templateModel')}</th>
                   <th scope="col">{t(lang, 'shellAction')}</th>
                   <th scope="col">{t(lang, 'status')}</th>
+                  <th scope="col"><span className="sr-only">{t(lang, 'details')}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -70,6 +89,11 @@ export function DeviceActionsPage() {
                     <td>{template.model}</td>
                     <td>{template.action}</td>
                     <td>{t(lang, template.enabled ? 'active' : 'suspended')}</td>
+                    <td>
+                      <button type="button" data-testid={`device-actions-template-manage-${template.id}`}
+                        onClick={() => navigate('templates')}
+                        className="btn-ghost btn-compact">{t(lang, 'manage')}</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -21,7 +21,7 @@ import { CalendarButton } from './CalendarPopover'
 import type { Alert, ServiceItem } from '../mockData'
 
 /**
- * App shell mirrored on LicenseManagerPro's Layout.js: glass sidebar
+ * App shell: glass sidebar
  * with accordion nav groups, sticky glass topbar (hamburger + global
  * search + demo badge + live badge + bell + theme
  * toggle + language menu + preset picker + profile menu), the page
@@ -77,6 +77,7 @@ const ROUTE_ICONS: Record<Route, ReactNode> = {
   'device-actions': <ClipboardList size={18} />,
   'consumed-traffic': <History size={18} />,
   'action-logs': <ScrollText size={18} />,
+  roles: <KeyRound size={18} />,
   about: <Info size={18} />,
   downloads: <Download size={18} />,
   'usage-guide': <BookOpen size={18} />,
@@ -125,11 +126,12 @@ const GROUPS: NavGroup[] = [
   },
   {
     id: 'management', labelKey: 'navManagement', icon: <SlidersHorizontal size={18} />,
-    routes: ['templates', 'policies', 'admins'],
+    routes: ['templates', 'policies', 'admins', 'roles'],
     items: [
       { route: 'templates', labelKey: 'commandTemplates' },
       { route: 'policies', labelKey: 'policies' },
-      { route: 'admins', labelKey: 'adminsRoles' },
+      { route: 'admins', labelKey: 'admins' },
+      { route: 'roles', labelKey: 'roles' },
     ],
   },
 ]

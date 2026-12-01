@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Activity, Bell, FileText, Terminal } from 'lucide-react'
-import { apiPost } from '../api'
+import { apiGet, apiPost } from '../api'
 import { DEMO_TOKEN, DEMO_USER, isDemoMode } from '../config'
 import { demoPassword, mockTwoFaEnabled } from '../mockData'
 import { useApp } from '../context'
@@ -50,6 +50,19 @@ const LABELS = {
     demoTitle: 'حساب نمایشی',
     demoHint: 'برای ورود نمایشی از این مشخصات استفاده کنید:',
     fillDemo: 'پر کردن مشخصات نمایشی',
+    socialTitle: 'یا با حساب اجتماعی وارد شوید',
+    socialTelegram: 'ورود با تلگرام',
+    socialGoogle: 'ورود با گوگل',
+    socialNotConfigured: 'ورود اجتماعی پیکربندی نشده است؛ از رایانامه و رمز عبور استفاده کنید.',
+    socialFailed: 'ورود اجتماعی ناموفق بود؛ دوباره تلاش کنید.',
+    socialTelegramHint: 'برای ادامه، روی دکمه تلگرام که نمایش داده می‌شود کلیک کنید.',
+    socialGoogleHint: 'برای ادامه، روی دکمه گوگل که نمایش داده می‌شود کلیک کنید.',
+    captchaTitle: 'تأیید امنیتی',
+    captchaAnswer: 'پاسخ',
+    captchaRefresh: 'چالش تازه',
+    captchaFailed: 'پاسخ نادرست یا منقضی است؛ چالش تازه را حل کنید.',
+    captchaRecaptchaNote: 'تأیید reCAPTCHA هنگام ورود انجام می‌شود.',
+    captchaRecaptchaFailed: 'بارگذاری reCAPTCHA ناموفق بود؛ ورود بدون آن ممکن نیست.',
     hero: [
       'مصرف ترافیک را زنده ببینید',
       'هشدارهای سهمیه، پیش از قطعی',
@@ -83,6 +96,19 @@ const LABELS = {
     demoTitle: 'Demo account',
     demoHint: 'Use these credentials to enter the demo:',
     fillDemo: 'Fill demo credentials',
+    socialTitle: 'Or sign in with a social account',
+    socialTelegram: 'Sign in with Telegram',
+    socialGoogle: 'Sign in with Google',
+    socialNotConfigured: 'Social sign-in is not configured; use email and password.',
+    socialFailed: 'Social sign-in failed; try again.',
+    socialTelegramHint: 'Click the Telegram button that appears to continue.',
+    socialGoogleHint: 'Click the Google button that appears to continue.',
+    captchaTitle: 'Security check',
+    captchaAnswer: 'Answer',
+    captchaRefresh: 'New challenge',
+    captchaFailed: 'Wrong or expired answer; solve the new challenge.',
+    captchaRecaptchaNote: 'The reCAPTCHA check runs when you sign in.',
+    captchaRecaptchaFailed: 'reCAPTCHA failed to load; sign-in is not possible without it.',
     hero: [
       'See traffic usage live',
       'Quota alerts before the cutoff',
@@ -96,6 +122,7 @@ type LoginResponse = {
   token?: string
   username?: string
   role?: string
+  email?: string
   status?: string
   pending_token?: string
 }
@@ -110,6 +137,50 @@ const HERO_ICONS = [
   <Terminal key="policies" size={30} aria-hidden="true" />,
   <FileText key="reports" size={30} aria-hidden="true" />,
 ]
+
+type SocialConfig = {
+  telegram_enabled: boolean
+  telegram_bot_username: string
+  telegram_configured: boolean
+  google_enabled: boolean
+  google_client_id: string
+  google_configured: boolean
+}
+
+type CaptchaConfig = {
+  enabled: boolean
+  provider: string
+  site_key: string
+  secret_configured: boolean
+  custom_models: string[]
+}
+
+type CaptchaChallenge = { challenge_id: string; question: string; model: string }
+
+/** Window globals for the provider scripts (Telegram widget, Google
+ * Identity Services, reCAPTCHA) — loaded on demand, only when the
+ * matching provider is configured, so the login page stays offline
+ * in demo mode and when nothing is configured. */
+type WindowSocial = {
+  __autodsTelegramAuth?: (user: unknown) => void
+  grecaptcha?: {
+    render: (el: HTMLElement, opts: Record<string, unknown>) => number
+    execute: (key: string, opts: { action: string }) => Promise<string>
+    reset?: (id: number) => void
+  }
+  google?: {
+    accounts: {
+      id: {
+        initialize: (opts: Record<string, unknown>) => void
+        renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void
+      }
+    }
+  }
+}
+
+function socialWindow(): WindowSocial {
+  return window as unknown as WindowSocial
+}
 
 export function LoginPage() {
   const { lang, signIn, navigate } = useApp()
@@ -149,6 +220,192 @@ export function LoginPage() {
   const [codeError, setCodeError] = useState<'invalid' | 'locked' | null>(null)
   const [slide, setSlide] = useState(0)
   const [heroPaused, setHeroPaused] = useState(false)
+  // GAP 1 — social login (public config; fails quietly to "not
+  // configured" when the backend has no credentials). In demo mode
+  // the mock config is used and the buttons sign in as the demo user.
+  const [socialConfig, setSocialConfig] = useState<SocialConfig | null>(null)
+  const [socialError, setSocialError] = useState(false)
+  const [socialBusy, setSocialBusy] = useState<'telegram' | 'google' | null>(null)
+  const [telegramWidgetShown, setTelegramWidgetShown] = useState(false)
+  const [googleWidgetShown, setGoogleWidgetShown] = useState(false)
+  const telegramContainerRef = useRef<HTMLDivElement | null>(null)
+  const googleContainerRef = useRef<HTMLDivElement | null>(null)
+  // GAP 2 — captcha (public config; the server is the authority and
+  // refuses the login when the challenge is missing/wrong, even if
+  // this page is bypassed). Default OFF: no config means no challenge.
+  const [captchaConfig, setCaptchaConfig] = useState<CaptchaConfig | null>(null)
+  const [captchaChallenge, setCaptchaChallenge] = useState<CaptchaChallenge | null>(null)
+  const [captchaAnswer, setCaptchaAnswer] = useState('')
+  const [captchaToken, setCaptchaToken] = useState('')
+  const [captchaError, setCaptchaError] = useState(false)
+  const [recaptchaState, setRecaptchaState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+  const recaptchaBoxRef = useRef<HTMLDivElement | null>(null)
+  const recaptchaWidgetId = useRef<number | null>(null)
+
+  const telegramAvailable = demoMode || (socialConfig?.telegram_configured ?? false)
+  const googleAvailable = demoMode || (socialConfig?.google_configured ?? false)
+  const captchaEnabled = captchaConfig?.enabled ?? false
+  const captchaIsCustom = captchaEnabled && captchaConfig?.provider === 'custom'
+  const captchaIsRecaptcha = captchaEnabled
+    && (captchaConfig?.provider === 'recaptcha_v2' || captchaConfig?.provider === 'recaptcha_v3')
+
+  useEffect(() => {
+    let cancelled = false
+    apiGet<SocialConfig>('/auth/social-config')
+      .then((r) => { if (!cancelled) setSocialConfig(r.data) })
+      .catch(() => { if (!cancelled) setSocialConfig(null) })
+    apiGet<CaptchaConfig>('/auth/captcha/config')
+      .then((r) => { if (!cancelled) setCaptchaConfig(r.data) })
+      .catch(() => { if (!cancelled) setCaptchaConfig(null) })
+    return () => { cancelled = true }
+  }, [])
+
+  async function fetchChallenge() {
+    try {
+      const r = await apiPost<CaptchaChallenge>('/auth/captcha/challenge', {})
+      setCaptchaChallenge(r.data)
+      setCaptchaAnswer('')
+    } catch {
+      setCaptchaChallenge(null)
+    }
+  }
+
+  useEffect(() => {
+    if (captchaIsCustom) void fetchChallenge()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [captchaIsCustom])
+
+  // reCAPTCHA v2/v3: load Google's script only when configured.
+  useEffect(() => {
+    if (!captchaIsRecaptcha || !captchaConfig?.site_key) return undefined
+    const w = socialWindow()
+    if (w.grecaptcha) { setRecaptchaState('ready'); return undefined }
+    setRecaptchaState('loading')
+    const script = document.createElement('script')
+    script.src = captchaConfig.provider === 'recaptcha_v3'
+      ? `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(captchaConfig.site_key)}`
+      : 'https://www.google.com/recaptcha/api.js'
+    script.async = true
+    script.defer = true
+    script.onload = () => setRecaptchaState('ready')
+    script.onerror = () => setRecaptchaState('failed')
+    document.head.appendChild(script)
+    return () => { script.onload = null; script.onerror = null }
+  }, [captchaIsRecaptcha, captchaConfig?.site_key, captchaConfig?.provider])
+
+  // reCAPTCHA v2: render the checkbox widget once the script is ready.
+  useEffect(() => {
+    if (recaptchaState !== 'ready' || captchaConfig?.provider !== 'recaptcha_v2') return
+    const w = socialWindow()
+    if (!w.grecaptcha || !recaptchaBoxRef.current || recaptchaWidgetId.current !== null) return
+    recaptchaWidgetId.current = w.grecaptcha.render(recaptchaBoxRef.current, {
+      sitekey: captchaConfig.site_key,
+      callback: (token: unknown) => setCaptchaToken(String(token ?? '')),
+      'expired-callback': () => setCaptchaToken(''),
+    })
+  }, [recaptchaState, captchaConfig?.provider, captchaConfig?.site_key])
+
+  function handleSocialResponse(data: LoginResponse) {
+    if (data.status === 'pending_2fa') {
+      setPendingToken(data.pending_token || '')
+      setStep('code')
+      return
+    }
+    const token = data.token
+    if (!token) throw new Error('no token in social response')
+    setLoginError(null)
+    signIn(token, {
+      username: data.username || DEMO_USER.username,
+      role: data.role || DEMO_USER.role,
+      email: data.email || DEMO_USER.email,
+    })
+    navigate('dashboard')
+  }
+
+  function loadScriptOnce(src: string, marker: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (document.querySelector(`script[${marker}]`)) { resolve(); return }
+      const script = document.createElement('script')
+      script.src = src
+      script.async = true
+      script.setAttribute(marker, '')
+      script.onload = () => resolve()
+      script.onerror = () => reject(new Error('script load failed'))
+      document.head.appendChild(script)
+    })
+  }
+
+  async function socialLogin(provider: 'telegram' | 'google') {
+    setSocialError(false)
+    if (demoMode) {
+      // Mock social login (demo): same demo session as the password
+      // flow — no provider is contacted in the demo.
+      signIn(DEMO_TOKEN, {
+        username: DEMO_USER.username,
+        role: DEMO_USER.role,
+        email: DEMO_USER.email,
+      })
+      navigate('dashboard')
+      return
+    }
+    setSocialBusy(provider)
+    try {
+      if (provider === 'telegram') {
+        const username = socialConfig?.telegram_bot_username
+        if (!username) throw new Error('telegram not configured')
+        socialWindow().__autodsTelegramAuth = (user: unknown) => {
+          apiPost<LoginResponse>('/auth/social/telegram', user)
+            .then((r) => handleSocialResponse(r.data))
+            .catch(() => setSocialError(true))
+        }
+        setTelegramWidgetShown(true)
+        // The official widget renders its own button inside the
+        // container; the script tag carries the bot + callback.
+        await new Promise<void>((resolve) => {
+          // Wait a tick so the container div is mounted first.
+          requestAnimationFrame(() => resolve())
+        })
+        if (!document.querySelector('script[data-autods-telegram-widget]')) {
+          const script = document.createElement('script')
+          script.src = 'https://telegram.org/js/telegram-widget.js?22'
+          script.async = true
+          script.setAttribute('data-autods-telegram-widget', '')
+          script.setAttribute('data-telegram-login', username)
+          script.setAttribute('data-size', 'large')
+          script.setAttribute('data-onauth', '__autodsTelegramAuth(user)')
+          script.setAttribute('data-request-access', 'write')
+          telegramContainerRef.current?.appendChild(script)
+        }
+      } else {
+        const clientId = socialConfig?.google_client_id
+        if (!clientId) throw new Error('google not configured')
+        setGoogleWidgetShown(true)
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => resolve())
+        })
+        await loadScriptOnce('https://accounts.google.com/gsi/client', 'data-autods-google-gsi')
+        const w = socialWindow()
+        if (!w.google) throw new Error('google script failed')
+        w.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: (response: unknown) => {
+            const credential = (response as { credential?: string } | null)?.credential
+            if (!credential) { setSocialError(true); return }
+            apiPost<LoginResponse>('/auth/social/google', { id_token: credential })
+              .then((r) => handleSocialResponse(r.data))
+              .catch(() => setSocialError(true))
+          },
+        })
+        if (googleContainerRef.current) {
+          w.google.accounts.id.renderButton(googleContainerRef.current, { theme: 'outline', size: 'large' })
+        }
+      }
+    } catch {
+      setSocialError(true)
+    } finally {
+      setSocialBusy(null)
+    }
+  }
 
   useEffect(() => {
     if (heroPaused) return undefined
@@ -170,6 +427,24 @@ export function LoginPage() {
         return
       }
       setLoginError(null)
+      if (captchaEnabled) {
+        // Demo captcha is enforced through the mock login, which
+        // checks the single-use challenge exactly like the backend;
+        // a failure refreshes the challenge instead of signing in.
+        try {
+          await apiPost<LoginResponse>('/auth/login', {
+            identifier: email, password,
+            captcha_challenge_id: captchaChallenge?.challenge_id,
+            captcha_answer: captchaAnswer,
+            captcha_token: captchaToken,
+          })
+        } catch {
+          setCaptchaError(true)
+          if (captchaIsCustom) void fetchChallenge()
+          return
+        }
+        setCaptchaError(false)
+      }
       if (mockTwoFaEnabled()) {
         // 2FA was enabled in the demo Profile: ask for a code, like the
         // real flow. 2FA is off by default, so the demo login stays
@@ -188,7 +463,29 @@ export function LoginPage() {
       return
     }
     try {
-      const result = await apiPost<LoginResponse>('/auth/login', { identifier: email, password })
+      let tokenForLogin = captchaToken
+      if (captchaIsRecaptcha && captchaConfig?.provider === 'recaptcha_v3') {
+        // v3 is invisible: mint the token at submit time.
+        if (recaptchaState === 'failed') {
+          setCaptchaError(true)
+          return
+        }
+        const w = socialWindow()
+        if (w.grecaptcha && captchaConfig.site_key) {
+          tokenForLogin = await w.grecaptcha.execute(captchaConfig.site_key, { action: 'login' })
+        }
+      }
+      if (captchaIsRecaptcha && captchaConfig?.provider === 'recaptcha_v2' && !tokenForLogin) {
+        setCaptchaError(true)
+        return
+      }
+      const result = await apiPost<LoginResponse>('/auth/login', {
+        identifier: email, password,
+        captcha_challenge_id: captchaChallenge?.challenge_id,
+        captcha_answer: captchaAnswer,
+        captcha_token: tokenForLogin,
+      })
+      setCaptchaError(false)
       if (result.data.status === 'pending_2fa') {
         // Password ok, 2FA on: no session token yet — second step.
         setPendingToken(result.data.pending_token || '')
@@ -201,6 +498,12 @@ export function LoginPage() {
       signIn(token, { username: result.data.username || email, role: result.data.role })
       navigate('dashboard')
     } catch (err) {
+      if (captchaEnabled) {
+        // A failed login with captcha on is most often a stale/failed
+        // challenge: show the captcha error and mint a fresh one.
+        setCaptchaError(true)
+        if (captchaIsCustom) void fetchChallenge()
+      }
       setLoginError(err instanceof Error && err.message.includes('429') ? 'banned' : 'invalid')
     }
   }
@@ -392,6 +695,59 @@ export function LoginPage() {
                   onChange={(event) => setPassword(event.target.value)}
                 />
               </div>
+              {captchaIsCustom && (
+                <div data-testid="login-captcha" className="login-captcha">
+                  <p className="login-captcha-title">{labels.captchaTitle}</p>
+                  {captchaChallenge ? (
+                    <p data-testid="login-captcha-question">{captchaChallenge.question}</p>
+                  ) : (
+                    <p className="login-subtitle">…</p>
+                  )}
+                  <div className="form-group">
+                    <label htmlFor="login-captcha-answer">{labels.captchaAnswer}</label>
+                    <input
+                      id="login-captcha-answer"
+                      data-testid="login-captcha-answer"
+                      type="text"
+                      inputMode="text"
+                      autoComplete="off"
+                      value={captchaAnswer}
+                      required
+                      onChange={(event) => setCaptchaAnswer(event.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="login-captcha-refresh"
+                    className="login-link"
+                    onClick={() => void fetchChallenge()}
+                  >
+                    {labels.captchaRefresh}
+                  </button>
+                </div>
+              )}
+              {captchaIsRecaptcha && (
+                <div data-testid="login-captcha" className="login-captcha">
+                  <p className="login-captcha-title">{labels.captchaTitle}</p>
+                  {recaptchaState === 'failed' ? (
+                    <p data-testid="login-recaptcha-error" role="alert" className="error-message">
+                      {labels.captchaRecaptchaFailed}
+                    </p>
+                  ) : (
+                    <>
+                      <div data-testid="login-captcha-recaptcha" ref={recaptchaBoxRef} />
+                      {captchaConfig?.provider === 'recaptcha_v3' && (
+                        <p className="login-subtitle">{labels.captchaRecaptchaNote}</p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+              {captchaError && (
+                <div data-testid="login-captcha-error" role="alert" className="error-message">
+                  {labels.captchaFailed}
+                </div>
+              )}
               <button data-testid="login-submit" type="submit" className="btn-primary">
                 {labels.signIn}
               </button>
@@ -403,6 +759,59 @@ export function LoginPage() {
               >
                 {labels.forgotPassword}
               </button>
+              <div data-testid="login-social" className="login-social">
+                <p className="login-social-title">{labels.socialTitle}</p>
+                {socialError && (
+                  <div data-testid="login-social-error" role="alert" className="error-message">
+                    {labels.socialFailed}
+                  </div>
+                )}
+                {telegramAvailable && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="login-social-telegram"
+                      className="btn-ghost"
+                      disabled={socialBusy !== null}
+                      onClick={() => void socialLogin('telegram')}
+                    >
+                      {labels.socialTelegram}
+                    </button>
+                    <div
+                      data-testid="login-telegram-widget"
+                      ref={telegramContainerRef}
+                      hidden={!telegramWidgetShown}
+                    >
+                      <p className="login-subtitle">{labels.socialTelegramHint}</p>
+                    </div>
+                  </>
+                )}
+                {googleAvailable && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="login-social-google"
+                      className="btn-ghost"
+                      disabled={socialBusy !== null}
+                      onClick={() => void socialLogin('google')}
+                    >
+                      {labels.socialGoogle}
+                    </button>
+                    <div
+                      data-testid="login-google-widget"
+                      ref={googleContainerRef}
+                      hidden={!googleWidgetShown}
+                    >
+                      <p className="login-subtitle">{labels.socialGoogleHint}</p>
+                    </div>
+                  </>
+                )}
+                {!demoMode && socialConfig && !telegramAvailable && !googleAvailable && (
+                  <p data-testid="login-social-unavailable" className="login-subtitle">
+                    {labels.socialNotConfigured}
+                  </p>
+                )}
+              </div>
             </>
           )}
         </form>

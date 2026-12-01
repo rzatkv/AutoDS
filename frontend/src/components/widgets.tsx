@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Bell, ChevronDown, ChevronUp, FileText, Gauge, GripVertical } from 'lucide-react'
-import { formatBytes, t } from '../i18n'
+import { formatBytes, formatDate, t } from '../i18n'
 import { useApp } from '../context'
 import { apiPut } from '../api'
 import {
@@ -272,8 +272,8 @@ export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSiz
   )
 }
 
-/** Glass card with an LMP-style centred title: a 28px gradient icon
- * chip + the title text (LMP Dashboard.css .chart-card h3). The icon
+/** Glass card with a centred title: a 28px gradient icon
+ * chip + the title text. The icon
  * is optional so plain cards keep working. `bare` renders the card
  * WITHOUT its own title — for widgets already wrapped in a WidgetShell,
  * which renders the one title (two titles looked duplicated). */
@@ -301,7 +301,7 @@ export function Card({ title, icon, children, testId, wide, bare }: {
   )
 }
 
-/** Status pill in LMP's style (status-pill + status-*). */
+/** Status pill (status-pill + status-*). */
 export function StatusPill({ status, label }: { status: string; label: string }) {
   const tone = status === 'active'
     ? 'status-active'
@@ -466,7 +466,7 @@ export function RecentCustomersWidget() {
                 onClick={() => navigate('customers')}>
                 <span>{customer.full_name}</span>
                 <span className="key-cell">{customer.email}</span>
-                <span>{customer.created_at.slice(0, 10)}</span>
+                <span>{formatDate(customer.created_at)}</span>
               </button>
             </li>
           ))}
@@ -486,6 +486,9 @@ export function HighUsageWidget() {
   const cap = useCappedList<HTMLDivElement>(rows, data.services.length, 'tbody tr')
   return (
     <Card bare testId="high-usage-widget">
+      {data.services.length === 0 ? (
+        <p data-testid="no-high-usage" className="dashboard-empty">{t(lang, 'noData')}</p>
+      ) : (
       <div ref={cap.ref} style={cap.style} className="widget-list-scroll">
         <table data-testid="high-usage-table">
           <thead>
@@ -501,13 +504,14 @@ export function HighUsageWidget() {
               <tr key={service.public_id} onClick={() => navigate('services')} className="table-row-clickable">
                 <td className="key-cell">{service.public_id}</td>
                 <td>{service.customer}</td>
-                <td className="nowrap">{formatBytes(service.used_bytes, lang)} / {formatBytes(service.monthly_quota_bytes, lang)}</td>
+                <td>{formatBytes(service.used_bytes, lang)} / {formatBytes(service.monthly_quota_bytes, lang)}</td>
                 <td>{service.used_percent}%</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      )}
     </Card>
   )
 }
@@ -547,7 +551,7 @@ export function ActiveDevicesWidget() {
 /** Last activated traffic packages widget. */
 export function LastPackagesWidget() {
   const { lang, navigate } = useApp()
-  const { data } = useLiveQuery<{ packages: Array<{ id: number; name: string; customer: string; service_public_id: string; amount: number; currency: string; activated_at: string }> }>(
+  const { data } = useLiveQuery<{ packages: Array<{ id: number; name: string; customer: string; service_public_id: string; activated_at: string }> }>(
     '/dashboard/last-activated-packages', { packages: [] },
   )
   const rows = useWidgetRows()
@@ -566,7 +570,6 @@ export function LastPackagesWidget() {
                 <span>{pkg.name}</span>
                 <span>{pkg.customer}</span>
                 <span className="key-cell">{pkg.service_public_id}</span>
-                <span>{pkg.amount.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')} {t(lang, pkg.currency === 'rial' ? 'currencyRial' : 'currencyToman')}</span>
               </button>
             </li>
           ))}
@@ -597,7 +600,7 @@ export function HourlyTrafficWidget() {
 
 export type ChartRow = { period: string; bytes_total: number }
 
-/** Usage series chart — the shared Chart in bar form (LMP bar style). */
+/** Usage series chart — the shared Chart in bar form. */
 export function UsageChart({ rows, testId }: { rows: ChartRow[]; testId?: string }) {
   const { lang } = useApp()
   return (

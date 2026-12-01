@@ -420,7 +420,7 @@ class SocialLoginSettings(_SecretSingleton):
 
 
 class CaptchaSettings(_SecretSingleton):
-    """Captcha settings (§12, LMP-style): custom captcha models +
+    """Captcha settings (§12): custom captcha models +
     reCAPTCHA v2/v3 keys + enable flag. Default OFF so the demo login
     stays frictionless; login enforcement is not wired in this round
     (see core.services_new.captcha_required)."""

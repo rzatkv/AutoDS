@@ -114,7 +114,7 @@ describe('dedup-ux (C): settings integrations', () => {
 
 describe('dedup-ux (C): roles like LMP', () => {
   it('shows the seeded roles and creates a role', async () => {
-    renderAuthed('admins')
+    renderAuthed('roles')
     await waitFor(() => expect(screen.getByTestId('roles-section')).toBeInTheDocument())
     // The mock seeds the three built-in roles (super_admin/operator/viewer).
     expect(screen.getByTestId('role-super_admin')).toBeInTheDocument()
@@ -132,7 +132,7 @@ describe('dedup-ux (C): roles like LMP', () => {
   })
 
   it('deletes a created role through the confirm dialog', async () => {
-    renderAuthed('admins')
+    renderAuthed('roles')
     await waitFor(() => expect(screen.getByTestId('roles-section')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('role-add'))
     fireEvent.change(screen.getByTestId('role-code'), { target: { value: 'temp_role' } })
@@ -174,7 +174,7 @@ describe('dedup-ux (C): API docs page', () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-source')).toBeInTheDocument())
     expect(screen.getByTestId('nav-api-docs')).toBeInTheDocument()
-    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('191')
+    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('196')
     expect(screen.getAllByTestId('api-docs-route').length).toBeGreaterThan(100)
     fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: '/roles/create' } })
     expect(screen.getAllByTestId('api-docs-route')).toHaveLength(1)

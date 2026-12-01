@@ -1,4 +1,4 @@
-// AutoDS build-time config — mirrors LicenseManagerPro's config.js
+// AutoDS build-time config
 // (DEMO_MODE = process.env.REACT_APP_DEMO_MODE === "true").
 //
 // Demo mode (VITE_DEMO_MODE=true, the gh-pages build) opens DIRECTLY

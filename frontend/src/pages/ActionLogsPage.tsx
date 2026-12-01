@@ -1,6 +1,6 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { formatDateTime, t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 
 type ActionLogRow = {
@@ -41,7 +41,7 @@ export function ActionLogsPage() {
                       <td>{row.device}</td>
                       <td className="key-cell">{row.service}</td>
                       <td>{row.status}</td>
-                      <td>{new Date(row.created_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}</td>
+                      <td>{formatDateTime(row.created_at, lang)}</td>
                     </tr>
                   ))}
                 </tbody>

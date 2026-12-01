@@ -9,8 +9,8 @@ export type Row = Record<string, string | number | boolean>
 export function PageIntro({ title, note }: { title: string; note?: string }) {
   return (
     <div className="col-span-full page-intro">
-      {/* LMP page titles are a gradient h1 (Dashboard.js, Profile.js) —
-          the plain h2 never looked like LMP's. */}
+      {/* Page titles are a gradient h1 —
+          the plain h2 never looked right. */}
       <h1 className="gradient-text">{title}</h1>
       {note && <p className="page-intro-note">{note}</p>}
     </div>
@@ -18,7 +18,7 @@ export function PageIntro({ title, note }: { title: string; note?: string }) {
 }
 
 
-/** Page-level empty state (LMP .empty-state): dashed glass panel with
+/** Page-level empty state: dashed glass panel with
  * an icon, not a bare line of muted text. */
 export function EmptyState({ testId, label }: { testId?: string; label?: string }) {
   const { lang } = useApp()

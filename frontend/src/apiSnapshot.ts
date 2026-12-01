@@ -22,6 +22,8 @@ export const API_ROUTES_SNAPSHOT: ApiRouteSnapshot[] = [
   { method: "POST", path: "/api/v1/auth/2fa/recovery-codes/regenerate", summary: "twofa_recovery_regenerate", tag: "auth" },
   { method: "POST", path: "/api/v1/auth/2fa/setup", summary: "twofa_setup", tag: "auth" },
   { method: "POST", path: "/api/v1/auth/2fa/verify", summary: "twofa_verify", tag: "auth" },
+  { method: "GET", path: "/api/v1/auth/captcha/challenge", summary: "captcha_challenge", tag: "auth" },
+  { method: "GET", path: "/api/v1/auth/captcha/config", summary: "captcha_config", tag: "auth" },
   { method: "POST", path: "/api/v1/auth/change-password", summary: "change_password", tag: "auth" },
   { method: "POST", path: "/api/v1/auth/login", summary: "login", tag: "auth" },
   { method: "POST", path: "/api/v1/auth/logout", summary: "logout", tag: "auth" },
@@ -33,6 +35,9 @@ export const API_ROUTES_SNAPSHOT: ApiRouteSnapshot[] = [
   { method: "POST", path: "/api/v1/auth/security/bans/unban", summary: "security_bans_unban", tag: "auth" },
   { method: "GET", path: "/api/v1/auth/security/settings", summary: "security_settings_get", tag: "auth" },
   { method: "PUT", path: "/api/v1/auth/security/settings/update", summary: "security_settings_put", tag: "auth" },
+  { method: "GET", path: "/api/v1/auth/social-config", summary: "social_config", tag: "auth" },
+  { method: "POST", path: "/api/v1/auth/social/google", summary: "social_google", tag: "auth" },
+  { method: "POST", path: "/api/v1/auth/social/telegram", summary: "social_telegram", tag: "auth" },
   { method: "GET", path: "/api/v1/command-executions", summary: "command_executions_list", tag: "command-executions" },
   { method: "GET", path: "/api/v1/command-executions/{execution_id}", summary: "command_execution_detail", tag: "command-executions" },
   { method: "GET", path: "/api/v1/command-queue", summary: "queue_list_view", tag: "command-queue" },
@@ -202,4 +207,4 @@ export const API_ROUTES_SNAPSHOT: ApiRouteSnapshot[] = [
   { method: "POST", path: "/api/v1/whmcs/unsuspend", summary: "whmcs_unsuspend", tag: "whmcs" },
 ]
 
-export const API_ROUTES_SNAPSHOT_DATE = '2026-11-30'
+export const API_ROUTES_SNAPSHOT_DATE = '2026-12-01'

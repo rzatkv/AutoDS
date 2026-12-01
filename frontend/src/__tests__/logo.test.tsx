@@ -12,7 +12,7 @@ describe('AutoDS logo (2026-11-29: replaces the plain "A" mark)', () => {
   it('is a valid vector mark: gauge arc + needle on the brand tile', () => {
     expect(logoRaw.trimStart().startsWith('<svg')).toBe(true)
     expect(logoRaw).toContain('viewBox="0 0 64 64"')
-    // Brand gradient (LMP accent stops) and the gauge geometry.
+    // Brand gradient and the gauge geometry.
     expect(logoRaw).toContain('logo-accent')
     expect(logoRaw).toContain('#c1165e')
     expect(logoRaw).toContain('#6d5df6')

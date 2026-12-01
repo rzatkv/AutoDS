@@ -14,7 +14,7 @@ type ConnectedAccount = {
 const PROVIDERS = ['telegram', 'google'] as const
 
 /**
- * Connected accounts (LMP Profile.js social-row style): link/unlink
+ * Connected accounts (social-row style): link/unlink
  * buttons for Telegram and Google, connected / not-connected status,
  * directly under the 2FA section.
  *

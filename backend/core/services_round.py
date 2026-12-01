@@ -17,7 +17,6 @@ from urllib.parse import urlparse
 from django.core.mail import EmailMessage, get_connection
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Sum
 from django.utils import timezone
 
 from core.crypto import decrypt, encrypt
@@ -35,13 +34,10 @@ from core.models_generated import (
     Devices,
     NetworkPolicies,
     Services,
-    TrafficMonthlyUsage,
-    TrafficPeriodUsage,
 )
-from core.phase3_engine import mask_secrets, mask_structure
+from core.phase3_engine import mask_secrets
 from core.phase3_services import Phase3Error, log_system, policy_resolve, policy_view
-from core.services_audit import Audit
-from core.services_common import ip_str, uuid_str
+from core.services_common import _audit, ip_str, used_bytes_for_service_id, uuid_str
 from core.services_services import (
     device_to_dict,
     get_device_by_uuid,
@@ -66,40 +62,8 @@ def _now():
     return timezone.now()
 
 
-def _jsonable(value):
-    """Recursively convert datetime/date/UUID/Decimal/bytes to JSON-safe
-    primitives. Audit payloads must be JSON-serialisable (Audit stores
-    them in JSON columns); the *_out() dicts carry datetimes."""
-    from datetime import date, datetime
-    from decimal import Decimal
-
-    if isinstance(value, dict):
-        return {k: _jsonable(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(v) for v in value]
-    if isinstance(value, (datetime, date)):
-        return value.isoformat()
-    if isinstance(value, Decimal):
-        return float(value)
-    if isinstance(value, uuid.UUID):
-        return str(value)
-    if isinstance(value, (bytes, bytearray)):
-        return bytes(value).hex()
-    return value
-
-
-def _audit(admin, action, object_type, object_id, before=None, after=None):
-    return Audit(
-        actor_type="admin" if admin is not None and getattr(admin, "id", None) else "system",
-        actor_id=getattr(admin, "id", None),
-        action=action,
-        object_type=object_type,
-        object_id=str(object_id),
-        before=_jsonable(mask_structure(before)) if before else None,
-        after=_jsonable(mask_structure(after)) if after else None,
-    )
-
-
+# _jsonable / _audit now live once in services_common (shared with
+# phase3_services and phase6_services); imported below.
 # ---------------------------------------------------------------------------
 # Email + site settings (singletons id=1)
 # ---------------------------------------------------------------------------
@@ -818,21 +782,11 @@ def service_used_bytes(service_id):
     reads period.bytes_total, which TrafficPeriodUsage does not have, so
     its hasattr() guard falls back to adjust_bytes alone for open periods.
     This helper uses used_bytes, which is what the field means.
+
+    The query now lives once in services_common.used_bytes_for_service_id
+    (shared with services_services._used_bytes_for).
     """
-    period = (
-        TrafficPeriodUsage.objects.filter(
-            service_id=service_id, closed_at__isnull=True
-        )
-        .order_by("-period_end")
-        .first()
-    )
-    if period is not None:
-        return max(0, int(period.used_bytes or 0) + int(period.adjust_bytes or 0))
-    total = (
-        TrafficMonthlyUsage.objects.filter(service_id=service_id)
-        .aggregate(total=Sum("bytes_total"))["total"]
-    )
-    return int(total or 0)
+    return used_bytes_for_service_id(service_id)
 
 
 def _services_for_customer(customer):

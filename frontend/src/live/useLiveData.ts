@@ -1,4 +1,4 @@
-// Live polling hook (mirrors LicenseManagerPro's useLiveRefresh behaviour).
+// Live polling hook.
 //
 //   const { data, source, lastUpdated, live, refresh } = useLiveData<T>(path)
 //

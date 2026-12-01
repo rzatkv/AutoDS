@@ -33,7 +33,7 @@ from core.phase3_engine import (
     sha256_text,
     validate_body,
 )
-from core.services_audit import Audit
+from core.services_common import _audit, _reset_stale_lease
 
 BACKOFF_MINUTES = (1, 2, 4, 8, 16, 30)  # D-67
 MAX_ATTEMPTS = 6
@@ -53,10 +53,6 @@ def _uid():
     return uuid.uuid4().bytes
 
 
-def _str_id(value):
-    return "" if value is None else str(value)
-
-
 def log_system(level, component, message, context=None):
     """Write a searchable system log; secrets are redacted before storage."""
     return SystemLogs.objects.create(
@@ -68,18 +64,8 @@ def log_system(level, component, message, context=None):
     )
 
 
-def _audit(admin, action, object_type, object_id, before=None, after=None):
-    return Audit(
-        actor_type="admin" if admin is not None and getattr(admin, "id", None) else "system",
-        actor_id=getattr(admin, "id", None),
-        action=action,
-        object_type=object_type,
-        object_id=_str_id(object_id),
-        before=mask_structure(before) if before else None,
-        after=mask_structure(after) if after else None,
-    )
-
-
+# _audit now lives once in services_common (shared with services_round
+# and phase6_services); imported below.
 # ---------------------------------------------------------------------------
 # NfSen source (no real NfSen connection — status/history are DB-derived)
 # ---------------------------------------------------------------------------
@@ -717,11 +703,7 @@ def recover_expired_leases(now=None):
         status="running", lease_until__lt=now
     ))
     for event in stale:
-        event.status = "pending"
-        event.lease_until = None
-        event.next_attempt_at = now
-        event.last_error = "lease expired (crash recovery)"
-        event.save(update_fields=["status", "lease_until", "next_attempt_at", "last_error"])
+        _reset_stale_lease(event, now)
         _audit(None, "command.recovered", "command_queue", event.id)
         log_system("warn", "worker", "stale command lease recovered",
                    {"event_id": event.id})

@@ -57,7 +57,8 @@ cd frontend && npm test && npm run build
 backend/        Django app (core), settings, migrations, services, tests
 database/       DDL, seed و تستهای اسکیما (محلی)
 frontend/       React/Vite UI دوزبانه RTL/LTR
-whmcs-module/   ماژول Provisioning/Addon WHMCS (کپی نشده روی واقعی)
+whmcs-module/   API سمت WHMCS برای بک‌اند (فقط Python؛ کپی PHP حذف شد)
+modules/whmcs/  ماژول Provisioning/Addon WHMCS (منبع واحد، v1.1.0)
 deploy/         Compose، nginx و اسکریپتهای Production (تهیهشده، اجرانشده)
 docs/           مشخصات، تصمیمات، امنیت، استقرار، پشتیبانگیری و مستندات کاربر
 lab/            runner تست

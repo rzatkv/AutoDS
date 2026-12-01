@@ -104,7 +104,7 @@ describe('widgets round: menu groups + Profile from the avatar', () => {
     renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('main-nav')).toBeInTheDocument())
     expect(screen.queryByTestId('nav-profile')).not.toBeInTheDocument()
-    for (const route of ['customers', 'sent-notifications', 'purchased-traffic', 'customer-groups', 'devices', 'device-actions', 'nfsen', 'consumed-traffic', 'action-logs', 'services', 'service-groups', 'about', 'downloads', 'usage-guide']) {
+    for (const route of ['customers', 'sent-notifications', 'purchased-traffic', 'customer-groups', 'devices', 'device-actions', 'nfsen', 'consumed-traffic', 'action-logs', 'services', 'service-groups', 'about', 'downloads', 'usage-guide', 'roles']) {
       expect(screen.getByTestId(`nav-${route}`)).toBeInTheDocument()
     }
     const groupBtns = document.querySelectorAll('.layout-nav-group-btn')
@@ -224,12 +224,37 @@ describe('widgets round: new pages render', () => {
     expect(screen.getByTestId('customer-groups-table')).toHaveTextContent('Test Group')
   })
 
-  it('about shows the version and links, with no amounts', async () => {
+  it('about shows the panel version and the module version, labelled separately, with no amounts', async () => {
     renderAuthed('about')
     await waitFor(() => expect(screen.getByTestId('about-version')).toBeInTheDocument())
-    expect(screen.getByTestId('about-version')).toHaveTextContent('1.1.0')
+    // Hero: the PANEL version (package.json, 1.0.0) — never the module's 1.1.0.
+    expect(screen.getByTestId('about-version')).toHaveTextContent('1.0.0')
+    expect(screen.getByTestId('about-version')).not.toHaveTextContent('1.1.0')
+    // System info tab: panel and module versions under their own labels.
+    fireEvent.click(screen.getByTestId('about-tab-systemInfo'))
+    await waitFor(() => expect(screen.getByTestId('about-panel-version')).toBeInTheDocument())
+    expect(screen.getByTestId('about-panel-version')).toHaveTextContent('1.0.0')
+    expect(screen.getByTestId('about-module-version')).toHaveTextContent('1.1.0')
     fireEvent.click(screen.getByTestId('about-tab-links'))
     expect(screen.getByTestId('about-github-link')).toHaveAttribute('href', 'https://github.com/rzatkv/AutoDS')
+  })
+
+  it('purchased traffic has no amount column and no price text (user, 2026-11-30)', async () => {
+    await renderWithTable('purchased-traffic', 'purchased-traffic-table')
+    const table = screen.getByTestId('purchased-traffic-table')
+    // Exactly 5 columns: package, customer, service, date, status — no amount.
+    expect(table.querySelectorAll('thead th')).toHaveLength(5)
+    expect(table).not.toHaveTextContent('مبلغ')
+    expect(table).not.toHaveTextContent('تومان')
+    expect(table).not.toHaveTextContent('ریال')
+    expect(table).not.toHaveTextContent('Amount')
+    expect(table).not.toHaveTextContent('1500000')
+    // Rows still show package, customer, service, date, status.
+    expect(table).toHaveTextContent('DS-PRO-256')
+    expect(table).toHaveTextContent('Demo Customer 01')
+    expect(table).toHaveTextContent('ADS-SRV-2026-000001')
+    // No price/amount input anywhere on the page.
+    expect(document.querySelector('input[name*="price"], input[name*="amount"]')).toBeNull()
   })
 
   it('downloads shows the module version and the zip link', async () => {

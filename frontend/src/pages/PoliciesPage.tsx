@@ -1,11 +1,11 @@
 import { apiDelete, apiGet, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
-import { useLiveQuery } from '../components/widgets'
+import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { t } from '../i18n'
 import { type ServiceItem } from '../mockData'
 import { type Row } from './shared'
-import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
+import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
 
@@ -186,15 +186,45 @@ export function PoliciesPage() {
       <div className="col-span-full">
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (
-          <DataTable
-            rows={data.policies}
-            testId="policies-table"
-            caption={t(lang, 'policies')}
-            onRowClick={(row) => { setSelected(row) }}
-          />
+          data.policies.length === 0 ? (
+            <EmptyState testId="policies-table-empty" />
+          ) : (
+            // Explicit columns with Persian labels: the shared DataTable
+            // rendered the raw API keys (id, quota_percent_trigger,
+            // is_active) and literal true/false as the headers and
+            // values — programmer field names, not a user-facing table.
+            <div className="table-wrap">
+              <table data-testid="policies-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t(lang, 'name')}</th>
+                    <th scope="col">{t(lang, 'action')}</th>
+                    <th scope="col">{t(lang, 'threshold')}</th>
+                    <th scope="col">{t(lang, 'status')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.policies.map((row) => (
+                    <tr key={String(row.id)} onClick={() => setSelected(row)} className="table-row-clickable">
+                      <td>{String(row.name ?? '—')}</td>
+                      <td>{String(row.action ?? '—')}</td>
+                      <td>{row.quota_percent_trigger !== undefined ? `${String(row.quota_percent_trigger)}%` : '—'}</td>
+                      <td>
+                        <StatusPill
+                          status={row.is_active === true ? 'active' : 'suspended'}
+                          label={t(lang, row.is_active === true ? 'enabled' : 'disable')}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         )}
         <button data-testid="policy-toggle" type="button"
           onClick={() => setDisableOpen(true)}
+          disabled={data.policies.length === 0}
           className="btn-ghost mt-3">{t(lang, 'disable')}</button>
         {disabled && <p data-testid="policy-disabled" className="success-message">{t(lang, 'disabledDone')}</p>}
         {notice && <p data-testid="policy-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
@@ -207,15 +237,30 @@ export function PoliciesPage() {
           modal as a stat list. */}
       {selected && (
         <Modal title={String(selected.name)} onClose={closeDetail} testId="policy-detail-modal">
+          {/* Labeled fields, not the raw API keys the old generic
+              stat list showed (id, quota_percent_trigger, ...). */}
           <dl className="stat-list">
-            {Object.entries(selected)
-              .filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
-              .map(([key, value]) => (
-                <div key={key} className="stat-row">
-                  <dt>{key}</dt>
-                  <dd className="key-cell">{String(value)}</dd>
-                </div>
-              ))}
+            <div className="stat-row">
+              <dt>{t(lang, 'name')}</dt>
+              <dd className="key-cell">{String(selected.name ?? '—')}</dd>
+            </div>
+            <div className="stat-row">
+              <dt>{t(lang, 'action')}</dt>
+              <dd>{String(selected.action ?? '—')}</dd>
+            </div>
+            <div className="stat-row">
+              <dt>{t(lang, 'threshold')}</dt>
+              <dd>{selected.quota_percent_trigger !== undefined ? `${String(selected.quota_percent_trigger)}%` : '—'}</dd>
+            </div>
+            <div className="stat-row">
+              <dt>{t(lang, 'status')}</dt>
+              <dd>
+                <StatusPill
+                  status={selected.is_active === true ? 'active' : 'suspended'}
+                  label={t(lang, selected.is_active === true ? 'enabled' : 'disable')}
+                />
+              </dd>
+            </div>
           </dl>
           <h3 className="chart-title">{t(lang, 'exhaustionActions')}</h3>
           <LoadState loading={steps.loading} error={steps.error} onRetry={steps.retry} />
@@ -354,7 +399,9 @@ export function PoliciesPage() {
       {disableOpen && (
         <ConfirmDialog
           title={t(lang, 'disable')}
-          message={t(lang, 'confirmDisablePolicy')}
+          // Name the target: the dialog used to disable the first
+          // listed policy without saying which one.
+          message={`${t(lang, 'confirmDisablePolicy')} (${String(data.policies[0]?.name ?? '')})`}
           confirmLabel={t(lang, 'disable')}
           onCancel={() => setDisableOpen(false)}
           onConfirm={() => {

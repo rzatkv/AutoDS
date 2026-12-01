@@ -1,16 +1,17 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { formatDate, t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
 type PurchaseRow = {
   id: number; package: string; customer: string; service_public_id: string
-  amount: number; currency: string; purchased_at: string; status: string
+  purchased_at: string; status: string
 }
 
 /** Purchased traffic (widgets round): package, customer, service,
- * amount + currency, date, status. Source: GET /traffic/purchased. */
+ * date, status. No price: the panel never shows a traffic price
+ * (user, 2026-11-30). Source: GET /traffic/purchased. */
 export function PurchasedTrafficPage() {
   const { lang } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ purchases: PurchaseRow[] }>(
@@ -51,7 +52,6 @@ export function PurchasedTrafficPage() {
                     <th scope="col">{t(lang, 'package')}</th>
                     <th scope="col">{t(lang, 'customer')}</th>
                     <th scope="col">{t(lang, 'service')}</th>
-                    <th scope="col">{t(lang, 'amount')}</th>
                     <th scope="col">{t(lang, 'purchaseDate')}</th>
                     <th scope="col">{t(lang, 'purchaseStatus')}</th>
                   </tr>
@@ -62,11 +62,7 @@ export function PurchasedTrafficPage() {
                       <td>{row.package}</td>
                       <td>{row.customer}</td>
                       <td className="key-cell">{row.service_public_id}</td>
-                      <td className="nowrap">
-                        {row.amount.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}{' '}
-                        {t(lang, row.currency === 'rial' ? 'currencyRial' : 'currencyToman')}
-                      </td>
-                      <td>{row.purchased_at.slice(0, 10)}</td>
+                      <td>{formatDate(row.purchased_at)}</td>
                       <td>{t(lang, row.status === 'active' ? 'active' : 'statusNotRenewed')}</td>
                     </tr>
                   ))}

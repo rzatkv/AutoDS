@@ -92,6 +92,7 @@ export const strings = {
   analyzer: { fa: 'تحلیل‌گر مصرف', en: 'Analyzer' },
   devices: { fa: 'دستگاه‌ها', en: 'Devices' },
   adminsRoles: { fa: 'مدیران و نقش‌ها', en: 'Admins and roles' },
+  admins: { fa: 'مدیران', en: 'Admins' },
   settings: { fa: 'تنظیمات', en: 'Settings' },
   notifications: { fa: 'اعلان‌ها', en: 'Notifications' },
   auditLog: { fa: 'تاریخچه عملکرد', en: 'Activity History' },
@@ -119,6 +120,10 @@ export const strings = {
   status: { fa: 'وضعیت', en: 'Status' },
   usageTrend: { fa: 'روند مصرف', en: 'Usage trend' },
   threshold: { fa: 'آستانه', en: 'Threshold' },
+  device: { fa: 'دستگاه', en: 'Device' },
+  mode: { fa: 'حالت', en: 'Mode' },
+  statusOk: { fa: 'موفق', en: 'OK' },
+  modeExecute: { fa: 'اجرا', en: 'Execute' },
   severity: { fa: 'شدت', en: 'Severity' },
   triggeredAt: { fa: 'زمان', en: 'Triggered' },
   service: { fa: 'سرویس', en: 'Service' },
@@ -237,6 +242,7 @@ export const strings = {
   serviceGroups: { fa: 'گروه‌های سرویس', en: 'Service groups' },
   createGroup: { fa: 'ایجاد گروه', en: 'Create group' },
   groupCreated: { fa: 'گروه ایجاد شد', en: 'Group created' },
+  groupUpdated: { fa: 'گروه به‌روزرسانی شد', en: 'Group updated' },
   groupName: { fa: 'نام گروه', en: 'Group name' },
   description: { fa: 'توضیح', en: 'Description' },
   defaultPolicy: { fa: 'سیاست پیش‌فرض', en: 'Default policy' },
@@ -299,13 +305,16 @@ export const strings = {
   roleDeleted: { fa: 'نقش حذف شد', en: 'Role deleted' },
   confirmDeleteRole: { fa: 'این نقش حذف شود؟', en: 'Delete this role?' },
   noRoles: { fa: 'نقشی وجود ندارد.', en: 'No roles yet.' },
+  manage: { fa: 'مدیریت', en: 'Manage' },
+  manageDeviceShells: { fa: 'مدیریت شل‌های دستگاه‌ها', en: 'Manage device shells' },
+  manageTemplates: { fa: 'مدیریت قالب‌ها', en: 'Manage templates' },
   telegramSettings: { fa: 'تنظیمات تلگرام', en: 'Telegram settings' },
   telegramBotToken: { fa: 'توکن ربات', en: 'Bot token' },
   telegramChatId: { fa: 'چت آی‌دی', en: 'Chat ID' },
   smsSettings: { fa: 'تنظیمات پیامک', en: 'SMS settings' },
   widgetSettings: { fa: 'تنظیمات ویجت‌ها', en: 'Widget settings' },
   // Settings tabs (user, 2026-11-30): the Settings page is split into
-  // tabs like LMP's — one tab visible at a time, split not squeezed.
+  // tabs — one tab visible at a time, split not squeezed.
   settingsTabGeneral: { fa: 'عمومی', en: 'General' },
   settingsTabSecurity: { fa: 'امنیت', en: 'Security' },
   widgetRowsVisible: { fa: 'تعداد ردیف‌های نمایشی', en: 'Visible list rows' },
@@ -513,7 +522,7 @@ export const strings = {
   templateModel: { fa: 'مدل دستگاه', en: 'Device model' },
   enable: { fa: 'فعال‌سازی', en: 'Enable' },
   assignments: { fa: 'تخصیص‌ها', en: 'Assignments' },
-  assignAction: { fa: 'تخصیص اقدام', en: 'Assign action' },
+  assignAction: { fa: 'اقدام', en: 'Assign' },
   assignmentCreated: { fa: 'تخصیص ثبت شد', en: 'Assignment created' },
   scopeId: { fa: 'شناسه دامنه', en: 'Scope ID' },
   checkEffective: { fa: 'بررسی اقدام مؤثر', en: 'Check effective action' },
@@ -571,7 +580,6 @@ export const strings = {
   assignActionToCustomer: { fa: 'تعیین اکشن برای مشتری', en: 'Assign action to customer' },
   notificationType: { fa: 'نوع اعلان', en: 'Notification type' },
   purchaseDate: { fa: 'تاریخ خرید', en: 'Purchase date' },
-  amount: { fa: 'مبلغ', en: 'Amount' },
   purchaseStatus: { fa: 'وضعیت خرید', en: 'Purchase status' },
   customerGroupCreated: { fa: 'گروه مشتری ایجاد شد', en: 'Customer group created' },
   customerGroupUpdated: { fa: 'گروه مشتری به‌روز شد', en: 'Customer group updated' },
@@ -620,6 +628,7 @@ export const strings = {
   confirmDeleteServiceGroup: { fa: 'این گروه سرویس حذف شود؟', en: 'Delete this service group?' },
   addServiceGroup: { fa: 'افزودن گروه سرویس', en: 'Add service group' },
   aboutVersion: { fa: 'نسخه', en: 'Version' },
+  aboutPanelVersion: { fa: 'نسخه پنل', en: 'Panel version' },
   aboutProduct: { fa: 'درباره محصول', en: 'About the product' },
   aboutDescription: { fa: 'سیستمی برای فروش، مدیریت و پایش سهمیه ترافیک سرورهای اختصاصی — از سفارش در WHMCS تا پایش مصرف واقعی، هشدار و اجرای سیاست‌ها.', en: 'A system for selling, managing and monitoring traffic quota of dedicated servers — from WHMCS order to real-usage monitoring, alerting and policy enforcement.' },
   aboutLinks: { fa: 'پیوندها', en: 'Links' },
@@ -668,15 +677,9 @@ export const strings = {
   sampleJavascript: { fa: 'نمونه JavaScript', en: 'JavaScript sample' },
   settingsAdminsLink: { fa: 'مشاهده لیست مدیران و نقش‌ها', en: 'View admins and roles' },
   whmcsModuleSettings: { fa: 'تنظیمات ماژول WHMCS', en: 'WHMCS module settings' },
-  whmcsCurrency: { fa: 'واحد پول', en: 'Currency' },
-  currencyToman: { fa: 'تومان', en: 'Toman' },
-  currencyRial: { fa: 'ریال', en: 'Rial' },
-  vatEnabled: { fa: 'مالیات بر ارزش افزوده (۱۰٪)', en: 'VAT (10%)' },
-  vatPercent: { fa: 'درصد مالیات', en: 'VAT percent' },
   whmcsPackages: { fa: 'بسته‌های ترافیک', en: 'Traffic packages' },
   packageName: { fa: 'نام بسته', en: 'Package name' },
   packageTrafficGb: { fa: 'ترافیک (گیگابایت)', en: 'Traffic (GB)' },
-  packageAmount: { fa: 'مبلغ', en: 'Amount' },
   addPackage: { fa: 'افزودن بسته', en: 'Add package' },
   editPackage: { fa: 'ویرایش بسته', en: 'Edit package' },
   packageCreated: { fa: 'بسته ایجاد شد', en: 'Package created' },
@@ -742,6 +745,21 @@ const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹'
 
 function toFaDigits(value: string): string {
   return value.replace(/\d/g, (digit) => FA_DIGITS[Number(digit)]).replace('.', '٫')
+}
+
+/** Format an ISO date-time for display: localized, and never
+ * "Invalid Date" — an empty or unparsable value renders as —. */
+export function formatDateTime(value: string | null | undefined, lang: Lang): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')
+}
+
+/** Format an ISO date (YYYY-MM-DD) for display, never crashing on a
+ * missing or short value. */
+export function formatDate(value: string | null | undefined): string {
+  return (value || '').slice(0, 10) || '—'
 }
 
 export function formatBytes(value: number, lang: Lang): string {

@@ -13,7 +13,7 @@ import re
 
 from django.utils import timezone
 
-from core.crypto import decrypt, encrypt
+from core.crypto import decrypt
 from core.languages_seed import SEED_EN, SEED_FA
 from core.models import (
     AdminPreference,
@@ -35,7 +35,19 @@ from core.models_generated import (
     Roles,
     SystemLogs,
 )
-from core.services_common import ServicesError, parse_dt, uuid_bytes, uuid_str
+# _singleton / _configured / _enc now live once in services_common
+# (shared with services_round3); imported here so existing importers —
+# notably api_views_round3, which imports _singleton from this module —
+# keep working.
+from core.services_common import (  # noqa: F401  (re-exported for existing importers)
+    ServicesError,
+    _configured,
+    _enc,
+    _singleton,
+    parse_dt,
+    uuid_bytes,
+    uuid_str,
+)
 
 HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -335,23 +347,8 @@ def _assign_permissions(role, codes):
 # §12 — integration settings (secrets encrypted, never returned)
 # ---------------------------------------------------------------------------
 
-def _enc(value):
-    if not value:
-        return None
-    return encrypt(str(value).encode("utf-8"))
-
-
-def _configured(blob):
-    return bool(blob)
-
-
 def _secret_out(blob):
     return None  # secrets are never returned; only *_configured flags
-
-
-def _singleton(model):
-    obj, _ = model.objects.get_or_create(id=1, defaults={})
-    return obj
 
 
 def telegram_settings_out(cfg):

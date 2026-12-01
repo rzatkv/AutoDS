@@ -1213,7 +1213,7 @@ function WidgetSettingsSection({ lang }: { lang: Lang }) {
   )
 }
 
-/** Languages management, ported from LMP's language system: managed
+/** Languages management: managed
  * language list (fa/en seeded), add a custom language, edit/delete
  * custom languages, fa/en parity check (missing keys per language). */
 function LanguagesSection({ lang }: { lang: Lang }) {

@@ -6,7 +6,7 @@ import { DEMO_PASSWORD } from '../components/LoginPage'
 import { t } from '../i18n'
 
 // Popups + Settings-tabs round (user, 2026-11-30): change-password and
-// 2FA activation open as portaled modals (LMP parity), the policy /
+// 2FA activation opens as portaled modals, the policy /
 // customer / service-group details and the report export open as
 // modals, and Settings is split into tabs. Geometry (centring, sizes,
 // 1280/360) is measured by the Playwright probe, not jsdom — jsdom

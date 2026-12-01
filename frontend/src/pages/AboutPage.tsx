@@ -3,6 +3,7 @@ import { useApp } from '../context'
 import { t } from '../i18n'
 import { PageIntro } from './shared'
 import { useState } from 'react'
+import { PANEL_VERSION } from '../version'
 
 const GITHUB_URL = 'https://github.com/rzatkv/AutoDS'
 const AUTHOR_URL = 'https://github.com/rzatkv'
@@ -17,17 +18,21 @@ const TAB_KEYS: Record<AboutTab, string> = {
   credits: 'aboutCredits',
 }
 
-/** About page, modelled on LicenseManagerPro's About: hero card on top
- * + the four cards behind tabs — one card at a time, so the page never
- * scrolls at any width. Version, product info, links and branding; no
- * price anywhere. */
+/** About page: hero card on top + the four cards behind tabs — one card
+ * at a time, so the page never scrolls at any width. Panel version
+ * (from package.json via src/version.ts), product info, links and
+ * branding; no price anywhere. The WHMCS module version is a separate
+ * value from GET /whmcs/module/info, labelled as the module version. */
 export function AboutPage() {
   const { lang } = useApp()
   const [tab, setTab] = useState<AboutTab>('whatsNew')
   const moduleInfo = useLiveQuery<{ version: string; filename: string; name: string }>(
     '/whmcs/module/info', { version: '1.1.0', filename: '', name: 'AutoDS Traffic WHMCS Module' },
   )
-  const version = moduleInfo.data.version || '1.1.0'
+  // Panel version (single source of truth: package.json) vs module
+  // version (GET /whmcs/module/info) — two different versions, shown
+  // under their own labels; the module version is never the panel version.
+  const moduleVersion = moduleInfo.data.version || '1.1.0'
   return (
     <>
       <PageIntro title={t(lang, 'about')} />
@@ -37,7 +42,7 @@ export function AboutPage() {
           <span className="gradient-text">{t(lang, 'appName')}</span>
         </div>
         <p className="settings-meta">
-          {t(lang, 'aboutVersion')}: <span data-testid="about-version">{version}</span>
+          {t(lang, 'aboutPanelVersion')}: <span data-testid="about-version">{PANEL_VERSION}</span>
         </p>
         <p>{t(lang, 'aboutDescription')}</p>
       </div>
@@ -66,9 +71,9 @@ export function AboutPage() {
         {tab === 'systemInfo' && (
           <dl className="stat-list">
             <div className="stat-row"><dt>{t(lang, 'aboutProduct')}</dt><dd>{t(lang, 'appName')}</dd></div>
-            <div className="stat-row"><dt>{t(lang, 'aboutVersion')}</dt><dd>{version}</dd></div>
+            <div className="stat-row"><dt>{t(lang, 'aboutPanelVersion')}</dt><dd data-testid="about-panel-version">{PANEL_VERSION}</dd></div>
             <div className="stat-row"><dt>{t(lang, 'whmcsModule')}</dt><dd>{moduleInfo.data.name}</dd></div>
-            <div className="stat-row"><dt>{t(lang, 'moduleVersion')}</dt><dd>{version}</dd></div>
+            <div className="stat-row"><dt>{t(lang, 'moduleVersion')}</dt><dd data-testid="about-module-version">{moduleVersion}</dd></div>
           </dl>
         )}
         {tab === 'links' && (

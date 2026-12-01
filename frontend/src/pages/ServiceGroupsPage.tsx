@@ -42,6 +42,7 @@ export function ServiceGroupsPage() {
     setEditOpen(true)
   }
   const [created, setCreated] = useState(false)
+  const [updated, setUpdated] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [memberServiceId, setMemberServiceId] = useState('')
   // Effective action: the first member's resolved action shows which
@@ -103,6 +104,7 @@ export function ServiceGroupsPage() {
             className="btn-primary">{t(lang, 'createGroup')}</button>
         </div>
         {created && <p data-testid="group-created" className="success-message">{t(lang, 'groupCreated')}</p>}
+        {updated && <p data-testid="group-updated" className="success-message">{t(lang, 'groupUpdated')}</p>}
         {notice && <p data-testid="group-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
       </div>
       {/* Popups round (user, 2026-11-30): a group's members +
@@ -118,6 +120,9 @@ export function ServiceGroupsPage() {
                 {effective.data.policy ? ` — ${effective.data.policy.name}` : ''}
                 {effective.data.steps.length > 0 ? ` (${effective.data.steps.map((s) => s.kind).join(' → ')})` : ''}
               </p>
+              {detail.data.group.members.length === 0 ? (
+                <EmptyState testId="group-members-empty" />
+              ) : (
               <div className="table-wrap">
                 <table data-testid="group-members-table">
                   <thead>
@@ -148,6 +153,7 @@ export function ServiceGroupsPage() {
                   </tbody>
                 </table>
               </div>
+              )}
               <div className="toolbar">
                 <input data-testid="member-service-id" value={memberServiceId}
                   onChange={(event) => setMemberServiceId(event.target.value)}
@@ -186,7 +192,10 @@ export function ServiceGroupsPage() {
                   default_policy_id: editPolicy ? Number(editPolicy) : null,
                   action_type: editActionType,
                 })
-                setNotice(t(lang, 'groupCreated'))
+                // An edit is NOT a creation: it used to show the
+                // "group created" text inside the red error element.
+                setUpdated(true)
+                setCreated(false)
                 setEditOpen(false)
                 groups.retry()
                 detail.retry()
@@ -243,6 +252,7 @@ export function ServiceGroupsPage() {
                   action_type: groupActionType,
                 })
                 setCreated(true)
+                setUpdated(false)
                 groups.retry()
               })
               setCreateOpen(false)

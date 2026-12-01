@@ -70,7 +70,7 @@ export function ApiDocsPage() {
       : routes),
     [routes, q],
   )
-  /** Sample code for a group (LMP pattern): cURL + one client-language
+  /** Sample code for a group: cURL + one client-language
    * example per group, generated from the live OpenAPI schema rows. */
   function sampleFor(row: RouteRow): { curl: string; python: string; js: string } {
     const url = `https://autods.example.com/api/v1${row.path}`
