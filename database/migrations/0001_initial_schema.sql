@@ -344,6 +344,7 @@ CREATE TABLE devices (
   mgmt_ip         VARBINARY(16)   NOT NULL,
   mgmt_port       SMALLINT UNSIGNED NOT NULL DEFAULT 22,
   device_type     VARCHAR(40)     NOT NULL DEFAULT 'cisco_ios',
+  role            VARCHAR(40)     NOT NULL DEFAULT 'router',
   ios_version     VARCHAR(40)     NULL COMMENT 'NULL until Q-02 answered',
   is_active       TINYINT(1)      NOT NULL DEFAULT 1,
   created_at      DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -353,7 +354,8 @@ CREATE TABLE devices (
   UNIQUE KEY uq_devices_uuid (uuid),
   UNIQUE KEY uq_devices_name (name),
   CONSTRAINT ck_devices_port CHECK (mgmt_port BETWEEN 1 AND 65535),
-  CONSTRAINT ck_devices_type CHECK (device_type IN ('cisco_ios'))
+  CONSTRAINT ck_devices_type CHECK (device_type IN ('cisco_ios')),
+  CONSTRAINT ck_devices_role CHECK (role IN ('router', 'switch', 'firewall', 'ilo', 'monitor'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE device_credentials (

@@ -32,7 +32,10 @@ export function normalizeDevice(row: DeviceRow | BackendDeviceRow): DeviceRow {
   return {
     id: backend.id ?? backend.uuid ?? 0,
     hostname: backend.name ?? backend.hostname ?? '',
-    role: backend.device_type ?? backend.role ?? '',
+    // The role is the device's category (router/switch/firewall/...);
+    // device_type is the OS family ('cisco_ios') — prefer role, fall
+    // back to device_type for rows that predate the role column.
+    role: backend.role ?? backend.device_type ?? '',
     address: backend.mgmt_ip ?? backend.address ?? '',
     status: backend.is_active === undefined ? (backend.status ?? 'active') : (backend.is_active ? 'active' : 'suspended'),
   }
@@ -67,6 +70,11 @@ export function shellPreview(shell: ShellRow): string {
 }
 
 type DeviceForm = { hostname: string; role: string; address: string; status: string }
+
+/** Device roles addable from the panel (user, 2026-12-01): router,
+ * switch, firewall, iLO and monitor — the role is picked from a
+ * dropdown, never typed freehand. */
+export const DEVICE_ROLES = ['router', 'switch', 'firewall', 'ilo', 'monitor'] as const
 
 function emptyForm(): DeviceForm {
   return { hostname: '', role: 'router', address: '', status: 'active' }
@@ -202,10 +210,10 @@ export function DevicesPage() {
               event.preventDefault()
               run(async () => {
                 // The backend has one device-create endpoint (the router
-                // create serializer): name + mgmt_ip + device_type.
+                // create serializer): name + mgmt_ip + role + is_active.
                 await apiPost('/devices/create', {
                   name: createForm.hostname, mgmt_ip: createForm.address,
-                  device_type: createForm.role, is_active: createForm.status === 'active',
+                  role: createForm.role, is_active: createForm.status === 'active',
                 })
                 setCreateOpen(false)
               }, t(lang, 'deviceCreated'))
@@ -217,8 +225,12 @@ export function DevicesPage() {
             </div>
             <div className="form-group">
               <label htmlFor="device-create-role">{t(lang, 'role')}</label>
-              <input id="device-create-role" data-testid="device-create-role"
-                value={createForm.role} onChange={(event) => setCreateForm({ ...createForm, role: event.target.value })} required />
+              <select id="device-create-role" data-testid="device-create-role"
+                value={createForm.role} onChange={(event) => setCreateForm({ ...createForm, role: event.target.value })} required>
+                {DEVICE_ROLES.map((role) => (
+                  <option key={role} value={role}>{role}</option>
+                ))}
+              </select>
             </div>
             <div className="form-group">
               <label htmlFor="device-create-address">{t(lang, 'address')}</label>
@@ -250,11 +262,11 @@ export function DevicesPage() {
             onSubmit={(event) => {
               event.preventDefault()
               run(async () => {
-                // DeviceUpdateSerializer: name / mgmt_ip / device_type /
+                // DeviceUpdateSerializer: name / mgmt_ip / role /
                 // is_active (at least one field; PUT and PATCH both work).
                 await apiPut(`/devices/${editing.id}`, {
                   name: editForm.hostname, mgmt_ip: editForm.address,
-                  device_type: editForm.role, is_active: editForm.status === 'active',
+                  role: editForm.role, is_active: editForm.status === 'active',
                 })
                 setEditing(null)
               }, t(lang, 'deviceUpdated'))
@@ -266,8 +278,15 @@ export function DevicesPage() {
             </div>
             <div className="form-group">
               <label htmlFor="device-edit-role">{t(lang, 'role')}</label>
-              <input id="device-edit-role" data-testid="device-edit-role"
-                value={editForm.role} onChange={(event) => setEditForm({ ...editForm, role: event.target.value })} required />
+              <select id="device-edit-role" data-testid="device-edit-role"
+                value={editForm.role} onChange={(event) => setEditForm({ ...editForm, role: event.target.value })} required>
+                {!(DEVICE_ROLES as readonly string[]).includes(editForm.role) && editForm.role !== '' && (
+                  <option value={editForm.role}>{editForm.role}</option>
+                )}
+                {DEVICE_ROLES.map((role) => (
+                  <option key={role} value={role}>{role}</option>
+                ))}
+              </select>
             </div>
             <div className="form-group">
               <label htmlFor="device-edit-address">{t(lang, 'address')}</label>

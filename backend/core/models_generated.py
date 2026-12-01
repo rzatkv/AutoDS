@@ -458,6 +458,10 @@ class Devices(models.Model):
     mgmt_ip = RawField('varbinary(16)')
     mgmt_port = RawField('smallint(5) unsigned', default=22)
     device_type = models.CharField(max_length=40, default='cisco_ios')
+    # Device role (router / switch / firewall / ilo / monitor), picked
+    # from a dropdown in the panel — NOT the OS family in device_type,
+    # which the command templates match on.
+    role = models.CharField(max_length=40, default='router')
     ios_version = models.CharField(max_length=40, help_text='NULL until Q-02 answered', null=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())

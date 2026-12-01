@@ -70,6 +70,12 @@ class RouterDeviceCreateSerializer(serializers.Serializer):
     name = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,99}$")
     mgmt_ip = serializers.CharField(max_length=45)
     mgmt_port = serializers.IntegerField(min_value=1, max_value=65535, default=22)
+    # Device role (router / switch / firewall / ilo / monitor), picked
+    # from a dropdown in the panel (user, 2026-12-01). This is the
+    # device's category — NOT device_type, which is the OS family
+    # ('cisco_ios') the command templates match on.
+    role = serializers.ChoiceField(
+        choices=("router", "switch", "firewall", "ilo", "monitor"), default="router")
     ios_version = serializers.CharField(max_length=40, required=False, allow_blank=True)
     is_active = serializers.BooleanField(default=True)
     model = serializers.CharField(max_length=100, required=False, allow_blank=True)

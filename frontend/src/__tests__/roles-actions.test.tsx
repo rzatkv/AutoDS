@@ -130,6 +130,8 @@ describe('GAP 6: Actions list page is functional', () => {
     fireEvent.click(screen.getByTestId('device-actions-policy-manage-1'))
     await waitFor(() => expect(screen.getByTestId('policies-table')).toBeInTheDocument())
     window.location.hash = '#/device-actions'
+    await waitFor(() => expect(screen.getByTestId('device-actions-table')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('device-actions-tab-templates'))
     await waitFor(() => expect(screen.getByTestId('device-actions-templates')).toBeInTheDocument())
     expect(screen.getByTestId('device-actions-template-manage-1')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('device-actions-template-manage-1'))

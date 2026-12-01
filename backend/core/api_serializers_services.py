@@ -145,6 +145,12 @@ class DeviceUpdateSerializer(serializers.Serializer):
     mgmt_ip = serializers.CharField(max_length=45, required=False)
     mgmt_port = serializers.IntegerField(min_value=1, max_value=65535, required=False)
     device_type = serializers.CharField(max_length=40, required=False)
+    # Device role (router / switch / firewall / ilo / monitor). The
+    # panel sends this; device_type stays the OS family and must NOT
+    # be overwritten with a role (it used to be, silently breaking
+    # template matching for the edited device).
+    role = serializers.ChoiceField(
+        choices=("router", "switch", "firewall", "ilo", "monitor"), required=False)
     ios_version = serializers.CharField(max_length=40, required=False, allow_null=True)
     is_active = serializers.BooleanField(required=False)
 

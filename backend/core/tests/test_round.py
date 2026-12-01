@@ -581,6 +581,37 @@ class RouterTests(BaseRound):
         self.assertEqual(len(combined.json()["nfsen_sources"]), 1)
         self.assertEqual(len(combined.json()["routers"]), 1)
 
+    def test_device_role_dropdown_roundtrip(self):
+        # Role (user, 2026-12-01): a device is created with a role
+        # picked from a dropdown (router/switch/firewall/ilo/monitor).
+        # The role is its own column — device_type stays the OS family
+        # ('cisco_ios') the command templates match on.
+        created = self.client.post(
+            "/api/v1/devices/create",
+            {"name": "fw-01", "mgmt_ip": "10.200.0.14", "role": "firewall"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(created.json()["role"], "firewall")
+        self.assertEqual(created.json()["device_type"], "cisco_ios")
+        defaulted = self.client.post(
+            "/api/v1/devices/create",
+            {"name": "rtr-09", "mgmt_ip": "10.200.0.19"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(defaulted.status_code, 201, defaulted.content)
+        self.assertEqual(defaulted.json()["role"], "router")
+        bad = self.client.post(
+            "/api/v1/devices/create",
+            {"name": "bad-01", "mgmt_ip": "10.200.0.21", "role": "toaster"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(bad.status_code, 400, bad.content)
+        updated = self.client.put(
+            "/api/v1/devices/%s" % created.json()["id"],
+            {"role": "switch"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.json()["role"], "switch")
+        self.assertEqual(updated.json()["device_type"], "cisco_ios")
+
     def test_create_router_rejects_bad_ip_and_destination(self):
         bad_ip = self.client.post(
             "/api/v1/devices/create",

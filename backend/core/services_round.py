@@ -752,6 +752,7 @@ def device_create_router(data, admin=None):
         uuid=uuid.uuid4().bytes,
         name=name,
         device_type="cisco_ios",
+        role=str(data.get("role") or "router"),
         ios_version=(str(data.get("ios_version") or "")[:40] or None),
         mgmt_ip=packed,
         mgmt_port=port,
@@ -760,7 +761,7 @@ def device_create_router(data, admin=None):
         updated_at=_now(),
     )
     _audit(admin, "device.created", "device", device.id,
-           after={"name": device.name, "device_type": "cisco_ios"})
+           after={"name": device.name, "device_type": "cisco_ios", "role": device.role})
     profile = None
     if any(k in data for k in (
             "model", "netflow_version", "export_destination", "sampling_rate",

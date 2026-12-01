@@ -264,11 +264,16 @@ describe('dedup-ux §7: devices CRUD + shells', () => {
   it('creates, edits, shows shells for and deletes a device', async () => {
     await renderWithTable('devices', 'devices-table')
     fireEvent.click(screen.getByTestId('device-create'))
+    // Role is a dropdown now (user, 2026-12-01): router/switch/
+    // firewall/ilo/monitor, defaulting to router.
+    expect(screen.getByTestId('device-create-role')).toHaveValue('router')
+    fireEvent.change(screen.getByTestId('device-create-role'), { target: { value: 'firewall' } })
     fireEvent.change(screen.getByTestId('device-create-hostname'), { target: { value: 'dev-test-01' } })
     fireEvent.change(screen.getByTestId('device-create-address'), { target: { value: '10.200.0.99' } })
     fireEvent.click(screen.getByTestId('device-create-submit'))
     await waitFor(() => expect(screen.getByTestId('device-notice')).toHaveTextContent('دستگاه ایجاد شد'))
     expect(screen.getByTestId('devices-table')).toHaveTextContent('dev-test-01')
+    expect(screen.getByTestId('device-edit-7').closest('tr')).toHaveTextContent('firewall')
     fireEvent.click(screen.getByTestId('device-shells-7'))
     await waitFor(() => expect(screen.getByTestId('device-shells-modal')).toBeInTheDocument())
     expect(screen.getByTestId('device-shells-content')).toHaveTextContent('AUTODS-THROTTLE')

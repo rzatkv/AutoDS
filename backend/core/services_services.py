@@ -256,6 +256,7 @@ def device_to_dict(dev):
         "id": uuid_str(dev.uuid),
         "name": dev.name,
         "device_type": dev.device_type,
+        "role": dev.role,
         # §8: the management connection type — devices are managed over SSH.
         "connection_type": "ssh",
         "ios_version": dev.ios_version,
@@ -636,6 +637,8 @@ def update_device(dev, data, admin=None):
         dev.mgmt_port = int(data["mgmt_port"])
     if "device_type" in data:
         dev.device_type = data["device_type"]
+    if "role" in data:
+        dev.role = data["role"]
     if "ios_version" in data:
         dev.ios_version = data["ios_version"]
     if "is_active" in data:
