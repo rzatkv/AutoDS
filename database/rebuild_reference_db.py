@@ -15,6 +15,27 @@ always introspects autods_dev, never the disposable autods_test. It expects:
 So this script (1) drops every table in autods_dev and loads the SQL file,
 then (2) runs `manage.py migrate django_celery_beat` so the beat tables exist.
 
+WARNING (2026-12-01, theme-persistence bug): loading the SQL alone leaves
+the database BEHIND the Django models. The SQL file is the model state at
+migrations 0001-0006, but the code is at 0022; the schema integration test
+used to skip the migration-managed tables, so the drift was invisible and
+GET/PUT /users/me/preferences 500'd with "Unknown column
+'admin_preferences.calendar_system'" — the saved theme never reached the
+server and the default theme returned after every login. After ANY rebuild,
+bring the core migrations current (the migration files are the authority;
+the tables they create already exist in the SQL-loaded schema, so most of
+them must be FAKED, and only the ones with genuinely missing effects are
+applied for real — e.g. 2026-12-01: fake 0007, apply 0008, fake 0009,
+apply 0010, fake 0011, apply 0012, apply 0013, apply 0014, fake 0015,
+fake 0016_service_statuses, apply 0016_admin_granular_permissions,
+fake 0017-0022; 0014 needs a placeholder customer_wallets table first,
+because its DeleteModel drops a table the SQL never created). The schema
+integration test now checks EVERY table against the models and fails on
+any missing column, so a stale rebuild fails the test suite instead of
+silently breaking endpoints. Always re-run the full Django suite after a
+rebuild and confirm `manage.py showmigrations core` shows no unapplied
+migrations.
+
 Usage (from the repo root, with the venv active):
     AUTODS_DB_HOST=127.0.0.1 AUTODS_DB_PORT=3306 \\
     AUTODS_DB_USER=autods_dev AUTODS_DB_PASSWORD=... \\

@@ -167,29 +167,28 @@ class SchemaDiffTests(TestCase):
         from django.db import connection
 
         problems = []
-        # Tables added by migrations after the reference DDL (0001) are
-        # not in the live autods_dev schema; they are verified by the
-        # migration chain itself, so they are skipped here.
-        migration_tables = {
-            "notification_deliveries", "admin_preferences",
-            "connected_accounts", "stored_languages", "telegram_settings",
-            "sms_settings", "webhook_settings", "social_login_settings",
-            "captcha_settings", "widget_settings",
-            # Round 3 (2026-11-30): new tables, verified by the migration
-            # chain itself, not by the reference DDL.
-            "dashboard_layouts", "device_action_shells", "traffic_packages",
-            "whmcs_module_settings", "module_logs", "traffic_records",
-            "customer_wallets", "action_logs", "sync_settings",
-            "webhook_deliveries",
-        }
+        # NOTE (2026-12-01, theme-persistence bug): the migration-managed
+        # tables used to be skipped here on the assumption that "the
+        # migration chain itself" verifies them. That assumption was
+        # false — core migrations 0007-0022 were never applied to
+        # autods_dev, so admin_preferences lacked the calendar_system
+        # column, GET/PUT /users/me/preferences 500'd, and the saved
+        # theme never reached the server. Every table is checked now.
         for model in apps.get_app_config("core").get_models():
             t = model._meta.db_table
-            if t in migration_tables:
-                continue
             self.assertIn(t, live, f"table {t} missing in live schema")
             for f in model._meta.concrete_fields:
-                if not model._meta.pk or f.column not in live[t]:
-                    # Django-added surrogate id (composite-PK workaround): skip.
+                if f.column not in live[t]:
+                    # Django-added surrogate id (composite-PK workaround):
+                    # the DDL has no such column, so only that one field
+                    # is skipped. Any other missing column is a real
+                    # drift and must fail the test.
+                    if f.auto_created and f.name == "id":
+                        continue
+                    problems.append(
+                        f"{t}.{f.column}: missing in live schema "
+                        f"(model={(f.db_type(connection) or '')!r})"
+                    )
                     continue
                 dbt = (f.db_type(connection) or "").lower()
                 lt = live[t][f.column]
@@ -212,6 +211,11 @@ class SchemaDiffTests(TestCase):
                     ok = dbt == lt or dbt == "text"
                 elif lt in ("binary(16)", "varbinary(256)", "varbinary(512)", "blob", "longblob"):
                     ok = dbt == lt or ("blob" in dbt) or dbt == lt.split("(")[0]
+                elif dbt == "integer" and base(lt) == "int":
+                    # Django IntegerField reports db_type 'integer';
+                    # MariaDB information_schema reports the column as
+                    # int(11). Same type, different spelling.
+                    ok = True
                 elif "bigint" in lt and "auto_increment" in dbt:
                     ok = base(dbt) == base(lt)
                 else:
