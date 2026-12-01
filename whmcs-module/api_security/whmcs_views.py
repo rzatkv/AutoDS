@@ -69,40 +69,76 @@ def _dispatch_provision(request, action):
         return api_error_response(e)
 
 
+# NOTE (2026-12-01): @csrf_exempt MUST stay on each of these nine
+# view functions themselves. The decorator on _dispatch_provision
+# does NOT exempt them: Django's CsrfViewMiddleware reads the
+# attribute off the URL-resolved view (whmcs_create, ...), not the
+# inner dispatcher — without it every lifecycle POST 403s live
+# ("CSRF cookie not set") even though the HMAC verification passed.
+# The Django test client does not enforce CSRF, so only a live probe
+# (or a Client(enforce_csrf_checks=True) test) catches this.
+@csrf_exempt
 def whmcs_create(request):
     return _dispatch_provision(request, "create")
 
 
+@csrf_exempt
 def whmcs_suspend(request):
     return _dispatch_provision(request, "suspend")
 
 
+@csrf_exempt
 def whmcs_unsuspend(request):
     return _dispatch_provision(request, "unsuspend")
 
 
+@csrf_exempt
 def whmcs_terminate(request):
     return _dispatch_provision(request, "terminate")
 
 
+@csrf_exempt
 def whmcs_change_package(request):
     return _dispatch_provision(request, "change_package")
 
 
+@csrf_exempt
 def whmcs_renew(request):
     return _dispatch_provision(request, "renew")
 
 
+@csrf_exempt
 def whmcs_sync(request):
     return _dispatch_provision(request, "sync")
 
 
+@csrf_exempt
 def whmcs_reset_quota(request):
     return _dispatch_provision(request, "reset_quota")
 
 
+@csrf_exempt
 def whmcs_dry_run(request):
     return _dispatch_provision(request, "dry_run")
+
+
+@require_http_methods(["GET"])
+@csrf_exempt
+def whmcs_ping(request):
+    """Connection test for the WHMCS module (TestConnection): HMAC +
+    X-API-Key verified exactly like every other /whmcs/* endpoint
+    (verify_request), so a 200 here proves the key, secret, clock
+    and signature all agree. The module reads nothing from the body
+    — any 2xx means the connection works."""
+    try:
+        verify_request(request, "GET", request.path, b"")
+        return JsonResponse({
+            "status": "ok", "service": "autods", "version": "3.0.0",
+        })
+    except AutoDSApiError as e:
+        from api_security.whmcs_verify import api_error_response
+
+        return api_error_response(e)
 
 
 def _sso_usage_auth(request, service_id: int):
@@ -111,7 +147,12 @@ def _sso_usage_auth(request, service_id: int):
     the payload dict for the usage helpers, or raises the original HMAC
     error when neither auth method works."""
     try:
-        return verify_request(request, "GET", request.path, b"")["payload"]
+        # get_full_path(), not request.path: the module signs the
+        # path WITH its query string (the client-area usage call
+        # carries ?range=), so verifying the bare path would reject
+        # it with a signature mismatch. Callers without a query
+        # string are unaffected (get_full_path() == path then).
+        return verify_request(request, "GET", request.get_full_path(), b"")["payload"]
     except AutoDSApiError as hmac_error:
         from api_security.whmcs_verify import verify_sso_bearer
         from core.models_generated import Services
@@ -533,6 +574,99 @@ def whmcs_provision(request, service_id: int):
         if info.get("idempotency"):
             store_idempotent_response(info["idempotency"], body, payload)
         return JsonResponse(payload)
+    except AutoDSApiError as e:
+        from api_security.whmcs_verify import api_error_response
+
+        return api_error_response(e)
+
+
+@require_http_methods(["POST"])
+@csrf_exempt
+def whmcs_service_shape_apply(request, service_id: int):
+    """Apply a Shape limit on the device for one WHMCS service
+    (module's AutodsShape::checkAndApply step 2, after a successful
+    shape-check). HMAC + X-API-Key verified like every other
+    /whmcs/* endpoint; the service is found by WHMCS service id,
+    like the other module routes. Body: the module's
+    {"bandwidth_mbps": <number>, "type": "input"|"output"} — the
+    panel's {"policy", "direction"} is accepted too and maps to the
+    same store. Runs through the same service layer as shape-check
+    (mock-safe: no real router exists in this environment), so a
+    limit the check already recorded as configured reports
+    already-configured instead of applying twice. Response shape is
+    the shape-check shape: {"configured", "applied", "source",
+    "policy", "direction"}."""
+    try:
+        body = _read_body(request)
+        verify_request(request, "POST", request.path, body)
+        data = json.loads(body or b"{}")
+        if not isinstance(data, dict):
+            raise AutoDSApiError(400, "body must be a JSON object")
+        from core.models_generated import Services
+        from core.services_round3 import (
+            shape_apply,
+            shape_policy_for_bandwidth,
+        )
+
+        svc = Services.objects.filter(whmcs_service_id=int(service_id)).first()
+        if svc is None:
+            raise AutoDSApiError(404, "service not found")
+        if "bandwidth_mbps" in data or "type" in data:
+            direction = str(data.get("type") or "").strip().lower()
+            try:
+                policy = shape_policy_for_bandwidth(
+                    data.get("bandwidth_mbps"), direction)
+            except ValueError as exc:
+                raise AutoDSApiError(400, str(exc))
+        else:
+            policy = str(data.get("policy") or "").strip()
+            direction = str(data.get("direction") or "").strip().lower()
+            if not policy:
+                raise AutoDSApiError(400, "policy is required")
+            if direction not in ("input", "output"):
+                raise AutoDSApiError(
+                    400, 'direction must be "input" or "output"')
+        return JsonResponse(shape_apply(svc, policy, direction))
+    except AutoDSApiError as e:
+        from api_security.whmcs_verify import api_error_response
+
+        return api_error_response(e)
+
+
+@require_http_methods(["GET"])
+@csrf_exempt
+def whmcs_service_traffic_records(request, service_id: int):
+    """Traffic records for one WHMCS service (module's
+    AutodsTrafficRecords::forService: client-area usage + purchase
+    logs). HMAC + X-API-Key verified like every other /whmcs/*
+    endpoint; the service is found by WHMCS service id. Query:
+    ?limit= (default 100, max 500) and optional ?kind=
+    (purchase|usage). Response: {"records": [...]} — the same rows
+    as the panel's /traffic/records. The module falls back to its
+    local table when this endpoint is unreachable, so a 404 here
+    only means an unknown service. NOTE: verification uses
+    get_full_path(), not request.path — the module signs the path
+    WITH its query string (?limit= is always present), so verifying
+    the bare path would reject every real call with a signature
+    mismatch."""
+    try:
+        verify_request(request, "GET", request.get_full_path(), b"")
+        from core.models_generated import Services
+        from core.services_round3 import traffic_records_for_service
+
+        svc = Services.objects.filter(whmcs_service_id=int(service_id)).first()
+        if svc is None:
+            raise AutoDSApiError(404, "service not found")
+        rows = traffic_records_for_service(svc)
+        kind = (request.GET.get("kind") or "").strip()
+        if kind:
+            rows = [r for r in rows if r.get("kind") == kind]
+        try:
+            limit = int(request.GET.get("limit", 100))
+        except (TypeError, ValueError):
+            limit = 100
+        limit = max(1, min(500, limit))
+        return JsonResponse({"records": rows[:limit]})
     except AutoDSApiError as e:
         from api_security.whmcs_verify import api_error_response
 

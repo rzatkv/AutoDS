@@ -852,10 +852,32 @@ def service_logs(service):
     return {"usage_log": usage, "purchase_log": purchase}
 
 
-def shape_check(service, policy, direction):
-    """Mock device check (the real Cisco check is out of scope for this
-    round): if the policy is not recorded as configured on the device,
-    record an applied action (ActionLog + module log category "shape")."""
+def shape_policy_for_bandwidth(bandwidth_mbps, direction):
+    """Canonical policy string for a WHMCS module Shape request
+    ({bandwidth_mbps, type}): the router service-policy the limit
+    maps to, e.g. "service-policy output 10m". Shared by the
+    shape-check and shape-apply views so both record the same
+    ActionLog detail for the same limit (that is what makes the
+    already-configured detection agree across the two calls).
+    Raises ValueError on bad input; the callers map it to their own
+    400 shape."""
+    direction = str(direction or "").strip().lower()
+    if direction not in ("input", "output"):
+        raise ValueError('direction must be "input" or "output"')
+    try:
+        mbps = float(bandwidth_mbps)
+    except (TypeError, ValueError):
+        raise ValueError("bandwidth_mbps must be a number")
+    if mbps <= 0:
+        raise ValueError("bandwidth_mbps must be positive")
+    return "service-policy %s %sm" % (direction, "%g" % mbps)
+
+
+def _shape_record(service, policy, direction):
+    """Shared mock store for shape check/apply: if the policy is
+    already recorded as configured on the device, report
+    already-configured; otherwise record the applied action
+    (ActionLog + module log category "shape") and report applied."""
     if direction not in ("input", "output"):
         raise ServicesError('direction must be "input" or "output"', 400)
     if not (policy or "").strip():
@@ -879,6 +901,24 @@ def shape_check(service, policy, direction):
         service=service)
     return {"configured": False, "applied": True, "source": "mock",
             "policy": policy, "direction": direction}
+
+
+def shape_check(service, policy, direction):
+    """Mock device check (the real Cisco check is out of scope for this
+    round): if the policy is not recorded as configured on the device,
+    record an applied action (ActionLog + module log category "shape")."""
+    return _shape_record(service, policy, direction)
+
+
+def shape_apply(service, policy, direction):
+    """Apply a Shape limit on the device (mock-safe): the same store
+    shape_check reads — if the policy is already recorded as
+    configured, report already-configured; otherwise record the
+    applied action and report applied. The real Cisco SSH apply is
+    out of scope for this round (no real router in this
+    environment); the provision flow (provision_service) is the one
+    that runs router shells."""
+    return _shape_record(service, policy, direction)
 
 
 # ---------------------------------------------------------------------------

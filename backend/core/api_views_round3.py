@@ -2,11 +2,16 @@
 WHMCS module rework + §9 items 16–18).
 
 Auth follows the established shape: SessionAuthentication (Bearer token)
-+ with_perm, per endpoint. Two exceptions: the customer usage endpoint
++ with_perm, per endpoint. Three exceptions: the customer usage endpoint
 (GET /whmcs/services/<id>/usage) also accepts the WHMCS SSO/HMAC auth
 the iframe client area already uses (the old summary shape is preserved
-when no ?range= is given), and the inbound webhook endpoint
-(POST /api/v1/webhooks/inbound) is public and HMAC-verified instead.
+when no ?range= is given), the shape-check endpoint
+(POST /whmcs/services/<id>/shape-check) also accepts the WHMCS module's
+HMAC auth (the module calls it with {bandwidth_mbps, type} and its
+WHMCS service id; without HMAC the module's check silently fell back
+to its mock and the shape-apply endpoint was never reached), and the
+inbound webhook endpoint (POST /api/v1/webhooks/inbound) is public and
+HMAC-verified instead.
 
 Customer-facing WHMCS responses NEVER include the Shape value (or any
 admin-only service field): they go through ``service_usage_points`` /
@@ -92,6 +97,7 @@ from core.services_round3 import (
     service_logs,
     service_usage_points,
     shape_check,
+    shape_policy_for_bandwidth,
     test_send_webhook,
     traffic_records_for_service,
     purchased_traffic_list,
@@ -600,8 +606,16 @@ def whmcs_service_usage(request, service_id):
     """Customer usage graph. ?range=6h|daily|2d|1m|3m returns points; with
     no range the legacy summary shape is preserved for the WHMCS iframe.
     Enforced (§9 item 18): 403 {"error": "hidden_by_admin"} when the admin
-    turned the usage graph off. No Shape data in any response."""
+    turned the usage graph off. No Shape data in any response.
+    The WHMCS module calls this endpoint with its WHMCS service id,
+    which _resolve_service does not know (UUID / DB id / public id
+    only) — so a numeric id that resolves nothing falls back to a
+    whmcs_service_id lookup. Panel callers are unaffected: the
+    fallback only runs when the normal resolution already failed."""
     svc = _resolve_service(service_id)
+    if svc is None and str(service_id or "").strip().isdigit():
+        svc = Services.objects.filter(
+            whmcs_service_id=int(str(service_id).strip())).first()
     if svc is None:
         return _not_found("service")
     _admin_or_none, error = _whmcs_customer_auth(request, svc.id)
@@ -643,20 +657,63 @@ def whmcs_service_logs(request, service_id):
 
 @api_view(["POST"])
 @authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("services.write")])
+@permission_classes([])
 def whmcs_service_shape_check(request, service_id):
-    admin = _need_auth(request)
-    if admin is None:
-        return _unauthorized()
-    svc = _resolve_service(service_id)
+    """Shape check for one service. Two callers, both kept working:
+
+    * The panel (admin session + "services.write", {policy,
+      direction} body, service resolved by UUID / DB id / public
+      id as before).
+    * The WHMCS module (HMAC + X-API-Key, {bandwidth_mbps, type}
+      body, service resolved by WHMCS service id like the other
+      module routes). The module's check used to fail BOTH the auth
+      (admin session required) and the fields (policy/direction
+      expected) — so it silently fell back to its mock device check
+      and the shape-apply endpoint was never reached. The module
+      form maps to the same policy string shape-apply uses, so the
+      already-configured detection agrees across the two calls.
+    """
+    # HMAC first (module); any failure falls through to the admin
+    # session branch, which 401s when there is no session either.
+    hmac_ok = False
+    try:
+        from api_security.whmcs_verify import verify_request
+
+        verify_request(request, "POST", request.path, request.body or b"")
+        hmac_ok = True
+    except Exception:
+        hmac_ok = False
+    if hmac_ok:
+        try:
+            svc = Services.objects.filter(
+                whmcs_service_id=int(str(service_id).strip())).first()
+        except (TypeError, ValueError):
+            svc = None
+    else:
+        admin = _need_auth(request)
+        if admin is None:
+            return _unauthorized()
+        if not admin_has_perm(admin, "services.write"):
+            return Response({"detail": "permission denied"},
+                            status=status.HTTP_403_FORBIDDEN)
+        svc = _resolve_service(service_id)
     if svc is None:
         return _not_found("service")
-    ser = ShapeCheckSerializer(data=request.data)
-    ser.is_valid(raise_exception=True)
+    data = request.data if isinstance(request.data, dict) else {}
+    if "bandwidth_mbps" in data or "type" in data:
+        direction = str(data.get("type") or "").strip().lower()
+        try:
+            policy = shape_policy_for_bandwidth(
+                data.get("bandwidth_mbps"), direction)
+        except ValueError as exc:
+            return _err(ServicesError(str(exc), 400))
+    else:
+        ser = ShapeCheckSerializer(data=data)
+        ser.is_valid(raise_exception=True)
+        policy = ser.validated_data["policy"]
+        direction = ser.validated_data["direction"]
     try:
-        return Response(shape_check(
-            svc, ser.validated_data["policy"],
-            ser.validated_data["direction"]))
+        return Response(shape_check(svc, policy, direction))
     except ServicesError as exc:
         return _err(exc)
 

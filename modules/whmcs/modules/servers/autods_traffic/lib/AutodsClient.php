@@ -6,6 +6,10 @@
  *  - The API secret is NEVER logged, never sent in a URL, and never embedded in a
  *    query string. It is used only as the HMAC-SHA256 key.
  *  - Every request carries:
+ *      X-API-Key           API key id (ak_…) from module settings
+ *                          (autods_api_key_id) — the backend looks the HMAC
+ *                          secret up by this id; the server username is NOT
+ *                          the key id
  *      X-AutoDS-Timestamp  seconds since epoch
  *      X-AutoDS-Nonce      32 hex chars, unique per request
  *      X-AutoDS-Signature  HMAC-SHA256(secret, method|path|timestamp|nonce|sha256(body))
@@ -19,6 +23,7 @@ class AutodsClient
     private string $host;
     private int $port;
     private string $secret;      // server-side only, never logged
+    private string $apiKeyId;    // API key id (ak_…), identifier only — never logged
     private string $pathPrefix;
     private int $timeoutSeconds;
 
@@ -29,12 +34,14 @@ class AutodsClient
         string $apiUser,
         string $apiSecret,
         string $accessHash = "",
-        int $timeoutSeconds = 20
+        int $timeoutSeconds = 20,
+        string $apiKeyId = ""
     ) {
         $this->scheme = $scheme;
         $this->host = $host;
         $this->port = $port;
         $this->secret = $apiSecret;
+        $this->apiKeyId = trim($apiKeyId);
         // accessHash may carry an optional base path prefix; keep, sanitized.
         $this->pathPrefix = trim(str_replace("\n", "", $accessHash), "/ \t\r");
         $this->timeoutSeconds = $timeoutSeconds;
@@ -42,6 +49,12 @@ class AutodsClient
 
     public function call(string $method, string $path, ?array $payload = null, ?string $idempotencyKey = null, ?int $timeoutOverride = null): array
     {
+        if ($this->apiKeyId === "") {
+            // Fail closed: without the key id the backend answers 401
+            // ("missing authentication headers"), so never send a call
+            // that is guaranteed to fail — tell the admin what is missing.
+            throw new \RuntimeException("AutoDS API key id (autods_api_key_id) is not configured in module settings — set it before the module can call the AutoDS API");
+        }
         $method = strtoupper($method);
         $path = "/" . ltrim($this->pathPrefix . "/" . ltrim($path, "/"), "/");
         $body = $payload !== null ? json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : "";
@@ -53,6 +66,7 @@ class AutodsClient
         $headers = [
             "Content-Type: application/json",
             "Accept: application/json",
+            "X-API-Key: {$this->apiKeyId}",
             "X-AutoDS-Timestamp: {$timestamp}",
             "X-AutoDS-Nonce: {$nonce}",
             "X-AutoDS-Signature: {$signature}",
@@ -123,5 +137,28 @@ class AutodsClient
         ]));
         ksort($relevant);
         return hash("sha256", $action . "|" . $serviceId . "|" . json_encode($relevant));
+    }
+
+    /**
+     * Map a WHMCS lifecycle action name to its AutoDS API route segment.
+     *
+     * The backend routes use hyphens (change-package, reset-quota,
+     * dry-run) while the WHMCS action names use underscores — the module
+     * used to concatenate the raw action name into the URL, so the three
+     * multi-word actions 404'd. Single-word actions (create, suspend,
+     * unsuspend, terminate, renew, sync) are identical on both sides and
+     * pass through unchanged. The idempotency key is ALWAYS computed
+     * from the original underscore action name (see idempotencyKey),
+     * so this mapping changes no retry semantics. Shared by
+     * autods_traffic_run_action() and AutodsOutbox::flushDue().
+     */
+    public static function apiActionPath(string $action): string
+    {
+        static $map = [
+            "change_package" => "change-package",
+            "reset_quota" => "reset-quota",
+            "dry_run" => "dry-run",
+        ];
+        return $map[$action] ?? $action;
     }
 }

@@ -14,6 +14,9 @@ urlpatterns = [
     path("whmcs/sync", w.whmcs_sync, name="whmcs-sync"),
     path("whmcs/reset-quota", w.whmcs_reset_quota, name="whmcs-reset-quota"),
     path("whmcs/dry-run", w.whmcs_dry_run, name="whmcs-dry-run"),
+    # Connection test for the WHMCS module (TestConnection): HMAC +
+    # X-API-Key verified like the lifecycle endpoints above.
+    path("whmcs/ping", w.whmcs_ping, name="whmcs-ping"),
     # WHMCS SSO token exchange (iframe single-sign-on). The token itself is
     # the authentication, so no HMAC headers are required here.
     path("whmcs/sso", w.whmcs_sso, name="whmcs-sso"),
@@ -39,4 +42,12 @@ urlpatterns = [
          w.whmcs_service_admin, name="whmcs-service-admin"),
     path("whmcs/services/<int:service_id>/provision",
          w.whmcs_provision, name="whmcs-service-provision"),
+    # Module Shape apply + per-service traffic records (2026-12-01):
+    # the module calls these, HMAC-verified like the other module
+    # routes; the service is found by WHMCS service id.
+    path("whmcs/services/<int:service_id>/shape-apply",
+         w.whmcs_service_shape_apply, name="whmcs-service-shape-apply"),
+    path("whmcs/services/<int:service_id>/traffic-records",
+         w.whmcs_service_traffic_records,
+         name="whmcs-service-traffic-records"),
 ]

@@ -71,7 +71,32 @@ nothing is ever reported as done while AutoDS has not confirmed it.
 
 | Field | What it is |
 |---|---|
-| Panel URL | Same panel base URL as above, for the admin panel page (`action=panel`). Leave empty to derive it from the first active AutoDS server record. |
+| Panel URL | Same panel base URL as above, for the admin panel page (`action=panel`). Leave empty to derive it from the AutoDS API base URL in module settings. |
+| API base URL (`autods_api_base_url`) | AutoDS API base URL, e.g. `https://autods.example.com` — set on the addon **Settings** page (`addonmodules.php?module=autods_addon&action=settings`). The `/api/v1` prefix is added by the module. |
+| API secret (`autods_api_secret`) | Shared HMAC secret for the AutoDS API — set on the addon **Settings** page. Never displayed back (password field; leaving it empty keeps the stored secret). |
+| API key id (`autods_api_key_id`) | API key id (`ak_…`) issued in the AutoDS panel, sent as the `X-API-Key` header on every API call; the backend looks the HMAC secret up by this id — set on the addon **Settings** page. |
+
+#### API connection — the Settings page (required before first use)
+
+The three connection values above are the **only** way the module talks
+to the AutoDS API (provisioning module, DailyCronJob outbox flush,
+addon client, admin panel SSO, webhook sender/receiver). They live in
+the module-owned table `mod_autods_settings` — never in the WHMCS
+server record — and until all three are set on the addon **Settings**
+page the module cannot call the API at all:
+
+- provisioning (`autods_traffic`) throws a clear "missing key" message
+  (fail closed, the event is queued in the outbox for the cron flush);
+- the DailyCronJob hook logs-and-skips;
+- `autods_addon_client()` returns null, so the addon panel SSO is
+  unavailable and service-group pushes are saved locally only.
+
+The Settings page shows a set/unset status for each value (base URL and
+key id are shown; the secret is shown only as set/not set, never its
+value). Saving is all-or-nothing: the base URL must be a valid http(s)
+URL with a host, the key id must start with `ak_`, and a secret is
+required when none is stored yet — on any invalid input nothing is
+saved and a clear error is shown.
 
 ## Panel domain — keep the two settings in sync
 
@@ -133,7 +158,7 @@ AutoDS side, and the module side follows it via its own Panel URL setting.
 | Daily cron (`DailyCronJob` hook) | Flushes due outbox rows (exponential backoff, max 6 attempts) |
 
 If AutoDS is unreachable, the action fails **and** the event is queued in
-the local outbox table (`tblautods_outbox`, created on addon activation;
+the local outbox table (`mod_autods_outbox`, created on addon activation;
 kept on deactivation). Every request carries a deterministic
 Idempotency-Key (action + service id + payload hash), so no action can
 run twice — a retried event is deduplicated by AutoDS.
@@ -183,7 +208,7 @@ Direction naming: the brief labels the directions from the **AutoDS** side (Auto
 
 - AutoDS POSTs per-service/per-customer usage every N minutes (default **5**, changeable in Settings, 1–60 — the interval is set on the addon **Webhooks** page and must match the AutoDS-side setting) to the receiver URL — copy it from the Webhooks page:
   `{whmcs_url}/modules/addons/autods_addon/webhook.php`
-- **Signing — exactly like the existing WHMCS API** (`whmcs_verify.py`, `lib/AutodsClient.php`): headers `X-AutoDS-Timestamp`, `X-AutoDS-Nonce`, `X-AutoDS-Signature` (lowercase hex HMAC-SHA256); signature = `HMAC-SHA256(secret, "POST|<path>|<timestamp>|<nonce>|<sha256(body)>")` where `<path>` is the request path (e.g. `/modules/addons/autods_addon/webhook.php`, no query string). Timestamp within ±300 s, nonce ≥ 16 chars and never seen in the last 10 minutes (replay rejected), optional `Idempotency-Key` (same key + same body returns the original 200; same key + different body is a 409). The secret is the module API secret from the AutoDS server record.
+- **Signing — exactly like the existing WHMCS API** (`whmcs_verify.py`, `lib/AutodsClient.php`): headers `X-AutoDS-Timestamp`, `X-AutoDS-Nonce`, `X-AutoDS-Signature` (lowercase hex HMAC-SHA256); signature = `HMAC-SHA256(secret, "POST|<path>|<timestamp>|<nonce>|<sha256(body)>")` where `<path>` is the request path (e.g. `/modules/addons/autods_addon/webhook.php`, no query string). Timestamp within ±300 s, nonce ≥ 16 chars and never seen in the last 10 minutes (replay rejected), optional `Idempotency-Key` (same key + same body returns the original 200; same key + different body is a 409). The secret is the module API secret from module settings (autods_api_secret).
 - **Fail closed:** any verification failure rejects the payload (401/403/409) and stores nothing; the failure is logged under category `webhook` as an error. Incoming pushes can be disabled altogether on the Webhooks page (then the endpoint answers 503).
 - **Accepted payload (JSON body):**
   ```
@@ -204,9 +229,9 @@ Direction naming: the brief labels the directions from the **AutoDS** side (Auto
 
 ### Outgoing — WHMCS → AutoDS event push (brief §9.17b)
 
-- On these WHMCS events the module POSTs to the AutoDS inbound endpoint `POST /api/v1/webhooks/inbound` (full URL configured on the addon **Webhooks** page; empty = derived from the first active AutoDS server record as `{scheme}://{host}[:port]/api/v1/webhooks/inbound`):
+- On these WHMCS events the module POSTs to the AutoDS inbound endpoint `POST /api/v1/webhooks/inbound` (full URL configured on the addon **Webhooks** page; empty = derived from the AutoDS API base URL in module settings as `{base_url}/api/v1/webhooks/inbound`):
   `service_purchased` (AfterModuleCreate), `service_cancelled` (AfterModuleTerminate), `service_suspended` (AfterModuleSuspend), `client_updated` (ClientEdit).
-- **Signing — same scheme as the existing WHMCS API signing:** `X-AutoDS-Timestamp` / `X-AutoDS-Nonce` / `X-AutoDS-Signature` over `POST|<path>|<timestamp>|<nonce>|<sha256(body)>`, plus `X-API-Key` (server username) and an `Idempotency-Key`. The secret is the module API secret from the server record, unless the admin sets an override on the Webhooks page (empty = use the server secret, recommended — WHMCS stores it encrypted).
+- **Signing — same scheme as the existing WHMCS API signing:** `X-AutoDS-Timestamp` / `X-AutoDS-Nonce` / `X-AutoDS-Signature` over `POST|<path>|<timestamp>|<nonce>|<sha256(body)>`, plus an `Idempotency-Key`. The secret is the module API secret from module settings (autods_api_secret), unless the admin sets an override on the Webhooks page (empty = use the module API secret).
 - **Settings (addon Webhooks page):** overall enable/disable (default off), endpoint URL, secret override, per-event enable toggles, and a **test-send** button (sends `webhook.test`).
 - **Delivery:** up to 3 attempts with 1 s / 2 s backoff. A failed send never breaks the hook that triggered it.
 - **Event payload (JSON body):**
@@ -261,7 +286,7 @@ token = base64url(JSON {cid, sid, exp}) "." lowercase-hex HMAC-SHA256(secret, pa
 | `sid` | WHMCS service id |
 | `exp` | Unix timestamp, now + 300 seconds (5 minutes) |
 
-- The secret is the module's API secret from the WHMCS server record —
+- The secret is the module's API secret from module settings (autods_api_secret) —
   the **same secret** as the HMAC API auth (`AutodsClient`). It is used
   only as the HMAC key; it is never logged, never embedded in the page,
   and never sent except inside the token signature (which cannot be
@@ -278,6 +303,7 @@ token = base64url(JSON {cid, sid, exp}) "." lowercase-hex HMAC-SHA256(secret, pa
 
 Every API request carries:
 
+- `X-API-Key` — the API key id (`ak_…`), set in module settings (`autods_api_key_id`); the backend looks the HMAC secret up by this id. The server username is NOT the key id.
 - `X-AutoDS-Timestamp` — seconds since epoch
 - `X-AutoDS-Nonce` — 32 hex chars, unique per request
 - `X-AutoDS-Signature` — `HMAC-SHA256(secret, METHOD|path|timestamp|nonce|sha256(body))`
@@ -294,7 +320,7 @@ part of the body or the URL. All log output goes through `lib/Redact.php`
 | Controller | `autods_traffic.php` | WHMCS entry points: lifecycle handlers, `ConfigOptions`, `TestConnection`, `ClientArea` (iframe), SSO functions, admin/client buttons |
 | Model | `lib/AutodsClient.php` | HTTP only: HMAC signing, TLS verified, idempotency keys |
 | Model | `lib/Mapper.php` | WHMCS `$params` → AutoDS payload (create is identity-only) |
-| Model | `lib/Outbox.php` | Durable local queue (`tblautods_outbox`) + flush with backoff |
+| Model | `lib/Outbox.php` | Durable local queue (`mod_autods_outbox`) + flush with backoff |
 | Model | `lib/Redact.php` | Masking for logs / errors / UI |
 | Model | `lib/SsoToken.php` | SSO token minting + panel-URL resolution |
 | Model | `lib/ServiceRecords.php` | Service records (`mod_autods_service_records`, ADS-SRV-YYYY-NNNNNN) |
@@ -320,7 +346,7 @@ part of the body or the URL. All log output goes through `lib/Redact.php`
 
 - WHMCS 8.x (server module API v1.1).
 - PHP with the cURL extension.
-- A reachable AutoDS instance (API + panel) and the module API secret.
+- A reachable AutoDS instance (API + panel) and the module API secret + API key id (`autods_api_secret` / `autods_api_key_id`).
 - The AutoDS backend must accept the identity-only create payload and
   must implement `POST /api/v1/whmcs/sso` per the token contract above.
 
@@ -418,8 +444,14 @@ file was verified with a manual brace/paren/bracket balance check instead
 
 ## Updates
 
+### 2026-12-01 WHMCS module ↔ backend endpoint-mismatch fixes
+- Lifecycle actions now call the backend's hyphenated routes (`change-package`, `reset-quota`, `dry-run`): `AutodsClient::apiActionPath()` maps the WHMCS underscore action names to the route segments in one shared place, used by both `autods_traffic_run_action()` and the outbox flush. The idempotency key is still computed from the original underscore action name, so retry semantics are unchanged. Single-word actions (`create`, `suspend`, `unsuspend`, `terminate`, `renew`, `sync`) are identical on both sides.
+- New backend endpoints the module already called: `GET /whmcs/ping` (Test Connection, HMAC-verified, returns `{"status": "ok", "service": "autods", "version": "3.0.0"}`), `POST /whmcs/services/<id>/shape-apply` (same result shape as shape-check, mock-safe), `GET /whmcs/services/<id>/traffic-records` (`?limit=`, optional `?kind=`, returns `{"records": [...]}`).
+- `POST /whmcs/services/<id>/shape-check` now accepts the module's HMAC auth and its `{bandwidth_mbps, type}` fields (plus the panel's `{policy, direction}` for the admin session) and resolves the service by WHMCS service id for module callers — before, the module's check failed auth + fields and silently fell back to its mock, so shape-apply was never reached.
+- HMAC GETs with a query string are now verified against the full path+query (the module signs path+query): this fixes `GET /whmcs/services/<id>/traffic-records?limit=…` and the client-area `…/usage?range=…` call. The usage view also resolves a numeric id that matches nothing by WHMCS service id as a fallback, so the module's usage calls (which send the WHMCS id) no longer 404.
+
 ### 2026-11-30 WHMCS module round (1.1.0)
-- Service records (`mod_autods_service_records`, `ADS-SRV-YYYY-NNNNNN`), admin-fillable fields, Shape check + apply (`POST /whmcs/services/<id>/shape-check` / `shape-apply`; mockable device check while the backend endpoint lands), packages + 10% VAT + admin-chosen currency (تومان/ریال, no default), wallet-only purchase with explicit confirmation and exact top-up message, native client view with 5-range usage graph + usage/purchase logs + fa/en status, Shape never rendered client-side (grep-verified).
+- Service records (`mod_autods_service_records`, `ADS-SRV-YYYY-NNNNNN`), admin-fillable fields, Shape check + apply (`POST /whmcs/services/<id>/shape-check` / `shape-apply`; the mockable device check is now only the fallback when the backend is unreachable), packages + 10% VAT + admin-chosen currency (تومان/ریال, no default), wallet-only purchase with explicit confirmation and exact top-up message, native client view with 5-range usage graph + usage/purchase logs + fa/en status, Shape never rendered client-side (grep-verified).
 - Categorized logs (purchases, usage, shape, wallet, actions, errors, webhook) in the addon Logs page, AutoDS glass design.
 - Customer-visibility toggles (show usage graph / usage log / purchase log, defaults ON) in the addon settings; when OFF the section is absent from the client page and its data is not sent (flags read from `GET /whmcs/module/settings`, local settings fallback).
 - Webhooks both directions: incoming AutoDS → WHMCS usage push receiver (`modules/addons/autods_addon/webhook.php`, HMAC verified exactly like the WHMCS API, fail closed, 5-min default interval changeable 1–60) and outgoing WHMCS → AutoDS event pushes (`POST /api/v1/webhooks/inbound`: service_purchased / service_cancelled / service_suspended / client_updated, HMAC-signed, 3 attempts, per-event toggles, test send), with a delivery log for both directions.

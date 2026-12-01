@@ -33,8 +33,6 @@ if (!defined("WHMCS")) {
     die("This file cannot be accessed directly");
 }
 
-use WHMCS\Database\Capsule;
-
 require_once __DIR__ . "/lib/AutodsClient.php";
 require_once __DIR__ . "/lib/Outbox.php";
 require_once __DIR__ . "/lib/Mapper.php";
@@ -152,6 +150,9 @@ function autods_traffic_ConfigOptions()
 /**
  * Build the AutoDS client from $params (server credentials come from the
  * WHMCS server record; the API secret is stored server-side only).
+ * The API key id (X-API-Key) comes from module settings
+ * (autods_api_key_id), not from $params — the server username is not
+ * the key id.
  */
 function autods_traffic_client(array $params): \AutodsClient
 {
@@ -161,7 +162,8 @@ function autods_traffic_client(array $params): \AutodsClient
         (int)($params["serverport"] ?? 443),
         $params["serverusername"] ?? "",
         $params["serverpassword"] ?? "",  // API secret (WHMCS field), never logged
-        $params["serveraccesshash"] ?? ""  // optional path prefix
+        $params["serveraccesshash"] ?? "",  // optional path prefix
+        AutodsModuleSettings::getApiKeyId()  // API key id (ak_…) from module settings
     );
 }
 
@@ -178,8 +180,11 @@ function autods_traffic_run_action(string $action, array $params): string
     try {
         $payload = AutodsMapper::payloadFor($action, $params);
         $client = autods_traffic_client($params);
+        // The idempotency key is computed from the ORIGINAL underscore
+        // action name (retry semantics unchanged); only the URL segment
+        // is mapped to the backend's hyphenated route.
         $idempotencyKey = AutodsClient::idempotencyKey($action, $serviceId, $payload);
-        $client->call("POST", "/whmcs/" . $action, $payload, $idempotencyKey);
+        $client->call("POST", "/whmcs/" . AutodsClient::apiActionPath($action), $payload, $idempotencyKey);
         return "success";
     } catch (\Throwable $e) {
         // AutoDS unreachable or refused: queue for the cron flush and surface error

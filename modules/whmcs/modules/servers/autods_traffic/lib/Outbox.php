@@ -2,9 +2,12 @@
 /**
  * AutodsOutbox: local durable queue for actions that could not reach AutoDS.
  *
- * Backed by a dedicated table (tblautods_outbox) that this module creates on
- * activation. Every retry sends the same Idempotency-Key so AutoDS can dedupe
- * — a retried action can never execute twice.
+ * Backed by a dedicated table (mod_autods_outbox — renamed from
+ * tblautods_outbox per working agreement rule 7) that this module
+ * creates on activation. Existing installs are migrated by renaming
+ * the old table, so queued rows survive. Every retry sends the same
+ * Idempotency-Key so AutoDS can dedupe — a retried action can never
+ * execute twice.
  *
  * Flush triggers: DailyCronJob hook (hooks.php) and the admin "Retry queue item"
  * button. Nothing here touches WHMCS core tables.
@@ -13,18 +16,34 @@ class AutodsOutbox
 {
     public static function tableName(): string
     {
-        return "tblautods_outbox";
+        return "mod_autods_outbox";
     }
+
+    /** Pre-rename table name (working agreement rule 7). */
+    public const LEGACY_TABLE = "tblautods_outbox";
 
     public static function ensureTable(): void
     {
         if (!class_exists("Capsule")) {
             return;
         }
-        if (\WHMCS\Database\Capsule::schema()->hasTable(self::tableName())) {
+        $schema = \WHMCS\Database\Capsule::schema();
+        if ($schema->hasTable(self::tableName())) {
             return;
         }
-        \WHMCS\Database\Capsule::schema()->create(self::tableName(), function ($table) {
+        // Rule 7 rename: move the existing queue (with its rows) from the
+        // old name instead of starting an empty queue. If the rename
+        // fails, fall through to creating an empty table (old rows stay
+        // in the legacy table, nothing is lost).
+        if ($schema->hasTable(self::LEGACY_TABLE)) {
+            try {
+                $schema->rename(self::LEGACY_TABLE, self::tableName());
+                return;
+            } catch (\Throwable $ignored) {
+                // fall through to create
+            }
+        }
+        $schema->create(self::tableName(), function ($table) {
             $table->increments("id");
             $table->string("action", 40);
             $table->unsignedInteger("serviceid");
@@ -131,7 +150,10 @@ class AutodsOutbox
             try {
                 $client->call(
                     "POST",
-                    "/whmcs/" . $row->action,
+                    // The stored row keeps the WHMCS underscore action
+                    // name (and its idempotency key); only the URL
+                    // segment is mapped to the hyphenated backend route.
+                    "/whmcs/" . AutodsClient::apiActionPath($row->action),
                     json_decode($row->payload_json, true),
                     $row->idempotency_key
                 );
