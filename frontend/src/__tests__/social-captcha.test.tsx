@@ -25,6 +25,12 @@ function enableCustomCaptcha() {
   mockGet('/settings/captcha/update', { enabled: true, provider: 'custom', custom_models: ['math'] })
 }
 
+function disableCaptcha() {
+  // Captcha is ON by default (custom): tests asserting "no challenge"
+  // must turn it off first.
+  mockGet('/settings/captcha/update', { enabled: false, provider: 'off', custom_models: [] })
+}
+
 function solveQuestion(text: string): string {
   const m = text.match(/(\d+)\s*([+-])\s*(\d+)\s*=\s*\?/)
   if (!m) throw new Error(`unparsable challenge: ${text}`)
@@ -35,6 +41,7 @@ function solveQuestion(text: string): string {
 
 describe('social login on the login page (GAP 1)', () => {
   it('shows Telegram + Google buttons in demo mode and no captcha when disabled', async () => {
+    disableCaptcha()
     renderLogin()
     await waitFor(() => expect(screen.getByTestId('login-social-telegram')).toBeInTheDocument())
     expect(screen.getByTestId('login-social-google')).toBeInTheDocument()
@@ -111,6 +118,7 @@ describe('captcha on the login page (GAP 2)', () => {
   })
 
   it('shows no challenge when captcha is disabled', async () => {
+    disableCaptcha()
     renderLogin()
     await waitFor(() => expect(screen.getByTestId('login-social-telegram')).toBeInTheDocument())
     expect(screen.queryByTestId('login-captcha')).not.toBeInTheDocument()

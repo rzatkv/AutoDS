@@ -15,7 +15,7 @@ import sys
 import uuid
 from datetime import date, datetime, timezone as dt_timezone
 
-from core.tests.helpers import ensure_test_env, uuid_str  # noqa: E402
+from core.tests.helpers import ensure_test_env, solve_captcha, uuid_str  # noqa: E402
 
 ensure_test_env()
 
@@ -77,9 +77,14 @@ def grant_all(role):
 
 def login_json(username, password):
     client = Client()
+    payload = {"identifier": username, "password": password}
+    # Captcha is ON by default: solve it like the login page does.
+    solved = solve_captcha(client)
+    if solved:
+        payload["captcha_challenge_id"], payload["captcha_answer"] = solved
     return client.post(
         "/api/v1/auth/login",
-        {"identifier": username, "password": password},
+        payload,
         content_type="application/json",
     )
 

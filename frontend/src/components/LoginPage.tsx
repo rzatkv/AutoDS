@@ -232,7 +232,8 @@ export function LoginPage() {
   const googleContainerRef = useRef<HTMLDivElement | null>(null)
   // GAP 2 — captcha (public config; the server is the authority and
   // refuses the login when the challenge is missing/wrong, even if
-  // this page is bypassed). Default OFF: no config means no challenge.
+  // this page is bypassed). Default ON with the custom captcha: no
+  // config means no challenge.
   const [captchaConfig, setCaptchaConfig] = useState<CaptchaConfig | null>(null)
   const [captchaChallenge, setCaptchaChallenge] = useState<CaptchaChallenge | null>(null)
   const [captchaAnswer, setCaptchaAnswer] = useState('')

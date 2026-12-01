@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { resetMockTwoFa } from '../mockData'
 import { DEMO_EMAIL, DEMO_PASSWORD } from '../components/LoginPage'
+import { solveLoginCaptcha } from './login-helpers'
 
 // Live layer: stubbed like frontend.test.tsx — the real hook polls
 // every 5s, which would make dashboard assertions flaky.
@@ -32,6 +33,7 @@ function goTo(route: string) {
 
 async function loginDemo() {
   renderDemo('login')
+  await solveLoginCaptcha()
   fireEvent.click(screen.getByTestId('login-submit'))
   await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
 }
@@ -122,6 +124,7 @@ describe('login second step (demo, 2FA on)', () => {
     // shows the form even while authenticated).
     goTo('login')
     await waitFor(() => expect(screen.getByTestId('login-username')).toHaveValue(DEMO_EMAIL))
+    await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('login-2fa-step')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('login-2fa-code'), { target: { value: '123456' } })
@@ -143,6 +146,7 @@ describe('login second step (demo, 2FA on)', () => {
     fireEvent.click(screen.getByTestId('twofa-codes-saved'))
     goTo('login')
     await waitFor(() => expect(screen.getByTestId('login-username')).toHaveValue(DEMO_EMAIL))
+    await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('login-2fa-step')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('login-2fa-toggle'))

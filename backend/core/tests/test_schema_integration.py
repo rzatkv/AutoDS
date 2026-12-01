@@ -139,8 +139,10 @@ class ModelCountTests(TestCase):
         # 2026-11-30 round 3 (dashboard_layouts, device_action_shells,
         # traffic_packages, whmcs_module_settings, module_logs,
         # traffic_records, customer_wallets, action_logs, sync_settings,
-        # webhook_deliveries).
-        self.assertEqual(len(models), 75)
+        # webhook_deliveries); -1 for the 2026-12-01 price-removal round,
+        # which deleted the CustomerWallet model (migration 0014: money
+        # lives only in WHMCS, never in the panel).
+        self.assertEqual(len(models), 74)
 
     def test_admin_is_single_auth_model(self):
         model = apps.get_model("core", "Admin")

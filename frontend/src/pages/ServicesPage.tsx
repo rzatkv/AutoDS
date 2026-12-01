@@ -7,6 +7,7 @@ import { type ServiceItem } from '../mockData'
 import { usedPercentOf } from '../mockData'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+import { Plus } from 'lucide-react'
 
 
 type ServiceForm = {
@@ -208,7 +209,7 @@ export function ServicesPage() {
           {!ssoService && (
             <>
               <button data-testid="service-create" type="button" onClick={() => setCreateOpen(true)}
-                className="btn-primary">{t(lang, 'newService')}</button>
+                className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'newService')}</button>
               <button data-testid="service-manual-create" type="button"
                 onClick={() => { setManualForm(emptyForm()); setManualOpen(true) }}
                 className="btn-ghost">{t(lang, 'manualService')}</button>

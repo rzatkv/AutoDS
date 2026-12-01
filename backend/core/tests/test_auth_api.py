@@ -13,7 +13,7 @@ os_import_done = None
 import os
 import sys
 
-from core.tests.helpers import ensure_test_env  # noqa: E402
+from core.tests.helpers import ensure_test_env, solve_captcha  # noqa: E402
 
 ensure_test_env()
 
@@ -59,9 +59,13 @@ def grant_permission_to_role(role, code):
 
 def login_json(identifier, password):
     c = Client()
-    r = c.post("/api/v1/auth/login",
-               {"identifier": identifier, "password": password},
-               content_type="application/json")
+    payload = {"identifier": identifier, "password": password}
+    # Captcha is ON by default (custom, offline): solve it like the
+    # login page does, otherwise every login is refused.
+    solved = solve_captcha(c)
+    if solved:
+        payload["captcha_challenge_id"], payload["captcha_answer"] = solved
+    r = c.post("/api/v1/auth/login", payload, content_type="application/json")
     return c, r
 
 

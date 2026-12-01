@@ -31,7 +31,6 @@ from django.utils import timezone
 from core.crypto import encrypt
 from core.models import (
     ActionLog,
-    CustomerWallet,
     DashboardLayout,
     ModuleLog,
     NotificationDelivery,
@@ -169,24 +168,12 @@ class BaseRound3(TestCase):
             policy_id=cls.policy, scope="service",
             scope_id=cls.pull_service.id, priority=1)
         cls.package = TrafficPackage.objects.create(
-            name="10TB", traffic_bytes=10 * 1024 ** 4, amount=100000,
-            currency="toman", vat_included=False, active=True)
-        cls.package_vat_incl = TrafficPackage.objects.create(
-            name="5TB", traffic_bytes=5 * 1024 ** 4, amount=50000,
-            currency="toman", vat_included=True, active=True)
-        CustomerWallet.objects.create(
-            customer=cls.customer, balance=50000, currency="toman")
+            name="10TB", traffic_bytes=10 * 1024 ** 4, active=True)
+        cls.package_second = TrafficPackage.objects.create(
+            name="5TB", traffic_bytes=5 * 1024 ** 4, active=True)
 
     def svc_uuid(self, svc):
         return uuid_str(svc.uuid)
-
-    def set_module_settings(self, **kwargs):
-        payload = {"currency": "toman", "vat_enabled": True, "vat_percent": 10}
-        payload.update(kwargs)
-        resp = self.client.put("/api/v1/whmcs/module/settings", payload,
-                               content_type="application/json")
-        self.assertEqual(resp.status_code, 200, resp.content)
-        return resp.json()
 
     def set_webhooks(self, outbound=None, inbound=None):
         payload = {}
@@ -252,12 +239,10 @@ class DashboardTests(BaseRound3):
     def test_last_activated_packages(self):
         first = TrafficRecord.objects.create(
             service=self.service, package=self.package,
-            bytes=10 * 1024 ** 4, amount=100000, currency="toman",
-            kind="purchase")
+            bytes=10 * 1024 ** 4, kind="purchase")
         second = TrafficRecord.objects.create(
-            service=self.pending, package=self.package_vat_incl,
-            bytes=5 * 1024 ** 4, amount=50000, currency="toman",
-            kind="purchase")
+            service=self.pending, package=self.package_second,
+            bytes=5 * 1024 ** 4, kind="purchase")
         TrafficRecord.objects.filter(id=first.id).update(
             created_at=datetime(2026, 11, 29, tzinfo=dt_timezone.utc))
         TrafficRecord.objects.filter(id=second.id).update(
@@ -268,7 +253,9 @@ class DashboardTests(BaseRound3):
         self.assertEqual(rows[0]["id"], second.id)
         self.assertEqual(rows[0]["name"], "5TB")
         self.assertEqual(rows[0]["service_public_id"], "ADS-SRV-2026-840003")
-        self.assertEqual(rows[0]["amount"], 50000)
+        # No money anywhere in the panel: no amount/currency keys.
+        self.assertNotIn("amount", rows[0])
+        self.assertNotIn("currency", rows[0])
 
     def test_hourly_traffic_hours_00_to_now(self):
         now = timezone.localtime(timezone.now())
@@ -540,11 +527,10 @@ class TrafficTests(BaseRound3):
     def test_purchased_and_records(self):
         TrafficRecord.objects.create(
             service=self.service, package=self.package,
-            bytes=10 * 1024 ** 4, amount=100000, currency="toman",
-            kind="purchase")
+            bytes=10 * 1024 ** 4, kind="purchase")
         TrafficRecord.objects.create(
             service=self.service, package=None, bytes=12345,
-            amount=None, currency=None, kind="usage")
+            kind="usage")
         purchased = self.client.get("/api/v1/traffic/purchased")
         self.assertEqual(purchased.status_code, 200, purchased.content)
         items = purchased.json()["items"]
@@ -564,20 +550,23 @@ class PackageTests(BaseRound3):
 
     def test_package_crud(self):
         resp = self.client.post("/api/v1/whmcs/module/packages", {
-            "name": "20TB", "traffic_bytes": 20 * 1024 ** 4, "amount": 200000,
-            "currency": "rial", "vat_included": True, "active": True,
+            "name": "20TB", "traffic_bytes": 20 * 1024 ** 4, "active": True,
         }, content_type="application/json")
         self.assertEqual(resp.status_code, 201, resp.content)
         pkg_id = resp.json()["id"]
-        self.assertEqual(resp.json()["currency"], "rial")
+        # No money in the panel: the package carries traffic volume only.
+        self.assertNotIn("amount", resp.json())
+        self.assertNotIn("currency", resp.json())
+        self.assertNotIn("vat_included", resp.json())
         bad = self.client.post("/api/v1/whmcs/module/packages", {
-            "name": "bad", "traffic_bytes": 0, "amount": 1,
+            "name": "bad", "traffic_bytes": 0,
         }, content_type="application/json")
         self.assertEqual(bad.status_code, 400, bad.content)
         upd = self.client.put(
-            "/api/v1/whmcs/module/packages/%d" % pkg_id, {"amount": 210000},
+            "/api/v1/whmcs/module/packages/%d" % pkg_id,
+            {"traffic_bytes": 21 * 1024 ** 4},
             content_type="application/json")
-        self.assertEqual(upd.json()["amount"], 210000)
+        self.assertEqual(upd.json()["traffic_bytes"], 21 * 1024 ** 4)
         gone = self.client.delete(
             "/api/v1/whmcs/module/packages/%d" % pkg_id)
         self.assertEqual(gone.status_code, 200, gone.content)
@@ -586,87 +575,50 @@ class PackageTests(BaseRound3):
                 "/api/v1/whmcs/module/packages/%d" % pkg_id).status_code, 404)
 
 
-# ------------------------------------------------------------- module: buy --
+# ------------------------------------------- module settings: no money --
 
-class PurchaseTests(BaseRound3):
+class ModuleSettingsTests(BaseRound3):
 
-    def test_module_settings_currency_null_by_default(self):
+    def test_module_settings_carry_only_visibility_flags(self):
         resp = self.client.get("/api/v1/whmcs/module/settings")
         self.assertEqual(resp.status_code, 200, resp.content)
         body = resp.json()
-        self.assertIsNone(body["currency"])
-        self.assertFalse(body["vat_enabled"])
-        self.assertEqual(body["vat_percent"], 10)
+        # Money lives ONLY in the WHMCS module: no currency/VAT keys here.
+        self.assertNotIn("currency", body)
+        self.assertNotIn("vat_enabled", body)
+        self.assertNotIn("vat_percent", body)
         self.assertTrue(body["show_usage_graph"])
         self.assertTrue(body["show_usage_log"])
         self.assertTrue(body["show_purchase_log"])
+
+    def test_module_settings_reject_money_fields(self):
+        # Money fields are dropped at the API boundary, never stored:
+        # the serializer declares only the three visibility flags and
+        # update_module_settings writes only those flags, so an unknown
+        # money key is ignored (standard DRF behaviour) rather than
+        # persisted. The contract is "no money key anywhere", not a 400.
         bad = self.client.put("/api/v1/whmcs/module/settings",
-                              {"currency": "eur"},
+                              {"currency": "eur", "vat_enabled": True,
+                               "vat_percent": 10},
                               content_type="application/json")
-        self.assertEqual(bad.status_code, 400, bad.content)
+        self.assertEqual(bad.status_code, 200, bad.content)
+        body = bad.json()
+        self.assertNotIn("currency", body)
+        self.assertNotIn("vat_enabled", body)
+        self.assertNotIn("vat_percent", body)
+        again = self.client.get("/api/v1/whmcs/module/settings")
+        self.assertEqual(again.status_code, 200, again.content)
+        self.assertNotIn("currency", again.json())
+        self.assertNotIn("vat_enabled", again.json())
+        self.assertNotIn("vat_percent", again.json())
 
-    def test_purchase_requires_confirmation(self):
-        self.set_module_settings()
-        resp = self.client.post("/api/v1/whmcs/module/purchase", {
-            "service_id": self.svc_uuid(self.pending),
-            "package_id": self.package.id, "confirmed": False,
-        }, content_type="application/json")
-        self.assertEqual(resp.status_code, 400, resp.content)
-
-    def test_purchase_currency_unset_is_400(self):
-        resp = self.client.post("/api/v1/whmcs/module/purchase", {
-            "service_id": self.svc_uuid(self.pending),
-            "package_id": self.package.id, "confirmed": True,
-        }, content_type="application/json")
-        self.assertEqual(resp.status_code, 400, resp.content)
-
-    def test_purchase_insufficient_wallet_402(self):
-        self.set_module_settings()
+    def test_panel_purchase_endpoint_is_gone(self):
+        # Purchases (wallet + VAT) happen ONLY in the WHMCS module.
         resp = self.client.post("/api/v1/whmcs/module/purchase", {
             "service_id": self.svc_uuid(self.pending),
             "package_id": self.package.id, "confirmed": True,
         }, content_type="application/json")
-        self.assertEqual(resp.status_code, 402, resp.content)
-        body = resp.json()
-        self.assertEqual(body["error"], "insufficient_wallet")
-        self.assertEqual(body["required_amount"], 110000)  # 100000 + 10% VAT
-        self.assertEqual(body["currency"], "toman")
-        self.assertEqual(body["shortfall"], 60000)  # 110000 - 50000 balance
-        self.assertNotIn("shaped", resp.text)
-
-    def test_purchase_success_vat_math_and_no_shape(self):
-        self.set_module_settings()
-        wallet = CustomerWallet.objects.get(customer=self.customer)
-        wallet.balance = 200000
-        wallet.save()
-        resp = self.client.post("/api/v1/whmcs/module/purchase", {
-            "service_id": self.svc_uuid(self.pending),
-            "package_id": self.package.id, "confirmed": True,
-        }, content_type="application/json")
-        self.assertEqual(resp.status_code, 200, resp.content)
-        body = resp.json()
-        self.assertEqual(body["charged_amount"], 110000)
-        self.assertEqual(body["currency"], "toman")
-        self.assertEqual(body["wallet_balance"], 90000)
-        self.assertEqual(body["service"]["public_id"], "ADS-SRV-2026-840003")
-        self.assertEqual(body["service"]["status"], "active")
-        self.assertNotIn("shaped", resp.text)
-        self.assertNotIn("shaped_bandwidth_mbps", resp.text)
-        self.assertTrue(TrafficRecord.objects.filter(
-            service=self.pending, kind="purchase",
-            amount=110000, currency="toman").exists())
-        self.assertTrue(ModuleLog.objects.filter(
-            category="purchases",
-            service_public_id="ADS-SRV-2026-840003").exists())
-        # VAT-included package is charged flat.
-        wallet.refresh_from_db()
-        wallet.balance = 200000
-        wallet.save()
-        resp2 = self.client.post("/api/v1/whmcs/module/purchase", {
-            "service_id": self.svc_uuid(self.pending),
-            "package_id": self.package_vat_incl.id, "confirmed": True,
-        }, content_type="application/json")
-        self.assertEqual(resp2.json()["charged_amount"], 50000)
+        self.assertEqual(resp.status_code, 404, resp.content)
 
 
 class UsageTests(BaseRound3):
@@ -711,10 +663,10 @@ class UsageTests(BaseRound3):
     def test_usage_and_purchase_logs(self):
         TrafficRecord.objects.create(
             service=self.service, package=None, bytes=777,
-            amount=None, currency=None, kind="usage")
+            kind="usage")
         TrafficRecord.objects.create(
             service=self.service, package=self.package, bytes=10 * 1024 ** 4,
-            amount=110000, currency="toman", kind="purchase")
+            kind="purchase")
         resp = self.client.get(
             "/api/v1/whmcs/services/%s/logs" % self.service.id)
         self.assertEqual(resp.status_code, 200, resp.content)
@@ -1136,11 +1088,10 @@ class VisibilityToggleTests(BaseRound3):
     def _seed_logs(self):
         TrafficRecord.objects.create(
             service=self.service, package=None, bytes=777,
-            amount=None, currency=None, kind="usage")
+            kind="usage")
         TrafficRecord.objects.create(
             service=self.service, package=self.package,
-            bytes=10 * 1024 ** 4, amount=110000, currency="toman",
-            kind="purchase")
+            bytes=10 * 1024 ** 4, kind="purchase")
 
     def test_usage_graph_toggle(self):
         url = "/api/v1/whmcs/services/%s/usage?range=6h" % self.service.id

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { resetMockPassword, resetMockSecurity, resetMockTwoFa, seedMockBannedIp } from '../mockData'
 import { DEMO_EMAIL, DEMO_PASSWORD } from '../components/LoginPage'
+import { solveLoginCaptcha } from './login-helpers'
 
 // Live layer: stubbed like frontend.test.tsx — the real hook polls
 // every 5s, which would make dashboard assertions flaky.
@@ -32,6 +33,7 @@ function goTo(route: string) {
 
 async function loginDemo() {
   renderDemo('login')
+  await solveLoginCaptcha()
   fireEvent.click(screen.getByTestId('login-submit'))
   await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
 }
@@ -75,9 +77,12 @@ describe('change password (demo)', () => {
     goTo('login')
     await waitFor(() => expect(screen.getByTestId('login-password')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: DEMO_PASSWORD } })
+    await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('login-error')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'New-Password-99' } })
+    // The failed attempt consumed the challenge; the page mints a fresh one.
+    await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
   })
@@ -109,6 +114,7 @@ describe('forgot / reset password (demo)', () => {
     fireEvent.click(screen.getByTestId('reset-back-login'))
     await waitFor(() => expect(screen.getByTestId('login-form')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'Reset-Password-99' } })
+    await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
   })

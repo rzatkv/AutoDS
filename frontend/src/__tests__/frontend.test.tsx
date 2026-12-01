@@ -5,6 +5,7 @@ import { dirFor, formatBytes, t } from '../i18n'
 import { apiGet, apiPost } from '../api'
 import { mockGet, peakAnalysis, topConsumers, usedPercentOf, TOTAL_QUOTA_BYTES, TOTAL_USED_BYTES, type ServiceItem } from '../mockData'
 import { Chart } from '../components/Chart'
+import { solveLoginCaptcha } from './login-helpers'
 
 // Live layer: the real useLiveData() exists (src/live/useLiveData.ts),
 // but tests stub it (see ./live-stub.ts) — the real hook fetches
@@ -131,6 +132,7 @@ describe('user interaction', () => {
     renderRoute('login')
     fireEvent.change(screen.getByTestId('login-username'), { target: { value: 'admin' } })
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'secret' } })
+    await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
@@ -224,7 +226,9 @@ describe('language and direction', () => {
     renderAuthed('dashboard')
     fireEvent.click(screen.getByTestId('language-toggle'))
     expect(screen.getByTestId('language-option-fa')).toHaveTextContent('فارسی')
-    expect(screen.getByTestId('language-option-fa')).toHaveTextContent('✓')
+    // The active-language mark is now a lucide Check SVG, not a '✓' character.
+    expect(screen.getByTestId('language-option-fa').querySelector('svg')).not.toBeNull()
+    expect(screen.getByTestId('language-option-en').querySelector('svg')).toBeNull()
     expect(screen.getByTestId('language-option-en')).toHaveTextContent('English')
   })
 
@@ -419,6 +423,7 @@ describe('auth token and guard', () => {
     renderRoute('login')
     fireEvent.change(screen.getByTestId('login-username'), { target: { value: 'admin' } })
     fireEvent.change(screen.getByTestId('login-password'), { target: { value: 'secret' } })
+    await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     expect(window.localStorage.getItem('autods.token')).toBe('mock-token')

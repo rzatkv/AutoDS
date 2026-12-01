@@ -1,11 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  Bell, BookOpen, ChevronDown, ClipboardList, Cpu, Download, FileText,
-  Globe, History, Info, KeyRound, Layers, LayoutDashboard, LogOut, Mail,
-  Moon, Radio, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal,
-  Sun, User, Users, Wallet,
-} from 'lucide-react'
+import { Bell, BookOpen, Check, ChevronDown, ClipboardList, Cpu, Download, FileText, Globe, History, Info, KeyRound, Layers, LayoutDashboard, LogOut, Mail, Moon, Radio, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal, Sun, User, Users, Wallet, X } from 'lucide-react'
 import { useApp, type Route } from '../context'
 import { isDemoMode } from '../config'
 import { listCustomLanguages, t, type Lang, type TranslationKey } from '../i18n'
@@ -88,12 +83,20 @@ const ROUTE_ICONS: Record<Route, ReactNode> = {
 const GROUPS: NavGroup[] = [
   {
     id: 'customers', labelKey: 'navCustomers', icon: <Users size={18} />,
-    routes: ['customers', 'sent-notifications', 'purchased-traffic', 'customer-groups'],
+    routes: ['customers', 'purchased-traffic', 'customer-groups', 'sent-notifications'],
     items: [
       { route: 'customers', labelKey: 'customers' },
-      { route: 'sent-notifications', labelKey: 'sentNotifications' },
       { route: 'purchased-traffic', labelKey: 'purchasedTraffic' },
       { route: 'customer-groups', labelKey: 'customerGroups' },
+      { route: 'sent-notifications', labelKey: 'sentNotifications' },
+    ],
+  },
+  {
+    id: 'services', labelKey: 'navServicesGroup', icon: <Server size={18} />,
+    routes: ['services', 'service-groups'],
+    items: [
+      { route: 'services', labelKey: 'services' },
+      { route: 'service-groups', labelKey: 'serviceGroups' },
     ],
   },
   {
@@ -105,14 +108,6 @@ const GROUPS: NavGroup[] = [
       { route: 'nfsen', labelKey: 'sources' },
       { route: 'consumed-traffic', labelKey: 'consumedTraffic' },
       { route: 'action-logs', labelKey: 'actionLogs' },
-    ],
-  },
-  {
-    id: 'services', labelKey: 'navServicesGroup', icon: <Server size={18} />,
-    routes: ['services', 'service-groups'],
-    items: [
-      { route: 'services', labelKey: 'services' },
-      { route: 'service-groups', labelKey: 'serviceGroups' },
     ],
   },
   {
@@ -142,9 +137,9 @@ const TOP_LEVEL: NavItem[] = [
   { route: 'dashboard', labelKey: 'dashboard' },
   { route: 'settings', labelKey: 'settings' },
   { route: 'api-docs', labelKey: 'apiDocs' },
-  { route: 'about', labelKey: 'about' },
   { route: 'downloads', labelKey: 'downloads' },
   { route: 'usage-guide', labelKey: 'usageGuide' },
+  { route: 'about', labelKey: 'about' },
 ]
 
 /** Mobile bottom nav (LMP v2.3, ≤1024px only): the five most-used sections. */
@@ -229,7 +224,7 @@ export function LanguageToggle() {
               onClick={() => { setLang(option.code); setOpen(false) }}
             >
               <span className="language-menu-name">{option.name}</span>
-              <span className="language-menu-check" aria-hidden="true">{lang === option.code ? '✓' : ''}</span>
+              <span className="language-menu-check" aria-hidden="true">{lang === option.code ? <Check size={16} aria-hidden="true" /> : null}</span>
             </button>
           ))}
         </div>
@@ -373,7 +368,7 @@ export function GlobalSearch() {
             data-testid="global-search-clear"
             aria-label={t(lang, 'close')}
             onClick={() => { setQuery(''); setActive(0) }}
-          >×</button>
+          ><X size={16} aria-hidden="true" /></button>
         )}
       </div>
       {showDropdown && (
@@ -738,13 +733,15 @@ export function Layout({ children }: { children: ReactNode }) {
           aria-label={t(lang, 'close')}
           onClick={() => setSidebarOpen(false)}
         >
-          ×
+          <X size={16} aria-hidden="true" />
         </button>
         <div className="layout-brand">
           <img className="layout-brand-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
           <span className="gradient-text">{t(lang, 'appName')}</span>
         </div>
         <nav data-testid="main-nav">
+          {/* Dashboard always first, above all collapsible groups. */}
+          {navLink(TOP_LEVEL[0])}
           {GROUPS.map((group) => {
             const open = isGroupOpen(group.id)
             const active = activeGroup?.id === group.id
@@ -766,7 +763,7 @@ export function Layout({ children }: { children: ReactNode }) {
               </div>
             )
           })}
-          {TOP_LEVEL.map((item) => navLink(item))}
+          {TOP_LEVEL.slice(1).map((item) => navLink(item))}
         </nav>
       </aside>
       <div

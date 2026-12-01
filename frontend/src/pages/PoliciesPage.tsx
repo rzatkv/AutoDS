@@ -7,6 +7,7 @@ import { type ServiceItem } from '../mockData'
 import { type Row } from './shared'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+import { Plus, Trash2 } from 'lucide-react'
 
 
 type PolicyStepRow = {
@@ -287,7 +288,7 @@ export function PoliciesPage() {
                         <td>
                           <button type="button" data-testid={`step-delete-${step.id}`}
                             onClick={() => deleteStep(step.id)}
-                            className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                            className="btn-ghost btn-compact"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
                         </td>
                       </tr>
                     ))}
@@ -322,7 +323,7 @@ export function PoliciesPage() {
                 aria-label={t(lang, 'version')} />
             )}
             <button data-testid="step-add" type="button" onClick={addStep}
-              className="btn-primary">{t(lang, 'addStep')}</button>
+              className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'addStep')}</button>
           </div>
           <h3 className="chart-title">{t(lang, 'assignments')}</h3>
           <p className="settings-meta">{t(lang, 'precedenceNote')}</p>

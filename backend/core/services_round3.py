@@ -22,7 +22,6 @@ import uuid
 from datetime import timedelta, timezone as dt_timezone
 
 from django.core.cache import cache
-from django.db import transaction
 from django.utils import timezone
 
 from core.crypto import decrypt, encrypt
@@ -32,7 +31,6 @@ from core.models import (
     MODULE_LOG_CATEGORIES,
     OUTBOUND_WEBHOOK_EVENTS,
     ActionLog,
-    CustomerWallet,
     DashboardLayout,
     DeviceActionShell,
     ModuleLog,
@@ -87,17 +85,6 @@ API_KEY_SCOPES = (
 )
 
 
-class InsufficientWallet(ServicesError):
-    """402 for a wallet purchase: carries the exact amounts the customer
-    must be told (brief §9.9) so the view can return them verbatim."""
-
-    def __init__(self, required_amount, currency, shortfall):
-        super().__init__("insufficient_wallet", 402)
-        self.required_amount = int(required_amount)
-        self.currency = currency
-        self.shortfall = int(shortfall)
-
-
 # ---------------------------------------------------------------------------
 # small helpers
 # ---------------------------------------------------------------------------
@@ -130,10 +117,8 @@ def module_settings():
 
 def module_settings_out(cfg):
     return {
-        "currency": cfg.currency,
-        "vat_enabled": bool(cfg.vat_enabled),
-        "vat_percent": int(cfg.vat_percent),
         # §9 item 18: customer-visibility toggles, all default ON.
+        # Money (currency/VAT) lives ONLY in the WHMCS module, never here.
         "show_usage_graph": bool(cfg.show_usage_graph),
         "show_usage_log": bool(cfg.show_usage_log),
         "show_purchase_log": bool(cfg.show_purchase_log),
@@ -142,18 +127,6 @@ def module_settings_out(cfg):
 
 def update_module_settings(data, admin=None):
     cfg = module_settings()
-    if "currency" in data:
-        cur = data.get("currency")
-        if cur is not None and cur not in ("toman", "rial"):
-            raise ServicesError("currency must be toman or rial", 400)
-        cfg.currency = cur
-    if "vat_enabled" in data:
-        cfg.vat_enabled = bool(data["vat_enabled"])
-    if "vat_percent" in data:
-        pct = int(data["vat_percent"])
-        if pct < 0 or pct > 100:
-            raise ServicesError("vat_percent must be 0..100", 400)
-        cfg.vat_percent = pct
     for flag in ("show_usage_graph", "show_usage_log", "show_purchase_log"):
         if flag in data:
             setattr(cfg, flag, bool(data[flag]))
@@ -298,8 +271,6 @@ def last_activated_packages(limit=10):
             "name": rec.package.name if rec.package_id else (svc.package if svc else None),
             "customer": svc.customer_id.display_name if svc and svc.customer_id_id else None,
             "service_public_id": svc.public_id if svc else None,
-            "amount": rec.amount,
-            "currency": rec.currency,
             "activated_at": rec.created_at,
         })
     return rows
@@ -722,8 +693,6 @@ def traffic_record_out(rec):
         "customer": (svc.customer_id.display_name
                      if svc and svc.customer_id_id else None),
         "bytes": int(rec.bytes or 0),
-        "amount": rec.amount,
-        "currency": rec.currency,
         "kind": rec.kind,
         "created_at": rec.created_at,
     }
@@ -739,8 +708,6 @@ def purchased_traffic_list(limit=100):
             "package": out["package"],
             "customer": out["customer"],
             "service_public_id": out["service_public_id"],
-            "amount": out["amount"],
-            "currency": out["currency"],
             "purchased_at": out["created_at"],
             "status": "completed",
         })
@@ -761,9 +728,6 @@ def package_out(pkg):
         "id": pkg.id,
         "name": pkg.name,
         "traffic_bytes": int(pkg.traffic_bytes),
-        "amount": int(pkg.amount),
-        "currency": pkg.currency,
-        "vat_included": bool(pkg.vat_included),
         "active": bool(pkg.active),
     }
 
@@ -773,17 +737,10 @@ def package_create(data, admin=None):
     if not name:
         raise ServicesError("name is required", 400)
     traffic_bytes = data.get("traffic_bytes")
-    amount = data.get("amount")
     if traffic_bytes is None or int(traffic_bytes) < 1:
         raise ServicesError("traffic_bytes must be positive", 400)
-    if amount is None or int(amount) < 0:
-        raise ServicesError("amount must be >= 0", 400)
-    currency = data.get("currency")
-    if currency is not None and currency not in ("toman", "rial"):
-        raise ServicesError("currency must be toman or rial", 400)
     return TrafficPackage.objects.create(
-        name=name, traffic_bytes=int(traffic_bytes), amount=int(amount),
-        currency=currency, vat_included=bool(data.get("vat_included", False)),
+        name=name, traffic_bytes=int(traffic_bytes),
         active=bool(data.get("active", True)))
 
 
@@ -797,17 +754,6 @@ def package_update(pkg, data):
         if int(data["traffic_bytes"]) < 1:
             raise ServicesError("traffic_bytes must be positive", 400)
         pkg.traffic_bytes = int(data["traffic_bytes"])
-    if "amount" in data:
-        if int(data["amount"]) < 0:
-            raise ServicesError("amount must be >= 0", 400)
-        pkg.amount = int(data["amount"])
-    if "currency" in data:
-        currency = data.get("currency")
-        if currency is not None and currency not in ("toman", "rial"):
-            raise ServicesError("currency must be toman or rial", 400)
-        pkg.currency = currency
-    if "vat_included" in data:
-        pkg.vat_included = bool(data["vat_included"])
     if "active" in data:
         pkg.active = bool(data["active"])
     pkg.save()
@@ -837,93 +783,14 @@ def module_logs_list(category=None, limit=200):
 
 
 # ---------------------------------------------------------------------------
-# WHMCS module purchase (§9.7–9) — wallet only, confirmation required.
-# The customer's Shape value is NEVER included in any response here.
+# WHMCS module purchase (§9.7–9) — REMOVED from the panel (2026-12-01,
+# user order): price/money lives ONLY in the WHMCS module
+# (modules/whmcs/.../lib/WalletPurchase.php charges the wallet there
+# with the admin-chosen currency + 10% VAT). The panel keeps no wallet,
+# no prices, no purchase endpoint. Purchases made in WHMCS still land
+# here as TrafficRecord rows (kind="purchase", traffic volume only)
+# via the inbound service.purchased webhook / module log.
 # ---------------------------------------------------------------------------
-
-def whmcs_service_out(service):
-    """Customer-safe service view: no Shape, no interface/router/IP data."""
-    status, used = _service_api_status(service)
-    quota = int(service.monthly_quota_bytes or 0)
-    return {
-        "id": service.id,
-        "public_id": service.public_id,
-        "status": status,
-        "package": service.package,
-        "monthly_quota_bytes": quota,
-        "used_bytes": used,
-        "used_percent": round(used / quota * 100, 1) if quota else 0,
-        "customer": (service.customer_id.display_name
-                     if service.customer_id_id else None),
-        "period_start": service.period_start,
-        "period_end": service.period_end,
-        "next_due_date": service.next_due_date,
-    }
-
-
-def _vat_amount(base, cfg):
-    """Amount incl. VAT when VAT is enabled and the package price excludes
-    it. Integer units; the fractional remainder (< 1 unit) is dropped."""
-    if not cfg.vat_enabled:
-        return int(base)
-    return int(base) * (100 + int(cfg.vat_percent)) // 100
-
-
-@transaction.atomic
-def purchase_traffic(service, package, confirmed, admin=None):
-    """Charge ONLY the wallet. Returns the new service/package state.
-    Raises ServicesError(402) with the wallet shortfall when the balance
-    is insufficient, so the customer can be told exactly how much to
-    charge (brief §9.9)."""
-    if confirmed is not True:
-        raise ServicesError(
-            "purchase requires confirmed=true (customer confirmation)", 400)
-    if not package.active:
-        raise ServicesError("package is not active", 400)
-    cfg = module_settings()
-    if not cfg.currency:
-        raise ServicesError(
-            "module currency is not configured: the admin must choose "
-            "toman or rial first", 400)
-    currency = cfg.currency
-    charged = int(package.amount)
-    if not package.vat_included:
-        charged = _vat_amount(charged, cfg)
-    wallet, _ = CustomerWallet.objects.select_for_update().get_or_create(
-        customer_id=service.customer_id_id,
-        defaults={"balance": 0, "currency": currency})
-    if int(wallet.balance) < charged:
-        raise InsufficientWallet(
-            charged, currency, charged - int(wallet.balance))
-    wallet.balance = int(wallet.balance) - charged
-    wallet.currency = currency
-    wallet.save(update_fields=["balance", "currency"])
-    record = TrafficRecord.objects.create(
-        service=service, package=package, bytes=int(package.traffic_bytes),
-        amount=charged, currency=currency, kind="purchase")
-    log_module(
-        "purchases",
-        "Traffic purchased: package %s (%d bytes) for %s, charged %d %s"
-        % (package.name, int(package.traffic_bytes), service.public_id,
-           charged, currency),
-        service=service)
-    log_module(
-        "wallet",
-        "Wallet charged %d %s for %s; new balance %d %s"
-        % (charged, currency, service.public_id, int(wallet.balance), currency),
-        service=service)
-    if service.status == "pending":
-        service.status = "active"
-        service.save(update_fields=["status"])
-    return {
-        "service": whmcs_service_out(service),
-        "package": package_out(package),
-        "charged_amount": charged,
-        "currency": currency,
-        "wallet_balance": int(wallet.balance),
-        "traffic_record_id": record.id,
-    }
-
 
 def service_usage_points(service, range_name):
     """Usage graph points for the customer (brief §9.4): 6h, daily, 2d,
@@ -961,8 +828,6 @@ def service_logs(service):
         row = {
             "id": rec.id,
             "bytes": int(rec.bytes or 0),
-            "amount": rec.amount,
-            "currency": rec.currency,
             "created_at": rec.created_at,
         }
         if rec.kind == "usage":
@@ -1461,8 +1326,7 @@ def apply_inbound_event(event, payload):
         if traffic_bytes is not None:
             TrafficRecord.objects.create(
                 service=svc, package=None, bytes=int(traffic_bytes),
-                amount=payload.get("amount"),
-                currency=payload.get("currency"), kind="purchase")
+                kind="purchase")
         log_module("purchases",
                    "Inbound service.purchased applied for %s" % svc.public_id,
                    service=svc)
@@ -1580,7 +1444,7 @@ def nfsen_pull_cycle(now=None):
             period.save(update_fields=["used_bytes"])
         TrafficRecord.objects.create(
             service=svc, package=None, bytes=increment,
-            amount=None, currency=None, kind="usage")
+            kind="usage")
         created_alerts = evaluate_alerts(svc)
         for alert in created_alerts:
             summary["alerts_created"].append({

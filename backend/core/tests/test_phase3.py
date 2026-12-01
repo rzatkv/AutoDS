@@ -163,10 +163,17 @@ def grant_all(role):
 
 
 def login_json(identifier, password):
+    from core.tests.helpers import solve_captcha
+
     client = Client()
+    payload = {"identifier": identifier, "password": password}
+    # Captcha is ON by default: solve it like the login page does.
+    solved = solve_captcha(client)
+    if solved:
+        payload["captcha_challenge_id"], payload["captcha_answer"] = solved
     response = client.post(
         "/api/v1/auth/login",
-        {"identifier": identifier, "password": password},
+        payload,
         content_type="application/json",
     )
     return client, response

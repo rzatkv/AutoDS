@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { formatBytes, t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 type CustomerRow = {
   id: number; whmcs_client_id: number; whmcs_user_id: number; display_name: string
@@ -130,7 +131,7 @@ export function CustomersPage() {
             <option value="suspended">{t(lang, 'suspended')}</option>
           </select>
           <button data-testid="customer-create" type="button" onClick={openCreate}
-            className="btn-primary">{t(lang, 'addCustomer')}</button>
+            className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'addCustomer')}</button>
         </div>
         {notice && <p data-testid="customer-notice" className="success-message">{notice}</p>}
         <LoadState loading={loading} error={error} onRetry={retry} />
@@ -172,13 +173,13 @@ export function CustomersPage() {
                       <td className="actions-cell">
                         <button type="button" data-testid={`customer-edit-${customer.id}`}
                           onClick={(event) => { event.stopPropagation(); openEdit(customer) }}
-                          className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
+                          className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                         <button type="button" data-testid={`customer-assign-${customer.id}`}
                           onClick={(event) => { event.stopPropagation(); setAssignFor(customer); setAssignDone(false) }}
                           className="btn-ghost btn-compact">{t(lang, 'assignAction')}</button>
                         <button type="button" data-testid={`customer-delete-${customer.id}`}
                           onClick={(event) => { event.stopPropagation(); setDeleteTarget(customer) }}
-                          className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                          className="btn-ghost btn-compact"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
                       </td>
                     </tr>
                   ))}

@@ -2,6 +2,7 @@ import { useApp } from '../context'
 import { t } from '../i18n'
 import { PageIntro } from './shared'
 import { useState } from 'react'
+import { Check } from 'lucide-react'
 
 type GuideTab = 'device' | 'nfsen' | 'general'
 
@@ -27,7 +28,7 @@ export function UsageGuidePage() {
               aria-selected={tab === entry.id}
               onClick={() => setTab(entry.id)}
               className={`chip${tab === entry.id ? ' active' : ''}`}>
-              {tab === entry.id && <span aria-hidden="true">✓ </span>}
+              {tab === entry.id && <Check size={14} aria-hidden="true" />}
               {t(lang, entry.label as never)}
             </button>
           ))}

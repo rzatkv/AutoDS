@@ -2,8 +2,7 @@
 
 Shape values (shaped_bandwidth_mbps etc.) never appear in any serializer
 in this module that serves a customer-facing endpoint — the WHMCS group
-uses its own admin-only serializers, and the customer views use the
-explicit ``whmcs_service_out`` dict builder instead.
+uses its own admin-only serializers.
 """
 from rest_framework import serializers
 
@@ -89,35 +88,19 @@ class DeviceActionShellUpdateSerializer(serializers.Serializer):
 class TrafficPackageSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=120)
     traffic_bytes = serializers.IntegerField(min_value=1)
-    amount = serializers.IntegerField(min_value=0)
-    currency = serializers.ChoiceField(choices=("toman", "rial"), required=False)
-    vat_included = serializers.BooleanField(required=False)
     active = serializers.BooleanField(required=False)
 
 
 class TrafficPackageUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=120, required=False)
     traffic_bytes = serializers.IntegerField(min_value=1, required=False)
-    amount = serializers.IntegerField(min_value=0, required=False)
-    currency = serializers.ChoiceField(choices=("toman", "rial"), required=False)
-    vat_included = serializers.BooleanField(required=False)
     active = serializers.BooleanField(required=False)
 
 
 class ModuleSettingsSerializer(serializers.Serializer):
-    currency = serializers.ChoiceField(
-        choices=("toman", "rial"), required=False, allow_null=True)
-    vat_enabled = serializers.BooleanField(required=False)
-    vat_percent = serializers.IntegerField(min_value=0, max_value=100, required=False)
     show_usage_graph = serializers.BooleanField(required=False)
     show_usage_log = serializers.BooleanField(required=False)
     show_purchase_log = serializers.BooleanField(required=False)
-
-
-class PurchaseSerializer(serializers.Serializer):
-    service_id = serializers.CharField(max_length=64)
-    package_id = serializers.IntegerField(min_value=1)
-    confirmed = serializers.BooleanField()
 
 
 class ShapeCheckSerializer(serializers.Serializer):

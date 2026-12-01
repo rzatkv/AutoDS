@@ -419,17 +419,21 @@ class SocialLoginSettings(_SecretSingleton):
         managed = True
 
 
+def _default_captcha_models():
+    return ["math", "text", "reverse"]
+
+
 class CaptchaSettings(_SecretSingleton):
     """Captcha settings (§12): custom captcha models +
-    reCAPTCHA v2/v3 keys + enable flag. Default OFF so the demo login
-    stays frictionless; login enforcement is not wired in this round
-    (see core.services_new.captcha_required)."""
+    reCAPTCHA v2/v3 keys + enable flag. Default ON with the custom
+    (offline, no-keys) captcha, so the login page shows a challenge;
+    the admin can turn it off in Settings → Captcha."""
 
-    enabled = models.BooleanField(default=False, db_column="enabled")
+    enabled = models.BooleanField(default=True, db_column="enabled")
     provider = models.CharField(max_length=20, default="custom", db_column="provider")
     recaptcha_site_key = models.CharField(max_length=190, default="", db_column="recaptcha_site_key")
     recaptcha_secret_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="recaptcha_secret_enc")
-    custom_models = models.JSONField(default=list, db_column="custom_models")
+    custom_models = models.JSONField(default=_default_captcha_models, db_column="custom_models")
 
     class Meta:
         db_table = "captcha_settings"
@@ -531,16 +535,12 @@ class DeviceActionShell(models.Model):
 
 class TrafficPackage(models.Model):
     """A traffic package defined by the admin on the WHMCS module admin
-    page (brief §9.10–12). Amounts are integer units of the module
-    currency (toman/rial, see WhmcsModuleSettings); VAT is applied at
-    purchase time unless vat_included."""
+    page (brief §9.10–12). Packages carry traffic volume only — no
+    price: money lives ONLY in the WHMCS module, never in the panel."""
 
     id = models.BigAutoField(primary_key=True, db_column="id")
     name = models.CharField(max_length=120, db_column="name")
     traffic_bytes = models.BigIntegerField(db_column="traffic_bytes")
-    amount = models.BigIntegerField(db_column="amount")
-    currency = models.CharField(max_length=10, null=True, blank=True, db_column="currency")
-    vat_included = models.BooleanField(default=False, db_column="vat_included")
     active = models.BooleanField(default=True, db_column="active")
     created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
     updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
@@ -552,14 +552,10 @@ class TrafficPackage(models.Model):
 
 class WhmcsModuleSettings(models.Model):
     """Singleton row (id=1): the WHMCS addon admin page settings (brief
-    §9.12–13 + currency note). currency is admin-selectable (toman/rial)
-    with NO hardcoded default — NULL means unset and the admin UI must
-    force a choice."""
+    §9.12–13). Money (currency/VAT) lives ONLY in the WHMCS module —
+    this row keeps only the customer-visibility toggles."""
 
     id = models.SmallIntegerField(primary_key=True, db_column="id")
-    currency = models.CharField(max_length=10, null=True, blank=True, db_column="currency")
-    vat_enabled = models.BooleanField(default=False, db_column="vat_enabled")
-    vat_percent = models.SmallIntegerField(default=10, db_column="vat_percent")
     # Added 2026-11-30 round 3 (§9 item 18): customer-visibility toggles.
     # All default ON; the admin toggles them off to hide the matching
     # customer-facing section (enforced server-side, not just in the UI).
@@ -599,7 +595,8 @@ class ModuleLog(models.Model):
 
 class TrafficRecord(models.Model):
     """EVERY traffic movement is recorded (brief §9.14): every purchase
-    and every usage ingestion creates a row."""
+    and every usage ingestion creates a row. Records carry traffic
+    volume only — no money: amounts live ONLY in the WHMCS module."""
 
     KIND_CHOICES = (("purchase", "purchase"), ("usage", "usage"))
 
@@ -613,8 +610,6 @@ class TrafficRecord(models.Model):
         db_column="package_id", related_name="traffic_records",
     )
     bytes = models.BigIntegerField(default=0, db_column="bytes")
-    amount = models.BigIntegerField(null=True, blank=True, db_column="amount")
-    currency = models.CharField(max_length=10, null=True, blank=True, db_column="currency")
     kind = models.CharField(max_length=10, db_column="kind")
     created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
 
@@ -625,25 +620,6 @@ class TrafficRecord(models.Model):
             models.Index(fields=["service", "created_at"], name="ix_trafrec_svc"),
             models.Index(fields=["kind", "created_at"], name="ix_trafrec_kind"),
         ]
-
-
-class CustomerWallet(models.Model):
-    """Wallet balance per customer (brief §9.7–9): traffic purchases are
-    charged ONLY against the wallet. Amounts are integer units of the
-    module currency."""
-
-    id = models.BigAutoField(primary_key=True, db_column="id")
-    customer = models.OneToOneField(
-        "Customers", on_delete=models.CASCADE,
-        db_column="customer_id", related_name="wallet",
-    )
-    balance = models.BigIntegerField(default=0, db_column="balance")
-    currency = models.CharField(max_length=10, null=True, blank=True, db_column="currency")
-    updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
-
-    class Meta:
-        db_table = "customer_wallets"
-        managed = True
 
 
 class ActionLog(models.Model):

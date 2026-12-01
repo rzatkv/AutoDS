@@ -152,10 +152,10 @@ describe('LMP parity: sidebar, bottom nav, dashboard', () => {
     // services, inactive services, active customers with an active
     // service, customers with an expired/deleted service. Mock data:
     // 4 active / 2 inactive services, 4 / 2 customers.
-    expect(summary).toHaveTextContent('تعداد کل سرویس‌های فعال')
-    expect(summary).toHaveTextContent('تعداد کل سرویس‌های غیرفعال')
-    expect(summary).toHaveTextContent('مشتریان فعال دارای سرویس فعال')
-    expect(summary).toHaveTextContent('مشتریان دارای سرویس تمام‌شده یا حذف‌شده')
+    expect(summary).toHaveTextContent('سرویس‌های فعال')
+    expect(summary).toHaveTextContent('سرویس‌های غیرفعال')
+    expect(summary).toHaveTextContent('مشتریان فعال')
+    expect(summary).toHaveTextContent('مشتریان غیرفعال')
     const numbers = Array.from(summary.querySelectorAll('.summary-text p')).map((el) => el.textContent)
     expect(numbers).toEqual(['4', '2', '4', '2'])
   })

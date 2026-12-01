@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { t, type Lang } from '../i18n'
 import { LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+import { Check } from 'lucide-react'
 
 export type RoleShape = {
   id: number
@@ -127,7 +128,7 @@ function RoleFormModal({ lang, role, permissions, onClose, onSaved }: {
                 title={perm.description || perm.code}
                 onClick={() => toggle(perm.code)}
               >
-                {selected.has(perm.code) ? '✓ ' : ''}{perm.code}
+                {selected.has(perm.code) && <Check size={14} aria-hidden="true" />}{perm.code}
               </button>
             ))}
           </div>

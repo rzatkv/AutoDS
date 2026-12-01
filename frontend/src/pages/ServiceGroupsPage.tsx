@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 
 type GroupRow = {
@@ -164,17 +165,17 @@ export function ServiceGroupsPage() {
                     detail.retry()
                     groups.retry()
                   })}
-                  className="btn-primary">{t(lang, 'addMember')}</button>
+                  className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'addMember')}</button>
                 <button data-testid="group-edit" type="button"
                   onClick={() => { if (detail.data.group) openEdit(detail.data.group) }}
-                  className="btn-ghost">{t(lang, 'edit')}</button>
+                  className="btn-ghost"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                 <button data-testid="group-delete" type="button"
                   onClick={() => run(async () => {
                     await apiDelete(`/service-groups/${selectedId}`)
                     setSelectedId(null)
                     groups.retry()
                   })}
-                  className="btn-ghost">{t(lang, 'delete')}</button>
+                  className="btn-ghost"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
               </div>
             </>
           )}

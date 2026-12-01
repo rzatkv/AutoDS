@@ -9,7 +9,8 @@ import { t } from '../i18n'
 import { INBOUND_WEBHOOK_EVENTS, WEBHOOK_EVENTS } from '../mockData'
 import { LoadState, PageIntro } from './shared'
 import { type FormEvent } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Check } from 'lucide-react'
 
 
 type EmailSettingsShape = {
@@ -740,9 +741,10 @@ function SocialLoginSection({ lang }: { lang: Lang }) {
 
 /** Captcha like LMP (Settings.js): custom captcha with several models
  * (math / text / reverse) + Google reCAPTCHA v2 and v3 + enable flag.
- * In demo mode it stays off/mock so demo login stays frictionless. */
+ * Custom captcha is ON by default (no keys needed); the admin can
+ * turn it off here. */
 function CaptchaSection({ lang }: { lang: Lang }) {
-  const fallback = { enabled: false, provider: 'off', recaptcha_site_key: '', recaptcha_secret_configured: false, custom_models: [] as string[] }
+  const fallback = { enabled: true, provider: 'custom', recaptcha_site_key: '', recaptcha_secret_configured: false, custom_models: ['math', 'text', 'reverse'] as string[] }
   const { data, loading, error, retry } = useLiveQuery<typeof fallback>('/settings/captcha', fallback)
   const cfg = { ...fallback, ...data, custom_models: data.custom_models ?? [] }
   const [enabled, setEnabled] = useState(false)
@@ -750,6 +752,18 @@ function CaptchaSection({ lang }: { lang: Lang }) {
   const [siteKey, setSiteKey] = useState('')
   const [secret, setSecret] = useState('')
   const [models, setModels] = useState<ReadonlySet<string> | null>(null)
+  // Sync the form from the loaded settings ONCE (the toggle must
+  // reflect the server value and saving untouched must not flip it
+  // off). useLiveData re-reads every 5s tick with a fresh object, so
+  // an unguarded [data] effect would reset the form mid-edit.
+  const syncedRef = useRef(false)
+  useEffect(() => {
+    if (!data || syncedRef.current) return
+    syncedRef.current = true
+    setEnabled(data.enabled)
+    setProvider(data.provider)
+    setModels(new Set(data.custom_models ?? []))
+  }, [data])
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -793,7 +807,7 @@ function CaptchaSection({ lang }: { lang: Lang }) {
         <form className="settings-form" onSubmit={(event: FormEvent) => { event.preventDefault(); save() }}>
           <div className="form-group">
             <label>
-              <input type="checkbox" checked={enabled || cfg.enabled} onChange={(event) => setEnabled(event.target.checked)} />
+              <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
               {' '}{t(lang, 'enabled')}
             </label>
           </div>
@@ -820,7 +834,7 @@ function CaptchaSection({ lang }: { lang: Lang }) {
                     aria-pressed={activeModels.has(model)}
                     onClick={() => toggleModel(model)}
                   >
-                    {activeModels.has(model) ? '✓ ' : ''}{t(lang, model === 'math' ? 'captchaModelMath' : model === 'text' ? 'captchaModelText' : 'captchaModelReverse')}
+                    {activeModels.has(model) && <Check size={14} aria-hidden="true" />}{t(lang, model === 'math' ? 'captchaModelMath' : model === 'text' ? 'captchaModelText' : 'captchaModelReverse')}
                   </button>
                 ))}
               </div>

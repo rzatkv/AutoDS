@@ -172,12 +172,15 @@ describe('dedup-ux (C): profile — connected accounts under 2FA', () => {
 describe('dedup-ux (C): API docs page', () => {
   it('renders the snapshot routes, is reachable from the nav, and searches', async () => {
     renderAuthed('api-docs')
-    await waitFor(() => expect(screen.getByTestId('api-docs-source')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
     expect(screen.getByTestId('nav-api-docs')).toBeInTheDocument()
+    // Default tab is auth now — the route list lives on the endpoints tab
+    // and is paginated (jsdom viewport → 6 rows per page).
+    fireEvent.click(screen.getByTestId('api-docs-tab-endpoints'))
     expect(screen.getByTestId('api-docs-count')).toHaveTextContent('196')
-    expect(screen.getAllByTestId('api-docs-route').length).toBeGreaterThan(100)
+    expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(6)
     fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: '/roles/create' } })
-    expect(screen.getAllByTestId('api-docs-route')).toHaveLength(1)
+    expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(1)
     fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: 'zzz-no-such-route' } })
     expect(screen.getByTestId('api-docs-empty')).toBeInTheDocument()
   })

@@ -1822,3 +1822,203 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
   font-weight: 700;
   font-size: 1.1em;
 }
+
+/* ---- API docs page (LMP-style UI: 5 tabs, sub-tabs, samples, pager) ---- */
+.docs-page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 8px 4px 32px;
+}
+.docs-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+.docs-tab {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.docs-tab.active {
+  background: var(--accent-gradient);
+  color: #fff;
+  border-color: transparent;
+}
+.docs-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.docs-subtab {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.docs-subtab.active {
+  background: var(--accent-soft);
+  color: var(--accent-2);
+  border-color: var(--accent);
+}
+.docs-section {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: var(--shadow);
+}
+.docs-section h3 {
+  margin: 4px 0 10px;
+}
+.docs-section h4 {
+  margin: 18px 0 8px;
+}
+.docs-section p {
+  color: var(--text);
+  line-height: 1.9;
+}
+.docs-note {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.docs-search {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.95rem;
+  margin: 4px 0 8px;
+}
+.docs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+.docs-table th,
+.docs-table td {
+  text-align: start;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.docs-table tbody tr {
+  cursor: pointer;
+}
+.docs-table tbody tr:hover {
+  background: var(--surface-2);
+}
+.docs-table tbody tr.selected {
+  background: var(--accent-soft);
+}
+.docs-path-cell {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  direction: ltr;
+  text-align: left;
+  word-break: break-all;
+}
+.docs-method {
+  display: inline-block;
+  min-width: 52px;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 3px 8px;
+  color: #fff;
+}
+.docs-method-get { background: #22c55e; }
+.docs-method-post { background: #6d5df6; }
+.docs-method-put { background: #f59e0b; }
+.docs-method-patch { background: #f97316; }
+.docs-method-delete { background: #ef4444; }
+.docs-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 14px 0 4px;
+}
+.docs-pager button {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 16px;
+  cursor: pointer;
+}
+.docs-pager button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.docs-sample {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  margin: 12px 0;
+  background: var(--code-bg);
+}
+.docs-sample-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.docs-sample-lang {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.docs-code {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  direction: ltr;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--text);
+  white-space: pre;
+}
+.copy-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.copy-btn.copied {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+.docs-endpoint-sample {
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+@media (max-width: 640px) {
+  .docs-section {
+    padding: 14px;
+  }
+  .docs-table {
+    font-size: 0.85rem;
+  }
+}

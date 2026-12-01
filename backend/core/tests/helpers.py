@@ -127,13 +127,56 @@ def super_admin_with_perms(admin, codes):
     return role
 
 
+def captcha_answer(question):
+    """Solve a custom-captcha question the way the login page does
+    (math / text / reverse — see core/auth_social_captcha.py)."""
+    import re
+
+    m = re.match(r"(\d+) \+ (\d+) = \?", question)
+    if m:
+        return str(int(m.group(1)) + int(m.group(2)))
+    m = re.match(r"(\d+) - (\d+) = \?", question)
+    if m:
+        return str(int(m.group(1)) - int(m.group(2)))
+    m = re.match(r"Type this code: (\S+)", question)
+    if m:
+        return m.group(1)
+    m = re.match(r"Type this number in reverse: (\d+)", question)
+    if m:
+        return m.group(1)[::-1]
+    raise AssertionError(f"unparsable captcha question: {question!r}")
+
+
+def solve_captcha(client):
+    """Mint + solve a custom captcha challenge when captcha is enabled.
+    Returns the (challenge_id, answer) pair, or None when captcha is
+    off — so login helpers work in both states."""
+    cfg = client.get("/api/v1/auth/captcha/config")
+    if cfg.status_code != 200:
+        return None
+    data = cfg.json()
+    if not data.get("enabled") or data.get("provider") != "custom":
+        return None
+    ch = client.post("/api/v1/auth/captcha/challenge", {},
+                     content_type="application/json")
+    assert ch.status_code == 200, ch.content
+    q = ch.json()
+    return q["challenge_id"], captcha_answer(q["question"])
+
+
 def login_json(identifier, password="Check-It-99"):
     from django.test import Client
 
     client = Client()
+    payload = {"identifier": identifier, "password": password}
+    # Captcha is ON by default (custom, offline): solve it like the
+    # login page does, otherwise every login is refused.
+    solved = solve_captcha(client)
+    if solved:
+        payload["captcha_challenge_id"], payload["captcha_answer"] = solved
     return client.post(
         "/api/v1/auth/login",
-        {"identifier": identifier, "password": password},
+        payload,
         content_type="application/json",
     )
 

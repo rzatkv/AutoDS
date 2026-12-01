@@ -283,11 +283,18 @@ describe('widgets round: new pages render', () => {
 
   it('api docs show sample code per group', async () => {
     renderAuthed('api-docs')
-    await waitFor(() => expect(screen.getByTestId('api-docs-count')).toBeInTheDocument())
-    const samples = document.querySelectorAll('details.api-docs-sample')
-    expect(samples.length).toBeGreaterThan(0)
-    expect(samples[0].textContent).toMatch(/curl/)
-    expect(samples[0].querySelectorAll('pre.code-block').length).toBe(3)
+    await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
+    // Samples tab: every op renders a real-body sample with a copy button.
+    fireEvent.click(screen.getByTestId('api-docs-tab-samples'))
+    const sample = screen.getByTestId('docs-op-sample')
+    expect(sample.textContent).toMatch(/curl/)
+    expect(sample.textContent).toMatch(/demo@autods\.local/)
+    expect(sample.querySelectorAll('[data-testid="docs-copy-button"]')).toHaveLength(1)
+    // The same op renders in Python and Go too.
+    fireEvent.click(screen.getByText('Python'))
+    expect(screen.getByTestId('docs-op-sample').textContent).toMatch(/import requests/)
+    fireEvent.click(screen.getByText('Go'))
+    expect(screen.getByTestId('docs-op-sample').textContent).toMatch(/package main/)
   })
 })
 
@@ -374,13 +381,15 @@ describe('widgets round: mock contracts', () => {
     expect(layout.order).toHaveLength(6)
   })
 
-  it('WHMCS module settings carry the customer-visibility flags (defaults true) and a null currency', () => {
+  it('WHMCS module settings carry only the customer-visibility flags (defaults true) — no money keys', () => {
     const settings = mockGet('/whmcs/module/settings') as Record<string, unknown>
     expect(settings.show_usage_graph).toBe(true)
     expect(settings.show_usage_log).toBe(true)
     expect(settings.show_purchase_log).toBe(true)
-    // Backend default: no hardcoded currency (null until the admin chooses).
-    expect(settings.currency).toBeNull()
+    // Money lives ONLY in the WHMCS module: no currency/VAT keys here.
+    expect('currency' in settings).toBe(false)
+    expect('vat_enabled' in settings).toBe(false)
+    expect('vat_percent' in settings).toBe(false)
   })
 
   it('sync interval defaults to 5 with no stored value (probe-caught: Number(null) is 0, not NaN)', async () => {

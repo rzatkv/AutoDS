@@ -104,9 +104,16 @@ def make_admin(username, password="Correct-Horse-1"):
 
 
 def login(username, password="Correct-Horse-1"):
+    from core.tests.helpers import solve_captcha
+
+    payload = {"identifier": username, "password": password}
+    # Captcha is ON by default: solve it like the login page does.
+    solved = solve_captcha(Client())
+    if solved:
+        payload["captcha_challenge_id"], payload["captcha_answer"] = solved
     return Client().post(
         "/api/v1/auth/login",
-        {"identifier": username, "password": password},
+        payload,
         content_type="application/json",
     )
 

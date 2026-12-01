@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 type GroupRow = {
   id: number; name: string; description: string; action_type: string; member_count: number
@@ -67,7 +68,7 @@ export function CustomerGroupsPage() {
       <div className="col-span-full">
         <div className="toolbar">
           <button data-testid="customer-group-create" type="button" onClick={openCreate}
-            className="btn-primary">{t(lang, 'addCustomerGroup')}</button>
+            className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'addCustomerGroup')}</button>
         </div>
         {notice && <p data-testid="customer-group-notice" className="success-message">{notice}</p>}
         <LoadState loading={groups.loading} error={groups.error} onRetry={groups.retry} />
@@ -95,9 +96,9 @@ export function CustomerGroupsPage() {
                       <td>{group.member_count}</td>
                       <td className="actions-cell">
                         <button type="button" data-testid={`customer-group-edit-${group.id}`}
-                          onClick={() => openEdit(group)} className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
+                          onClick={() => openEdit(group)} className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                         <button type="button" data-testid={`customer-group-delete-${group.id}`}
-                          onClick={() => setDeleteTarget(group)} className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                          onClick={() => setDeleteTarget(group)} className="btn-ghost btn-compact"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
                       </td>
                     </tr>
                   ))}

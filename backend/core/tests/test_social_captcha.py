@@ -92,6 +92,16 @@ class BaseSocialCaptcha(TestCase):
         cfg.save()
         return cfg
 
+    def _disable_captcha(self):
+        # Captcha is ON by default since the 2026-12-01 price-removal
+        # round (migration 0014); tests that verify the disabled path
+        # must turn it off explicitly instead of assuming the default.
+        cfg, _ = CaptchaSettings.objects.get_or_create(id=1)
+        cfg.enabled = False
+        cfg.provider = "off"
+        cfg.save()
+        return cfg
+
     def _challenge(self):
         resp = self.client.post(
             "/api/v1/auth/captcha/challenge", {},
@@ -292,11 +302,13 @@ class GoogleLoginTests(BaseSocialCaptcha):
 
 class CaptchaLoginTests(BaseSocialCaptcha):
     def test_login_without_captcha_when_disabled(self):
+        self._disable_captcha()
         resp = self._login()
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertEqual(resp.json()["status"], "ok")
 
     def test_challenge_endpoint_rejects_when_custom_off(self):
+        self._disable_captcha()
         resp = self.client.post(
             "/api/v1/auth/captcha/challenge", {},
             content_type="application/json")
@@ -367,6 +379,7 @@ class CaptchaLoginTests(BaseSocialCaptcha):
         self.assertEqual(resp.json()["status"], "locked")
 
     def test_bruteforce_still_locks_with_captcha_disabled(self):
+        self._disable_captcha()
         for _ in range(5):
             resp = self._login(password="WrongPass1234")
             self.assertIn(resp.status_code, (401, 423))

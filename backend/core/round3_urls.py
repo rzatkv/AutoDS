@@ -56,7 +56,6 @@ urlpatterns = [
     path("whmcs/module/settings", v.module_settings_view,
          name="round3-module-settings"),
     path("whmcs/module/logs", v.module_logs_view, name="round3-module-logs"),
-    path("whmcs/module/purchase", v.module_purchase, name="round3-module-purchase"),
     path("whmcs/services/<str:service_id>/usage", v.whmcs_service_usage,
          name="round3-whmcs-service-usage"),
     path("whmcs/services/<str:service_id>/logs", v.whmcs_service_logs,

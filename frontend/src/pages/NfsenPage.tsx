@@ -6,6 +6,7 @@ import { formatBytes, t } from '../i18n'
 import { normalizeShells, shellPreview, type BackendShellRow, type ShellRow } from './DevicesPage'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 
 type RouterRow = {
@@ -200,13 +201,13 @@ export function NfsenPage() {
                       <td className="actions-cell">
                         <button type="button" data-testid={`source-edit-${source.id}`}
                           onClick={(event) => { event.stopPropagation(); openSourceEdit(source) }}
-                          className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
+                          className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                         <button type="button" data-testid={`source-shells-${source.id}`}
                           onClick={(event) => { event.stopPropagation(); setShellsSource(source) }}
                           className="btn-ghost btn-compact">{t(lang, 'shells')}</button>
                         <button type="button" data-testid={`source-delete-${source.id}`}
                           onClick={(event) => { event.stopPropagation(); setDeleteSource(source) }}
-                          className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                          className="btn-ghost btn-compact"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
                       </td>
                     </tr>
                   ))}
@@ -217,7 +218,7 @@ export function NfsenPage() {
         )}
         <div className="toolbar">
           <button data-testid="nfsen-add" type="button" onClick={() => setAddOpen(true)}
-            className="btn-primary">{t(lang, 'add')}</button>
+            className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'add')}</button>
           <button data-testid="nfsen-disable" type="button" onClick={() => setDisableOpen(true)}
             disabled={sources.length === 0}
             className="btn-ghost">{t(lang, 'disable')}</button>
@@ -260,13 +261,13 @@ export function NfsenPage() {
                       <td className="actions-cell">
                         <button type="button" data-testid={`router-edit-${router.id}`}
                           onClick={(event) => { event.stopPropagation(); openRouterEdit(router) }}
-                          className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
+                          className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                         <button type="button" data-testid={`router-shells-${router.id}`}
                           onClick={(event) => { event.stopPropagation(); setShellsRouter(router) }}
                           className="btn-ghost btn-compact">{t(lang, 'shells')}</button>
                         <button type="button" data-testid={`router-delete-${router.id}`}
                           onClick={(event) => { event.stopPropagation(); setDeleteRouter(router) }}
-                          className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                          className="btn-ghost btn-compact"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
                       </td>
                     </tr>
                   ))}
@@ -277,7 +278,7 @@ export function NfsenPage() {
         )}
         <div className="toolbar">
           <button data-testid="router-add" type="button" onClick={() => setRouterOpen(true)}
-            className="btn-primary">{t(lang, 'addRouter')}</button>
+            className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'addRouter')}</button>
         </div>
         {routerCreated && <p data-testid="router-created" className="success-message">{t(lang, 'routerCreated')}</p>}
       </div>

@@ -7,6 +7,7 @@ import { type CommandTemplate } from '../mockData'
 import { type Row } from './shared'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 
 type TemplateForm = { name: string; purpose: string; model: string; action: string; content: string }
@@ -114,7 +115,7 @@ export function TemplatesPage() {
           </select>
           <button data-testid="template-create" type="button"
             onClick={() => { setCreateForm(emptyForm()); setCreateOpen(true) }}
-            className="btn-primary">{t(lang, 'newTemplate')}</button>
+            className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'newTemplate')}</button>
         </div>
         {notice && <p data-testid="template-notice" className="success-message">{notice}</p>}
         <LoadState loading={loading} error={loadError} onRetry={retry} />
@@ -152,7 +153,7 @@ export function TemplatesPage() {
                       <td className="actions-cell">
                         <button type="button" data-testid={`template-edit-${template.id}`}
                           onClick={(event) => { event.stopPropagation(); setEditForm(formOf(template)); setEditing(template) }}
-                          className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
+                          className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                         <button type="button" data-testid={`template-toggle-${template.id}`}
                           onClick={(event) => { event.stopPropagation(); toggleTemplate(template) }}
                           className="btn-ghost btn-compact">
@@ -160,7 +161,7 @@ export function TemplatesPage() {
                         </button>
                         <button type="button" data-testid={`template-delete-${template.id}`}
                           onClick={(event) => { event.stopPropagation(); setDeleteTarget(template) }}
-                          className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                          className="btn-ghost btn-compact"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
                       </td>
                     </tr>
                   ))}

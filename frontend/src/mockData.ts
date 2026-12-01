@@ -581,8 +581,10 @@ let mockSocialLoginSettings = {
   google_enabled: false, google_client_id: '', google_client_secret_configured: false,
 }
 let mockCaptchaSettings = {
-  enabled: false, provider: 'off', recaptcha_site_key: '', recaptcha_secret_configured: false,
-  custom_models: [] as string[],
+  // Custom (offline, no keys) captcha is ON by default so the login
+  // page shows a challenge; the admin can turn it off in Settings.
+  enabled: true, provider: 'custom', recaptcha_site_key: '', recaptcha_secret_configured: false,
+  custom_models: ['math', 'text', 'reverse'] as string[],
 }
 // Demo captcha challenge (GAP 2): single-use, math only — the mock
 // mirrors the backend (challenge minted server-side, answer never
@@ -673,8 +675,8 @@ function resetMockSystemState(): void {
     google_enabled: false, google_client_id: '', google_client_secret_configured: false,
   }
   mockCaptchaSettings = {
-    enabled: false, provider: 'off', recaptcha_site_key: '',
-    recaptcha_secret_configured: false, custom_models: [],
+    enabled: true, provider: 'custom', recaptcha_site_key: '',
+    recaptcha_secret_configured: false, custom_models: ['math', 'text', 'reverse'],
   }
   mockCaptchaChallenge = null
   mockWidgetSettings = { rows_visible: 5 }
@@ -874,9 +876,8 @@ let mockWhmcsPackages: Array<{ id: number; name: string; traffic_gb: number }> =
 ]
 let nextWhmcsPackageId = 5
 let mockWhmcsSettings = {
-  // Backend default: currency is NULL (no hardcoded default — the admin
-  // must choose toman/rial); the three visibility flags default ON.
-  currency: null as 'toman' | 'rial' | null, vat_enabled: false, vat_percent: 10,
+  // Money lives ONLY in the WHMCS module: this row keeps only the
+  // three customer-visibility flags, all default ON.
   show_usage_graph: true, show_usage_log: true, show_purchase_log: true,
 }
 
@@ -944,7 +945,6 @@ export function resetMockWidgetsRound(): void {
   ]
   nextWhmcsPackageId = 5
   mockWhmcsSettings = {
-    currency: null as 'toman' | 'rial' | null, vat_enabled: false, vat_percent: 10,
     show_usage_graph: true, show_usage_log: true, show_purchase_log: true,
   }
   mockSyncInterval = 5
@@ -1214,9 +1214,6 @@ export function mockGet(path: string, body?: unknown): unknown {
   if (clean === '/whmcs/module/settings') {
     if (body) {
       const b = body as Partial<typeof mockWhmcsSettings>
-      if (b.currency === 'toman' || b.currency === 'rial' || b.currency === null) mockWhmcsSettings.currency = b.currency
-      if (b.vat_enabled !== undefined) mockWhmcsSettings.vat_enabled = b.vat_enabled
-      if (b.vat_percent !== undefined) mockWhmcsSettings.vat_percent = b.vat_percent
       if (b.show_usage_graph !== undefined) mockWhmcsSettings.show_usage_graph = b.show_usage_graph
       if (b.show_usage_log !== undefined) mockWhmcsSettings.show_usage_log = b.show_usage_log
       if (b.show_purchase_log !== undefined) mockWhmcsSettings.show_purchase_log = b.show_purchase_log

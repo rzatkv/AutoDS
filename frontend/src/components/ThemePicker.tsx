@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Check } from 'lucide-react'
 import { useApp } from '../context'
 import { t } from '../i18n'
 import {
@@ -126,7 +127,7 @@ export function ThemePicker() {
               style={{ background: p.light.gradient }}
             />
             <span className="theme-preset-name">{presetLabel(p.id)}</span>
-            {preset === p.id && <span className="theme-preset-check">✓</span>}
+            {preset === p.id && <span className="theme-preset-check"><Check size={16} aria-hidden="true" /></span>}
           </button>
         ))}
         <button
@@ -143,7 +144,7 @@ export function ThemePicker() {
             }}
           />
           <span className="theme-preset-name">{t(lang, 'customTheme')}</span>
-          {preset === 'custom' && <span className="theme-preset-check">✓</span>}
+          {preset === 'custom' && <span className="theme-preset-check"><Check size={16} aria-hidden="true" /></span>}
         </button>
       </div>
       {preset === 'custom' && (

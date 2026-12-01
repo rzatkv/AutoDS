@@ -125,7 +125,7 @@ def login(request):
         )
     # GAP 2: captcha is verified BEFORE the password is checked, so a
     # bot cannot probe credentials without passing the challenge. When
-    # captcha is disabled (the default) this is a no-op. A failed
+    # captcha is disabled this is a no-op. A failed
     # challenge counts toward the brute-force thresholds like any other
     # failed attempt, and consumes the single-use challenge.
     captcha_err = social_captcha.captcha_error_for_login(request.data)

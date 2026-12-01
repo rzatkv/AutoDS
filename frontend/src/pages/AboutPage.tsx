@@ -4,6 +4,7 @@ import { t } from '../i18n'
 import { PageIntro } from './shared'
 import { useState } from 'react'
 import { PANEL_VERSION } from '../version'
+import { Check, Heart } from 'lucide-react'
 
 const GITHUB_URL = 'https://github.com/rzatkv/AutoDS'
 const AUTHOR_URL = 'https://github.com/rzatkv'
@@ -53,7 +54,7 @@ export function AboutPage() {
               aria-selected={tab === id}
               onClick={() => setTab(id)}
               className={`chip${tab === id ? ' active' : ''}`}>
-              {tab === id && <span aria-hidden="true">✓ </span>}
+              {tab === id && <Check size={14} aria-hidden="true" />}
               {t(lang, TAB_KEYS[id] as never)}
             </button>
           ))}
@@ -89,9 +90,9 @@ export function AboutPage() {
         {tab === 'credits' && (
           <p data-testid="about-credit">
             {lang === 'fa' ? (
-              <>ساخته شده با ❤️ توسط <a href={AUTHOR_URL} target="_blank" rel="noopener noreferrer">Reza Karimi</a></>
+              <>ساخته شده با <Heart size={14} aria-hidden="true" fill="currentColor" /> توسط <a href={AUTHOR_URL} target="_blank" rel="noopener noreferrer">Reza Karimi</a></>
             ) : (
-              <>Built with ❤️ by <a href={AUTHOR_URL} target="_blank" rel="noopener noreferrer">Reza Karimi</a></>
+              <>Built with <Heart size={14} aria-hidden="true" fill="currentColor" /> by <a href={AUTHOR_URL} target="_blank" rel="noopener noreferrer">Reza Karimi</a></>
             )}
           </p>
         )}

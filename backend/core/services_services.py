@@ -234,7 +234,7 @@ def service_to_dict(svc):
         ),
         # Round 3 (§5): admin-filled service record fields. The Shape
         # value (shaped_bandwidth_mbps) is admin-only: customer-facing
-        # endpoints use whmcs_service_out, which omits all of these.
+        # endpoints never return it.
         "interface_on_device": svc.interface_on_device or "",
         "router_device": svc.router_device or "",
         "router_device_id": (

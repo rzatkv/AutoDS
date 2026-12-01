@@ -66,8 +66,12 @@ describe('header calendar popover', () => {
     await openPopover()
     fireEvent.click(screen.getByTestId('calendar-system-gregorian'))
     const gToday = todayIn('gregorian')
-    // The month name follows the APP language (fa here): November in fa.
-    expect(screen.getByTestId('calendar-title').textContent).toContain('نوامبر')
+    // The month name follows the APP language (fa here), derived from
+    // TODAY's date — never hardcoded (it rolled from November to
+    // December on 2026-12-01 and the old literal broke).
+    expect(screen.getByTestId('calendar-title').textContent).toContain(
+      formatCalDate('gregorian', { y: gToday.y, m: gToday.m, d: 1 }, 'fa').split(' ').slice(1).join(' '),
+    )
     expect(document.querySelector('.cal-day.selected')?.getAttribute('data-testid')).toBe(
       `calendar-day-${gToday.y}-${String(gToday.m).padStart(2, '0')}-${String(gToday.d).padStart(2, '0')}`,
     )

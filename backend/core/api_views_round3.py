@@ -9,8 +9,8 @@ when no ?range= is given), and the inbound webhook endpoint
 (POST /api/v1/webhooks/inbound) is public and HMAC-verified instead.
 
 Customer-facing WHMCS responses NEVER include the Shape value (or any
-admin-only service field): they go through ``whmcs_service_out`` /
-``service_usage_points`` / ``service_logs`` only.
+admin-only service field): they go through ``service_usage_points`` /
+``service_logs`` only.
 """
 from django.utils import timezone
 from rest_framework import status
@@ -28,7 +28,6 @@ from core.api_serializers_round3 import (
     DeviceActionShellSerializer,
     DeviceActionShellUpdateSerializer,
     ModuleSettingsSerializer,
-    PurchaseSerializer,
     ServiceGroupActionSerializer,
     ShapeCheckSerializer,
     SyncIntervalSerializer,
@@ -55,7 +54,6 @@ from core.services_round import (
     group_get,
 )
 from core.services_round3 import (
-    InsufficientWallet,
     action_logs_list,
     action_shell_create,
     action_shell_out,
@@ -89,7 +87,6 @@ from core.services_round3 import (
     package_create,
     package_out,
     package_update,
-    purchase_traffic,
     recent_customers,
     resolve_device,
     service_logs,
@@ -122,13 +119,6 @@ def _need_auth(request):
 
 
 def _err(exc):
-    if isinstance(exc, InsufficientWallet):
-        return Response({
-            "error": "insufficient_wallet",
-            "required_amount": exc.required_amount,
-            "currency": exc.currency,
-            "shortfall": exc.shortfall,
-        }, status=402)
     if isinstance(exc, ServicesError):
         return Response({"detail": exc.message}, status=exc.status)
     return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -570,31 +560,6 @@ def module_logs_view(request):
     try:
         return Response({"items": module_logs_list(
             request.query_params.get("category"))})
-    except ServicesError as exc:
-        return _err(exc)
-
-
-@api_view(["POST"])
-@authentication_classes([SessionAuthentication])
-@permission_classes([with_perm("services.write")])
-def module_purchase(request):
-    admin = _need_auth(request)
-    if admin is None:
-        return _unauthorized()
-    ser = PurchaseSerializer(data=request.data)
-    ser.is_valid(raise_exception=True)
-    svc = _resolve_service(ser.validated_data["service_id"])
-    if svc is None:
-        return _not_found("service")
-    pkg = TrafficPackage.objects.filter(
-        id=ser.validated_data["package_id"]).first()
-    if pkg is None:
-        return _not_found("package")
-    try:
-        return Response(purchase_traffic(
-            svc, pkg, ser.validated_data["confirmed"], admin))
-    except InsufficientWallet as exc:
-        return _err(exc)
     except ServicesError as exc:
         return _err(exc)
 

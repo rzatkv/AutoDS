@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 
 export type DeviceRow = {
@@ -144,7 +145,7 @@ export function DevicesPage() {
         <div className="toolbar">
           <button data-testid="device-create" type="button"
             onClick={() => { setCreateForm(emptyForm()); setCreateOpen(true) }}
-            className="btn-primary">{t(lang, 'newDevice')}</button>
+            className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'newDevice')}</button>
         </div>
         {notice && <p data-testid="device-notice" className="success-message">{notice}</p>}
         <LoadState loading={loading} error={error} onRetry={retry} />
@@ -178,13 +179,13 @@ export function DevicesPage() {
                       <td className="actions-cell">
                         <button type="button" data-testid={`device-edit-${device.id}`}
                           onClick={(event) => { event.stopPropagation(); openEdit(device) }}
-                          className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
+                          className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                         <button type="button" data-testid={`device-shells-${device.id}`}
                           onClick={(event) => { event.stopPropagation(); setShellsFor(device) }}
                           className="btn-ghost btn-compact">{t(lang, 'shells')}</button>
                         <button type="button" data-testid={`device-delete-${device.id}`}
                           onClick={(event) => { event.stopPropagation(); setDeleteTarget(device) }}
-                          className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                          className="btn-ghost btn-compact"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
                       </td>
                     </tr>
                   ))}
@@ -339,10 +340,10 @@ export function DevicesPage() {
                     <span>
                       <button type="button" data-testid={`action-shell-edit-${row.id}`}
                         onClick={() => { setEditingShell(row); setShellForm({ action: row.action, name: row.name, content: row.content }); setShellFormOpen(true) }}
-                        className="btn-ghost btn-compact">{t(lang, 'edit')}</button>
+                        className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                       <button type="button" data-testid={`action-shell-delete-${row.id}`}
                         onClick={() => setDeleteShell(row)}
-                        className="btn-ghost btn-compact">{t(lang, 'delete')}</button>
+                        className="btn-ghost btn-compact"><Trash2 size={16} aria-hidden="true" />{t(lang, 'delete')}</button>
                     </span>
                   </li>
                 ))}
@@ -352,7 +353,7 @@ export function DevicesPage() {
           <div className="toolbar">
             <button type="button" data-testid="action-shell-add"
               onClick={() => { setEditingShell(null); setShellForm({ action: 'notify', name: '', content: '' }); setShellFormOpen(true) }}
-              className="btn-primary">{t(lang, 'addShell')}</button>
+              className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'addShell')}</button>
           </div>
           {shellFormOpen && (
             <form data-testid="action-shell-form"

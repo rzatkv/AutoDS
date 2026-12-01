@@ -273,8 +273,8 @@ def captcha_error_for_login(data):
     """Return an error string when the login must be refused for a
     missing/failed captcha, else None. The login view calls this
     BEFORE checking the password, so a bot cannot probe credentials
-    without passing the challenge. When captcha is disabled (the
-    default) this always returns None."""
+    without passing the challenge. When captcha is disabled this
+    always returns None."""
     from core.crypto import decrypt
     from core.models import CaptchaSettings
 
