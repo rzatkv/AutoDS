@@ -265,9 +265,12 @@ describe('login CSS consolidation', () => {
       expect(css, `${gone} must live in login.css only`).not.toContain(gone)
     }
     // Remainder with no login.css equivalent yet (see the comment in
-    // styles.css): the standalone link (the demo-fill button on the
-    // live login page uses .login-link outside .demo-notice). The
-    // register 520px cap is gone with the register page itself.
+    // styles.css): the standalone .login-link (the forgot-password
+    // and 2FA links on the live login page use it outside any form
+    // group). The register 520px cap is gone with the register page
+    // itself. (The demo-fill button was removed in the 2026-12-01
+    // LMP-parity round: the demo credentials are pre-filled, and
+    // LMP's login has no refill button.)
     expect(css).not.toContain('.login-layout-single {')
     expect(css).toContain('.login-link {')
     // login.css still owns the login page styling.

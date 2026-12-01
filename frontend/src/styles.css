@@ -1032,9 +1032,11 @@ select option { background-color: var(--surface); color: var(--text); }
    NON-duplicated remainder: login.css has no equivalent for it and
    live code still depends on it, so it stays here until the login
    track adopts it into login.css:
-   - .login-link: the demo-fill button on the live login page
-     (components/LoginPage.tsx) uses .login-link outside .demo-notice;
-     login.css only styles .demo-notice .login-link.
+   - .login-link: the forgot-password, 2FA and captcha-refresh links
+     on the live login page (components/LoginPage.tsx) use .login-link
+     outside any form group; login.css has no .login-link rule.
+     (The demo-fill button that used to be the example here was
+     removed in the 2026-12-01 LMP-parity round.)
    Deleted with the block (flagged for the login track): the dark-mode
    orb overrides ([data-theme='dark'] .login-orb-*) — login.css's orbs
    are accent-coloured by design, so dark-mode orbs are now brighter

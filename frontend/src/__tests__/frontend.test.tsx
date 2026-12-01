@@ -155,7 +155,7 @@ describe('user interaction', () => {
     renderRoute('login')
     expect(screen.queryByTestId('go-register')).not.toBeInTheDocument()
     expect(screen.getByTestId('login-submit')).toBeInTheDocument()
-    expect(screen.getByTestId('demo-fill')).toBeInTheDocument()
+    expect(screen.getByTestId('demo-credentials')).toBeInTheDocument()
   })
 
   it('services page has no stray details button below the table', async () => {

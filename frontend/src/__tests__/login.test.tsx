@@ -74,15 +74,6 @@ describe('demo login page (2026-11-29 redirect)', () => {
     expect(window.localStorage.getItem('autods.token')).toBeNull()
   })
 
-  it('refills the demo credentials after they were cleared', () => {
-    renderDemo('login')
-    fireEvent.change(screen.getByTestId('login-username'), { target: { value: '' } })
-    fireEvent.change(screen.getByTestId('login-password'), { target: { value: '' } })
-    fireEvent.click(screen.getByTestId('demo-fill'))
-    expect(screen.getByTestId('login-username')).toHaveValue(DEMO_EMAIL)
-    expect(screen.getByTestId('login-password')).toHaveValue(DEMO_PASSWORD)
-  })
-
   it('has no “Enter the demo” button anywhere', () => {
     renderDemo('login')
     expect(screen.queryByText(/enter the demo/i)).not.toBeInTheDocument()
@@ -99,7 +90,7 @@ describe('demo login page (2026-11-29 redirect)', () => {
     // Language is a globe menu — open it and pick English.
     fireEvent.click(screen.getByTestId('language-toggle'))
     fireEvent.click(screen.getByTestId('language-option-en'))
-    expect(screen.getByText('Sign in to the console')).toBeInTheDocument()
+    expect(screen.getByTestId('login-submit')).toHaveTextContent('Sign in')
     expect(screen.getByTestId('demo-credentials')).toHaveTextContent('Use these credentials to enter the demo:')
   })
 

@@ -28,7 +28,6 @@ const LABELS = {
   fa: {
     appName: 'سامانه پایش ترافیک AutoDS',
     subtitle: 'مدیریت ترافیک سرورهای اختصاصی',
-    title: 'ورود به پنل مدیریت',
     email: 'رایانامه',
     password: 'رمز عبور',
     signIn: 'ورود',
@@ -48,9 +47,7 @@ const LABELS = {
     twofaUseBackup: 'استفاده از کد پشتیبان',
     twofaUseTotp: 'استفاده از کد اپ',
     twofaBack: 'بازگشت',
-    demoTitle: 'حساب نمایشی',
     demoHint: 'برای ورود نمایشی از این مشخصات استفاده کنید:',
-    fillDemo: 'پر کردن مشخصات نمایشی',
     socialTitle: 'یا با حساب اجتماعی وارد شوید',
     socialTelegram: 'ورود با تلگرام',
     socialGoogle: 'ورود با گوگل',
@@ -74,7 +71,6 @@ const LABELS = {
   en: {
     appName: 'AutoDS Traffic Monitoring System',
     subtitle: 'Dedicated-server traffic management',
-    title: 'Sign in to the console',
     email: 'Email',
     password: 'Password',
     signIn: 'Sign in',
@@ -94,9 +90,7 @@ const LABELS = {
     twofaUseBackup: 'Use a backup code',
     twofaUseTotp: 'Use the app code',
     twofaBack: 'Back',
-    demoTitle: 'Demo account',
     demoHint: 'Use these credentials to enter the demo:',
-    fillDemo: 'Fill demo credentials',
     socialTitle: 'Or sign in with a social account',
     socialTelegram: 'Sign in with Telegram',
     socialGoogle: 'Sign in with Google',
@@ -702,24 +696,9 @@ export function LoginPage() {
           <img className="login-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
           <h1>{panelName}</h1>
           <p className="login-subtitle">{labels.subtitle}</p>
-          <h2 className="login-title">{labels.title}</h2>
           {demoMode && (
             <div data-testid="demo-credentials" className="demo-notice">
-              <strong>{labels.demoTitle}</strong>
-              <span>{labels.demoHint}</span>
-              <code>{DEMO_EMAIL} / {demoPassword()}</code>
-              <button
-                type="button"
-                data-testid="demo-fill"
-                className="login-link"
-                onClick={() => {
-                  setEmail(DEMO_EMAIL)
-                  setPassword(demoPassword())
-                  setLoginError(null)
-                }}
-              >
-                {labels.fillDemo}
-              </button>
+              {labels.demoHint} {DEMO_EMAIL} / {demoPassword()}
             </div>
           )}
           {loginError && (
@@ -729,7 +708,7 @@ export function LoginPage() {
           )}
           {step === 'code' ? (
             <div data-testid="login-2fa-step">
-              <h2 className="login-title">{labels.twofaLoginTitle}</h2>
+              <h1>{labels.twofaLoginTitle}</h1>
               <p className="login-subtitle">{useRecovery ? labels.twofaBackupLoginHint : labels.twofaLoginHint}</p>
               {codeError && (
                 <div data-testid="login-2fa-error" role="alert" className="error-message">
@@ -876,80 +855,71 @@ export function LoginPage() {
               >
                 {labels.forgotPassword}
               </button>
-              <div data-testid="login-social" className="login-social">
-                {/* LMP-style divider (Login.css .social-divider, v3.0.18):
-                    gradient title text between two hairlines, instead of
-                    the small muted label. Same text, style only. */}
-                <div
-                  className="login-social-divider"
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 15, fontWeight: 800, marginBottom: 10 }}
-                >
-                  <span aria-hidden="true" style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, transparent, var(--accent) 50%, transparent)', opacity: 0.55 }} />
-                  <span
-                    style={{
-                      background: 'var(--accent-gradient)',
-                      WebkitBackgroundClip: 'text',
-                      backgroundClip: 'text',
-                      WebkitTextFillColor: 'transparent',
-                      color: 'transparent',
-                    }}
-                  >
-                    {labels.socialTitle}
-                  </span>
-                  <span aria-hidden="true" style={{ flex: 1, height: 1, background: 'linear-gradient(90deg, transparent, var(--accent) 50%, transparent)', opacity: 0.55 }} />
-                </div>
-                {socialError && (
-                  <div data-testid="login-social-error" role="alert" className="error-message">
-                    {labels.socialFailed}
-                  </div>
-                )}
-                {telegramAvailable && (
-                  <>
-                    <SocialButton
-                      provider="telegram"
-                      testId="login-social-telegram"
-                      disabled={socialBusy !== null}
-                      onClick={() => void socialLogin('telegram')}
-                    >
-                      <TelegramIcon /> {labels.socialTelegram}
-                    </SocialButton>
-                    <div
-                      data-testid="login-telegram-widget"
-                      ref={telegramContainerRef}
-                      hidden={!telegramWidgetShown}
-                    >
-                      <p className="login-subtitle">{labels.socialTelegramHint}</p>
-                    </div>
-                  </>
-                )}
-                {googleAvailable && (
-                  <>
-                    <SocialButton
-                      provider="google"
-                      testId="login-social-google"
-                      disabled={socialBusy !== null}
-                      onClick={() => void socialLogin('google')}
-                    >
-                      <GoogleIcon /> {labels.socialGoogle}
-                    </SocialButton>
-                    <div
-                      data-testid="login-google-widget"
-                      ref={googleContainerRef}
-                      hidden={!googleWidgetShown}
-                    >
-                      <p className="login-subtitle">{labels.socialGoogleHint}</p>
-                    </div>
-                  </>
-                )}
-                {!demoMode && socialConfig && !telegramAvailable && !googleAvailable && (
-                  <p data-testid="login-social-unavailable" className="login-subtitle">
-                    {labels.socialNotConfigured}
-                  </p>
-                )}
-              </div>
             </>
           )}
         </form>
+        {/* Social login (LMP Login.js v3.0.17): its own panel beside
+            the login form on wide screens — the buttons used to live
+            inside the form and pushed the page past the viewport.
+            Same condition and buttons, only the placement changed;
+            auth logic is untouched. On phones the panel stacks below
+            the form (see login.css). Telegram + Google only (user,
+            2026-12-01) — no GitHub. */}
+        {step === 'password' && (
+          <div data-testid="login-social" className="social-panel login-anim">
+            <div className="social-divider"><span>{labels.socialTitle}</span></div>
+            <div className="social-row">
+              {socialError && (
+                <div data-testid="login-social-error" role="alert" className="error-message">
+                  {labels.socialFailed}
+                </div>
+              )}
+              {telegramAvailable && (
+                <>
+                  <SocialButton
+                    provider="telegram"
+                    testId="login-social-telegram"
+                    disabled={socialBusy !== null}
+                    onClick={() => void socialLogin('telegram')}
+                  >
+                    <TelegramIcon /> {labels.socialTelegram}
+                  </SocialButton>
+                  <div
+                    data-testid="login-telegram-widget"
+                    ref={telegramContainerRef}
+                    hidden={!telegramWidgetShown}
+                  >
+                    <p className="login-subtitle">{labels.socialTelegramHint}</p>
+                  </div>
+                </>
+              )}
+              {googleAvailable && (
+                <>
+                  <SocialButton
+                    provider="google"
+                    testId="login-social-google"
+                    disabled={socialBusy !== null}
+                    onClick={() => void socialLogin('google')}
+                  >
+                    <GoogleIcon /> {labels.socialGoogle}
+                  </SocialButton>
+                  <div
+                    data-testid="login-google-widget"
+                    ref={googleContainerRef}
+                    hidden={!googleWidgetShown}
+                  >
+                    <p className="login-subtitle">{labels.socialGoogleHint}</p>
+                  </div>
+                </>
+              )}
+              {!demoMode && socialConfig && !telegramAvailable && !googleAvailable && (
+                <p data-testid="login-social-unavailable" className="login-subtitle">
+                  {labels.socialNotConfigured}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
       </div>
       {forgotOpen && (
         <Modal title={labels.forgotPassword} onClose={closeForgot} size="sm" testId="forgot-modal">
