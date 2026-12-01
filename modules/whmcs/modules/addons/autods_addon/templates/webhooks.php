@@ -18,12 +18,14 @@
  * target/source, status, attempts, timestamp). Every delivery is also a
  * categorized log row (category "webhook", see the Logs page).
  */
-use WHMCS\Database\Capsule;
+use WHMCS\Config\Setting;
 
 $systemUrl = "";
 try {
-    $row = Capsule::table("tblconfiguration")->where("setting", "SystemURL")->first();
-    $systemUrl = $row ? rtrim((string)$row->value, "/") : "";
+    // Documented WHMCS class API for a system setting (replaces the
+    // direct tblconfiguration read).
+    $value = Setting::getValue("SystemURL");
+    $systemUrl = $value !== null ? rtrim((string)$value, "/") : "";
 } catch (\Throwable $ignored) {
     // fall through to the host-based fallback
 }
@@ -66,7 +68,7 @@ $deliveries = AutodsWebhookDeliveries::list($dirFilter === "" ? null : $dirFilte
                     <code>bytes_total</code> for the window, <code>window_start</code>/<code>window_end</code>).<br>
                     Signing: <code>HMAC-SHA256(secret, "POST|&lt;path&gt;|&lt;timestamp&gt;|&lt;nonce&gt;|&lt;sha256(body)&gt;")</code>
                     in headers <code>X-AutoDS-Timestamp</code> / <code>X-AutoDS-Nonce</code> / <code>X-AutoDS-Signature</code>;
-                    timestamp ±300 s, nonce replay rejected. The secret is the module API secret from the AutoDS server record.
+                    timestamp ±300 s, nonce replay rejected. The secret is the module API secret from the module settings.
                     Signature failures are rejected (fail closed) and logged under category “webhook”.
                 </p>
                 <label><input type="checkbox" name="inbound_enabled" value="1" <?= $inboundEnabled ? "checked" : "" ?>> Accept incoming usage pushes</label><br>
@@ -88,12 +90,12 @@ $deliveries = AutodsWebhookDeliveries::list($dirFilter === "" ? null : $dirFilte
                 <div style="margin-top: 10px;">
                     <label>AutoDS inbound endpoint URL</label>
                     <input type="url" name="outbound_url" class="form-control" style="max-width: 720px;" placeholder="<?= htmlspecialchars($outboundUrl) ?>" value="<?= $outboundUrlConfigured ? htmlspecialchars($outboundUrl) : "" ?>">
-                    <p class="text-muted">Leave empty to derive it from the first active AutoDS server record (<?= htmlspecialchars($outboundUrl) ?>).</p>
+                    <p class="text-muted">Leave empty to derive it from the AutoDS API base URL in module settings (<?= htmlspecialchars($outboundUrl) ?>).</p>
                 </div>
                 <div>
                     <label>Signing secret (override)</label>
                     <input type="password" name="outbound_secret" class="form-control" style="max-width: 720px;" placeholder="<?= $secretOverrideSet ? "override is set — leave empty to keep it" : "leave empty to use the module API secret" ?>" value="">
-                    <p class="text-muted">Empty = keep the current value (<?= $secretOverrideSet ? "an override is set" : "the module API secret from the server record, recommended — WHMCS stores it encrypted" ?>). Only set an override when AutoDS expects a different webhook secret.</p>
+                    <p class="text-muted">Empty = keep the current value (<?= $secretOverrideSet ? "an override is set" : "the module API secret from module settings" ?>). Only set an override when AutoDS expects a different webhook secret.</p>
                     <?php if ($secretOverrideSet): ?><label><input type="checkbox" name="clear_secret_override" value="1"> Clear the override (go back to the module API secret)</label><?php endif; ?>
                 </div>
                 <label>Events to send</label>

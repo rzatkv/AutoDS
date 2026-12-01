@@ -19,8 +19,9 @@
  *   Checks:   all three headers present; timestamp within ±300 s;
  *             nonce >= 16 chars and never seen in the last 10 minutes
  *             (replay rejected); signature compared with hash_equals.
- *             The secret is the module API secret from the WHMCS server
- *             record (the same secret AutodsClient signs with).
+ *             The secret is the module API secret from module settings
+ *             (autods_api_secret — the same secret AutodsClient signs
+ *             with). No tblservers read (working agreement rule 6).
  *   Optional: Idempotency-Key — a repeated key with the same body returns
  *             the original 200 response without re-applying the usage;
  *             the same key with a different body is a 409.
@@ -55,19 +56,14 @@ class AutodsWebhookReceiver
     public const NONCE_TABLE = "mod_autods_webhook_nonces";
     public const IDEMPOTENCY_TABLE = "mod_autods_webhook_processed";
 
-    /** Signing secret: the module API secret from the server record. */
+    /**
+     * Signing secret: the module API secret from module settings
+     * (autods_api_secret, set by the admin). Null when not configured;
+     * handle() then rejects with 503 (fail closed). No tblservers read.
+     */
     public static function secret(): ?string
     {
-        try {
-            $server = \WHMCS\Database\Capsule::table("tblservers")
-                ->where("type", "autods_traffic")->where("active", 1)->first();
-        } catch (\Throwable $ignored) {
-            return null;
-        }
-        if (!$server) {
-            return null;
-        }
-        $secret = (string)decrypt($server->password);
+        $secret = AutodsModuleSettings::getApiSecret();
         return $secret !== "" ? $secret : null;
     }
 
@@ -197,7 +193,7 @@ class AutodsWebhookReceiver
         }
         $secret = self::secret();
         if ($secret === null) {
-            AutodsModuleLog::log("webhook", "Inbound webhook rejected: no AutoDS server record / API secret configured", null, null, ["source" => $remoteAddr]);
+            AutodsModuleLog::log("webhook", "Inbound webhook rejected: no API secret configured in module settings", null, null, ["source" => $remoteAddr]);
             AutodsWebhookDeliveries::record("inbound", "usage.push", $remoteAddr, "failed", 1, "no API secret configured");
             return [503, ["ok" => false, "error" => "webhook not configured"]];
         }

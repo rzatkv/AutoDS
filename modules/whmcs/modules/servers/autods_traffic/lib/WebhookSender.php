@@ -15,11 +15,12 @@
  * Signing — the SAME scheme as the existing WHMCS API signing
  * (lib/AutodsClient.php / whmcs_verify.py):
  *   Headers:  X-AutoDS-Timestamp, X-AutoDS-Nonce, X-AutoDS-Signature
- *             (+ X-API-Key with the API user when known, and an
- *             Idempotency-Key so a retried delivery is deduplicated)
+ *             (+ an Idempotency-Key so a retried delivery is deduplicated)
  *   Signature: HMAC-SHA256(secret, "POST|<path>|<timestamp>|<nonce>|<sha256(body)>")
- *   Secret:    the module API secret from the server record, unless the
- *             admin set an override in the Webhooks settings.
+ *   Secret:    the module API secret from module settings
+ *             (autods_api_secret), unless the admin set an override in
+ *             the Webhooks settings. No tblservers read anywhere in this
+ *             file (working agreement rules 1 and 6).
  *
  * Delivery: up to 3 attempts with 1s / 2s backoff (bounded retry). Every
  * send — success or failure, with attempts — is logged under category
@@ -41,7 +42,7 @@ class AutodsWebhookSender
     public const MAX_ATTEMPTS = 3;
     public const TIMEOUT_SECONDS = 10;
 
-    /** Signing secret: settings override, else the server-record secret. */
+    /** Signing secret: settings override, else the module API secret from module settings. */
     public static function secret(): ?string
     {
         $override = AutodsModuleSettings::getOutboundSecretOverride();
@@ -51,21 +52,16 @@ class AutodsWebhookSender
         return AutodsWebhookReceiver::secret();
     }
 
-    /** API user for the X-API-Key header (server username, when known). */
-    public static function apiUser(): string
-    {
-        try {
-            $server = \WHMCS\Database\Capsule::table("tblservers")
-                ->where("type", "autods_traffic")->where("active", 1)->first();
-        } catch (\Throwable $ignored) {
-            return "";
-        }
-        return $server ? (string)$server->username : "";
-    }
-
     /**
      * Send one event. Returns ["sent" => bool, "attempts" => int, "error" => string].
      * Never throws; all outcomes are logged under "webhook".
+     *
+     * Note on X-API-Key: the AutoDS inbound endpoint verifies HMAC only
+     * (backend verify_inbound_signature reads no X-API-Key), and X-API-Key
+     * is an API key id (ak_…), NOT the WHMCS server username — so no such
+     * header is sent here. The main API client (AutodsClient) DOES send
+     * X-API-Key (the key id from module settings) — only this sender
+     * omits it, because the inbound endpoint does not read it.
      */
     public static function send(string $event, int $whmcsServiceId, int $whmcsClientId, array $data = []): array
     {
@@ -113,10 +109,6 @@ class AutodsWebhookSender
             "X-AutoDS-Signature: {$signature}",
             "Idempotency-Key: {$idempotencyKey}",
         ];
-        $apiUser = self::apiUser();
-        if ($apiUser !== "") {
-            $headers[] = "X-API-Key: {$apiUser}";
-        }
 
         $attempts = 0;
         $lastError = "";
@@ -195,10 +187,6 @@ class AutodsWebhookSender
             "X-AutoDS-Nonce: {$nonce}",
             "X-AutoDS-Signature: {$signature}",
         ];
-        $apiUser = self::apiUser();
-        if ($apiUser !== "") {
-            $headers[] = "X-API-Key: {$apiUser}";
-        }
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST => "POST",

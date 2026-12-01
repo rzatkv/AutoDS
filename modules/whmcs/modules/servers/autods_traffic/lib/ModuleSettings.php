@@ -221,8 +221,9 @@ class AutodsModuleSettings
 
     /**
      * Full AutoDS inbound endpoint URL for outgoing pushes
-     * (POST /api/v1/webhooks/inbound). Empty = derive from the first
-     * active AutoDS server record (scheme + host + port).
+     * (POST /api/v1/webhooks/inbound). Empty = no outbound URL configured.
+     * Derived from module-owned settings only — never from tblservers
+     * (working agreement rule 6).
      */
     public static function getOutboundUrl(): string
     {
@@ -230,20 +231,11 @@ class AutodsModuleSettings
         if ($url !== "") {
             return $url;
         }
-        try {
-            $server = \WHMCS\Database\Capsule::table("tblservers")
-                ->where("type", "autods_traffic")->where("active", 1)->first();
-        } catch (\Throwable $ignored) {
+        $baseUrl = self::getApiBaseUrl();
+        if ($baseUrl === "") {
             return "";
         }
-        if (!$server) {
-            return "";
-        }
-        $scheme = $server->secure ? "https" : "http";
-        $port = (int)($server->port ?: 443);
-        $portPart = ($scheme === "https" && $port === 443) || ($scheme === "http" && $port === 80)
-            ? "" : ":" . $port;
-        return "{$scheme}://{$server->hostname}{$portPart}/api/v1/webhooks/inbound";
+        return rtrim($baseUrl, "/") . "/api/v1/webhooks/inbound";
     }
 
     public static function setOutboundUrl(string $url): void
@@ -251,10 +243,42 @@ class AutodsModuleSettings
         self::set("webhook_outbound_url", trim($url));
     }
 
+    /** AutoDS API base URL, set by the admin in module settings. */
+    public static function getApiBaseUrl(): string
+    {
+        return trim((string)(self::get("autods_api_base_url", "") ?? ""));
+    }
+
+    public static function setApiBaseUrl(string $url): void
+    {
+        self::set("autods_api_base_url", trim($url));
+    }
+
+    /** AutoDS API secret (HMAC), set by the admin in module settings. */
+    public static function getApiSecret(): string
+    {
+        return trim((string)(self::get("autods_api_secret", "") ?? ""));
+    }
+
+    public static function setApiSecret(string $secret): void
+    {
+        self::set("autods_api_secret", trim($secret));
+    }
+
+    /** AutoDS API key id (ak_…), set by the admin in module settings. */
+    public static function getApiKeyId(): string
+    {
+        return trim((string)(self::get("autods_api_key_id", "") ?? ""));
+    }
+
+    public static function setApiKeyId(string $id): void
+    {
+        self::set("autods_api_key_id", trim($id));
+    }
+
     /**
-     * Outgoing signing-secret override. Empty = use the module API secret
-     * from the AutoDS server record (recommended — WHMCS stores that
-     * encrypted; this override lives in the module settings table).
+     * Outgoing signing-secret override. Empty = use `autods_api_secret`
+     * from module settings, not the server record.
      */
     public static function getOutboundSecretOverride(): string
     {

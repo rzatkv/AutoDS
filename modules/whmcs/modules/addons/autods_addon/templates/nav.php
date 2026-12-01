@@ -10,6 +10,7 @@ $autods_nav = [
     "packages" => "Packages",
     "logs" => "Logs",
     "webhooks" => "Webhooks",
+    "settings" => "Settings",
 ];
 if (file_exists(__DIR__ . "/panel.php")) {
     $autods_nav["panel"] = "Panel";

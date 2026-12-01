@@ -9,16 +9,14 @@
  *
  * Panel URL: the addon's "Panel URL" setting wins (it MUST match the panel
  * domain configured in the AutoDS panel itself, Settings → Site — see
- * README.md); otherwise it is derived from the first active AutoDS server
- * record (scheme + hostname + port). The API secret comes from that same
- * server record (decrypted server-side only, never printed).
+ * README.md); otherwise it is derived from the AutoDS API base URL in
+ * module settings (same host in the standard deployment). The API secret
+ * comes from module settings (autods_api_secret), never printed.
  *
  * Usage: addonmodules.php?module=autods_addon&action=panel&serviceid=N
  * Without a service id, a small picker form is shown instead.
  */
 require_once __DIR__ . "/../../../servers/autods_traffic/lib/SsoToken.php";
-
-use WHMCS\Database\Capsule;
 
 $serviceId = (int)($_GET["serviceid"] ?? 0);
 $ssoUrl = null;
@@ -26,27 +24,33 @@ $error = null;
 
 if ($serviceId > 0) {
     try {
-        $server = Capsule::table("tblservers")->where("type", "autods_traffic")->where("active", 1)->first();
-        if (!$server) {
-            $error = "No active AutoDS server is configured (Setup → Products/Services → Servers).";
-        } else {
-            $secret = decrypt($server->password);
-            $panelUrl = trim((string)($vars["panel_url"] ?? ""));
-            if ($panelUrl === "") {
-                $scheme = $server->secure ? "https" : "http";
-                $port = (int)($server->port ?: ($scheme === "https" ? 443 : 80));
-                $defaultPort = $scheme === "https" ? 443 : 80;
-                $panelUrl = $scheme . "://" . $server->hostname . ($port !== $defaultPort ? ":" . $port : "");
-            }
-            if ($secret === "" || $panelUrl === "") {
-                $error = "Panel URL or API secret is missing — check the AutoDS server record and the addon Panel URL setting.";
-            } else {
-                // Admin SSO: cid = 0 (no client bound).
-                $ssoUrl = AutodsSso::panelUrl(rtrim($panelUrl, "/"), AutodsSso::mint(0, $serviceId, $secret));
+        $secret = AutodsModuleSettings::getApiSecret();
+        $panelUrl = trim((string)($vars["panel_url"] ?? ""));
+        if ($panelUrl === "") {
+            // Derive the panel origin from the API base URL (same host in
+            // the standard deployment; the API path is ignored).
+            $baseUrl = AutodsModuleSettings::getApiBaseUrl();
+            if ($baseUrl !== "") {
+                $parts = parse_url($baseUrl);
+                if (is_array($parts) && !empty($parts["host"])) {
+                    $scheme = strtolower((string)($parts["scheme"] ?? "https"));
+                    if ($scheme !== "http" && $scheme !== "https") {
+                        $scheme = "https";
+                    }
+                    $port = (int)($parts["port"] ?? ($scheme === "https" ? 443 : 80));
+                    $defaultPort = $scheme === "https" ? 443 : 80;
+                    $panelUrl = $scheme . "://" . $parts["host"] . ($port !== $defaultPort ? ":" . $port : "");
+                }
             }
         }
+        if ($secret === "" || $panelUrl === "") {
+            $error = "Panel URL or API secret is missing — set the addon Panel URL and the AutoDS API base URL / secret in module settings.";
+        } else {
+            // Admin SSO: cid = 0 (no client bound).
+            $ssoUrl = AutodsSso::panelUrl(rtrim($panelUrl, "/"), AutodsSso::mint(0, $serviceId, $secret));
+        }
     } catch (\Throwable $e) {
-        $error = "Could not build the panel link. Check the AutoDS server record.";
+        $error = "Could not build the panel link. Check the addon Panel URL and module settings.";
     }
 }
 ?>

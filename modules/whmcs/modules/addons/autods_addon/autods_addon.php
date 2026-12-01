@@ -2,7 +2,8 @@
 /**
  * AutoDS Admin Area addon module: configuration, queue viewer, service
  * records, traffic packages (+ VAT + currency), categorized logs, help,
- * about. Uses the standard WHMCS addon-module contract (WHMCS 8.x).
+ * about, and the API connection settings (base URL / secret / key id).
+ * Uses the standard WHMCS addon-module contract (WHMCS 8.x).
  *
  * New in 1.1.0 (round: dashboard/widgets/menus/WHMCS, brief §9):
  *  - Services page: the SEPARATE service-records table
@@ -20,13 +21,15 @@
  *    WHMCS usage pushes (receiver URL, signing, sync interval) and
  *    outgoing WHMCS -> AutoDS event pushes (endpoint, secret, per-event
  *    toggles, test send), plus the delivery log for both directions.
+ *  - Settings page: the API connection settings (base URL, HMAC secret,
+ *    API key id) in mod_autods_settings — the module cannot call the
+ *    AutoDS API until all three are set here; the secret is never
+ *    displayed back (password field, empty keeps the stored value).
  */
 
 if (!defined("WHMCS")) {
     die("This file cannot be accessed directly");
 }
-
-use WHMCS\Database\Capsule;
 
 function autods_addon_config()
 {
@@ -43,14 +46,14 @@ function autods_addon_config()
             // iframe src and SSO links are built from this value, while the
             // password-reset links AutoDS sends are built from the
             // SiteSettings value; if the two differ, SSO/iframe links break.
-            // Leave empty to derive it from the first active AutoDS server
-            // record (scheme + hostname + port).
+            // Leave empty to derive it from the AutoDS API base URL in
+            // module settings.
             "panel_url" => [
                 "FriendlyName" => "Panel URL",
                 "Type" => "text",
                 "Size" => "60",
                 "Default" => "",
-                "Description" => "AutoDS panel base URL, e.g. https://panel.example.com — must match Settings → Site in the AutoDS panel. Leave empty to derive it from the AutoDS server record.",
+                "Description" => "AutoDS panel base URL, e.g. https://panel.example.com — must match Settings → Site in the AutoDS panel. Leave empty to derive it from the AutoDS API base URL in module settings.",
             ],
         ],
     ];
@@ -89,24 +92,38 @@ function autods_addon_deactivate()
 }
 
 /**
- * Build an API client from the first active AutoDS server record (same
- * pattern as the DailyCronJob hook). Returns null when no server is
- * configured — callers then run in mock/local mode and say so in the log.
+ * Build an API client from module-owned settings (autods_api_base_url /
+ * autods_api_secret / autods_api_key_id) — same pattern as the DailyCronJob
+ * hook (working agreement rule 5). Returns null when not configured —
+ * callers then run in mock/local mode and say so in the log.
  */
 function autods_addon_client(): ?AutodsClient
 {
     try {
-        $server = Capsule::table("tblservers")->where("type", "autods_traffic")->where("active", 1)->first();
-        if (!$server) {
+        $baseUrl = trim((string)(AutodsModuleSettings::get("autods_api_base_url", "") ?? ""));
+        $secret = (string)(AutodsModuleSettings::get("autods_api_secret", "") ?? "");
+        $keyId = AutodsModuleSettings::getApiKeyId();
+        if ($baseUrl === "" || $secret === "" || $keyId === "") {
             return null;
         }
+        $parts = parse_url($baseUrl);
+        if (!is_array($parts) || empty($parts["host"])) {
+            return null;
+        }
+        $scheme = strtolower((string)($parts["scheme"] ?? "https"));
+        if ($scheme !== "http" && $scheme !== "https") {
+            $scheme = "https";
+        }
+        $port = (int)($parts["port"] ?? ($scheme === "https" ? 443 : 80));
+        $pathPrefix = trim((string)($parts["path"] ?? ""), "/");
         return new AutodsClient(
-            $server->secure ? "https" : "http",
-            (string)$server->hostname,
-            (int)($server->port ?: 443),
-            (string)$server->username,
-            (string)decrypt($server->password),
-            (string)$server->accesshash
+            $scheme,
+            (string)$parts["host"],
+            $port,
+            "",
+            $secret,
+            $pathPrefix,
+            $keyId
         );
     } catch (\Throwable $ignored) {
         return null;
@@ -293,6 +310,57 @@ function autods_addon_handle_post(string $action): string
                     ? "Test send succeeded."
                     : "Test send failed: " . $result["error"];
             }
+        } elseif ($action === "settings") {
+            // API connection settings (mod_autods_settings: autods_api_base_url
+            // / autods_api_secret / autods_api_key_id). All-or-nothing: on
+            // any invalid input nothing is written. The secret field is
+            // blank on load by design — empty keeps the stored secret (same
+            // pattern as the webhook secret override); a secret is required
+            // only when none is stored yet.
+            if (isset($_POST["autods_save_api_connection"])) {
+                $baseUrl = trim((string)($_POST["api_base_url"] ?? ""));
+                $secretPosted = trim((string)($_POST["api_secret"] ?? ""));
+                $keyId = trim((string)($_POST["api_key_id"] ?? ""));
+                $secretStored = AutodsModuleSettings::getApiSecret() !== "";
+                $errors = [];
+                if ($baseUrl === "") {
+                    $errors[] = "API base URL is required.";
+                } else {
+                    $parts = parse_url($baseUrl);
+                    $scheme = strtolower((string)($parts["scheme"] ?? ""));
+                    if (!is_array($parts) || empty($parts["host"])
+                        || ($scheme !== "http" && $scheme !== "https")) {
+                        $errors[] = "API base URL must be a valid http(s) URL with a host, e.g. https://autods.example.com.";
+                    }
+                }
+                if ($secretPosted === "" && !$secretStored) {
+                    $errors[] = "API secret is required — no secret is stored yet.";
+                }
+                if ($keyId === "") {
+                    $errors[] = "API key id is required.";
+                } elseif (strpos($keyId, "ak_") !== 0 || strlen($keyId) < 4 || strlen($keyId) > 40) {
+                    // The backend issues key ids as "ak_" + 24 hex chars
+                    // (services_round3.py); the column holds at most 40.
+                    $errors[] = "API key id must start with ak_ (as issued in the AutoDS panel, e.g. ak_…).";
+                }
+                if ($errors !== []) {
+                    $notice = "Error: " . implode(" ", $errors) . " Nothing was saved.";
+                } else {
+                    AutodsModuleSettings::setApiBaseUrl($baseUrl);
+                    if ($secretPosted !== "") {
+                        AutodsModuleSettings::setApiSecret($secretPosted);
+                    }
+                    AutodsModuleSettings::setApiKeyId($keyId);
+                    // The secret value is never logged — only whether it changed.
+                    AutodsModuleLog::log("actions", "API connection settings saved",
+                        null, null, [
+                            "api_base_url" => $baseUrl,
+                            "api_key_id" => $keyId,
+                            "api_secret_changed" => $secretPosted !== "",
+                        ]);
+                    $notice = "API connection settings saved.";
+                }
+            }
         }
     } catch (\Throwable $e) {
         $notice = "Error: " . Redact::text($e->getMessage());
@@ -344,6 +412,8 @@ function autods_addon_output($vars)
         include __DIR__ . "/templates/logs.php";
     } elseif ($action === "webhooks") {
         include __DIR__ . "/templates/webhooks.php";
+    } elseif ($action === "settings") {
+        include __DIR__ . "/templates/settings.php";
     } elseif ($action === "help") {
         include __DIR__ . "/templates/help.php";
     } elseif ($action === "about") {

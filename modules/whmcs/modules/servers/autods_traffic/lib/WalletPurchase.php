@@ -15,24 +15,36 @@
  *    caller gets the EXACT top-up amount so the customer can be told:
  *    «برای خرید این بسته باید X تومان شارژ کنید» — then they come back
  *    and buy (message built by topUpMessage()).
- *  - On success the wallet is debited (tblclients.credit + a tblcredit
- *    audit row), the purchase is recorded (AutodsTrafficRecords — API
- *    preferred, local fallback) and logged (categories "purchases" and
- *    "wallet"). Amounts use the admin-chosen currency and include 10%
+ *  - On success the wallet is debited via the documented localAPI
+ *    AddCredit command (negative amount); WHMCS itself updates the
+ *    balance and writes the credit audit row, so this file never
+ *    touches tblclients / tblcredit directly (working agreement rule 3).
+ *    Amounts use the admin-chosen currency and include 10%
  *    VAT when the toggle is on (breakdown shown to the customer).
  */
 class AutodsWalletPurchase
 {
-    /** WHMCS client credit balance (tblclients.credit). */
+    /**
+     * WHMCS client credit balance, via the documented localAPI
+     * (GetClientsDetails returns the balance in client.credit).
+     * Fail closed: 0.0 when localAPI is unavailable or the call fails,
+     * so a purchase can never proceed on an unknown balance.
+     */
     public static function walletBalance(int $whmcsClientId): float
     {
+        if (!function_exists("localAPI")) {
+            return 0.0;
+        }
         try {
-            $row = \WHMCS\Database\Capsule::table("tblclients")
-                ->where("id", $whmcsClientId)->first();
+            $result = localAPI("GetClientsDetails", ["clientid" => $whmcsClientId, "stats" => true]);
         } catch (\Throwable $ignored) {
             return 0.0;
         }
-        return $row ? (float)$row->credit : 0.0;
+        if (!is_array($result) || ($result["result"] ?? "") !== "success") {
+            return 0.0;
+        }
+        $credit = $result["client"]["credit"] ?? null;
+        return $credit !== null && is_numeric($credit) ? (float)$credit : 0.0;
     }
 
     /** Exact top-up message for an insufficient wallet (fa + en). */
@@ -102,23 +114,24 @@ class AutodsWalletPurchase
             ];
         }
 
-        // Debit the wallet (credit column + tblcredit audit row).
+        // Debit the wallet via the documented localAPI AddCredit command.
+        // A negative amount removes credit; WHMCS itself updates the
+        // client balance AND writes the tblcredit audit row, so this file
+        // no longer touches either table directly (rule 3). A failed
+        // AddCredit charges nothing and records nothing (fail closed).
         try {
-            $newBalance = round($balance - $total, 2);
-            \WHMCS\Database\Capsule::table("tblclients")
-                ->where("id", $whmcsClientId)
-                ->update(["credit" => $newBalance]);
-            try {
-                \WHMCS\Database\Capsule::table("tblcredit")->insert([
-                    "clientid" => $whmcsClientId,
-                    "date" => date("Y-m-d"),
-                    "description" => "AutoDS traffic package: " . $package->name . " (" . $package->traffic_gb . " GB)",
-                    "amount" => -$total,
-                    "adminid" => 0,
-                ]);
-            } catch (\Throwable $ignored) {
-                // audit row is best-effort; the credit update above is the source of truth
+            if (!function_exists("localAPI")) {
+                throw new \RuntimeException("localAPI not available");
             }
+            $debit = localAPI("AddCredit", [
+                "clientid" => $whmcsClientId,
+                "description" => "AutoDS traffic package: " . $package->name . " (" . $package->traffic_gb . " GB)",
+                "amount" => -$total,
+            ]);
+            if (!is_array($debit) || ($debit["result"] ?? "") !== "success") {
+                throw new \RuntimeException("AddCredit failed: " . (string)($debit["message"] ?? "unknown error"));
+            }
+            $newBalance = round($balance - $total, 2);
         } catch (\Throwable $e) {
             AutodsModuleLog::log("errors", "Wallet debit failed for package purchase",
                 $whmcsServiceId, $whmcsClientId,

@@ -16,8 +16,6 @@
  * client-area template (overview.tpl / panel.tpl / purchase.tpl) or in any
  * customer-facing payload.
  */
-use WHMCS\Database\Capsule;
-
 $editId = (int)($_GET["edit"] ?? 0);
 $records = AutodsServiceRecords::all();
 $editRecord = $editId > 0 ? AutodsServiceRecords::getByWhmcsServiceId($editId) : null;
