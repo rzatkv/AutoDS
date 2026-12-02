@@ -5,7 +5,7 @@ import { ThemePicker } from '../components/ThemePicker'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { registerCustomLanguage, strings, type Lang, type TranslationKey, unregisterCustomLanguage } from '../i18n'
-import { t } from '../i18n'
+import { isValidIsoDate, normalizeIsoDateInput, t } from '../i18n'
 import { INBOUND_WEBHOOK_EVENTS, WEBHOOK_EVENTS } from '../mockData'
 import { LoadState, PageIntro } from './shared'
 import { type FormEvent } from 'react'
@@ -1138,6 +1138,14 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
       setFormError(t(lang, 'apiKeyScopes'))
       return
     }
+    // Expiry is a text input now (native date input showed the
+    // browser-locale "mm/dd/yyyy" placeholder in the Persian UI): a
+    // non-empty but invalid date is a validation error, not a silent
+    // null — the admin must notice the typo.
+    if (expiry && !isValidIsoDate(expiry)) {
+      setFormError(t(lang, 'invalidDate'))
+      return
+    }
     setBusy(true)
     try {
       const result = await apiPost<{ secret?: string }>('/settings/api-keys', {
@@ -1296,8 +1304,8 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
               </div>
               <div className="form-group">
                 <label htmlFor="api-key-expiry">{t(lang, 'apiKeyExpiry')}</label>
-                <input id="api-key-expiry" data-testid="api-key-expiry" type="date" value={expiry}
-                  onChange={(event) => setExpiry(event.target.value)} />
+                <input id="api-key-expiry" data-testid="api-key-expiry" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={expiry}
+                  onChange={(event) => setExpiry(normalizeIsoDateInput(event.target.value))} />
               </div>
               {formError && <p data-testid="api-key-form-error" className="error-state" role="alert">{formError}</p>}
               <button data-testid="api-key-create-submit" type="submit" className="btn-primary" disabled={busy}>{t(lang, 'createApiKey')}</button>

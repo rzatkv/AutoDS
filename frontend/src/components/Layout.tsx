@@ -812,6 +812,7 @@ export function Layout({ children }: { children: ReactNode }) {
               labels={{ live: t(lang, 'live'), updated: t(lang, 'lastUpdated') }}
               lastUpdated={lastUpdated}
               live={live}
+              lang={lang}
             />
             <div dir="ltr" className="header-cal-bell-group">
               <CalendarButton />

@@ -14,6 +14,7 @@ import {
 } from '../live/liveMock'
 import { LiveBadge } from '../live/LiveBadge'
 import { LiveProvider, useLive } from '../live/LiveProvider'
+import { formatTime } from '../i18n'
 import type { UsageSummary } from '../mockData'
 
 const SEED_USED = 329853488332 // 307.2 GiB
@@ -456,13 +457,45 @@ describe('LiveProvider and LiveBadge', () => {
         labels={{ live: 'Live', updated: 'Updated' }}
         lastUpdated={updated}
         live
+        lang="en"
       />,
     )
     const badge = screen.getByTestId('live-badge')
     expect(badge).toHaveTextContent('Live')
     expect(badge).toHaveTextContent('Updated')
-    expect(badge).toHaveTextContent(updated.toLocaleTimeString())
+    expect(badge).toHaveTextContent(formatTime(updated, 'en'))
     expect(badge.querySelector('.animate-ping')).not.toBeNull()
+  })
+
+  it('renders the last-updated time in Persian (24h, Persian digits, no AM/PM) in fa', () => {
+    const updated = new Date('2026-11-29T16:34:56Z')
+    render(
+      <LiveBadge
+        labels={{ live: 'زنده', updated: 'به‌روز شده' }}
+        lastUpdated={updated}
+        live
+        lang="fa"
+      />,
+    )
+    const badge = screen.getByTestId('live-badge')
+    expect(badge).toHaveTextContent('به‌روز شده')
+    expect(badge.textContent).not.toMatch(/AM|PM/i)
+    expect(badge.textContent).toMatch(/[۰-۹]/)
+    expect(badge).toHaveTextContent(formatTime(updated, 'fa'))
+  })
+
+  it('renders the last-updated time with AM/PM in en', () => {
+    const updated = new Date('2026-11-29T16:34:56Z')
+    render(
+      <LiveBadge
+        labels={{ live: 'Live', updated: 'Updated' }}
+        lastUpdated={updated}
+        live
+        lang="en"
+      />,
+    )
+    const badge = screen.getByTestId('live-badge')
+    expect(badge.textContent).toMatch(/[AP]M/)
   })
 
   it('renders without an updated time when lastUpdated is null and no ping when paused', () => {

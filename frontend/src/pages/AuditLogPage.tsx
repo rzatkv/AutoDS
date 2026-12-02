@@ -1,7 +1,7 @@
 import { RowDetailModal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTime, t, type Lang, type TranslationKey } from '../i18n'
+import { formatDateTime, isValidIsoDate, normalizeIsoDateInput, t, type Lang, type TranslationKey } from '../i18n'
 import { type Row } from './shared'
 import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -75,8 +75,11 @@ export function AuditLogPage() {
   // The backend filters `user` by numeric actor_id only (a non-numeric
   // value returns nothing), so free-text user names filter client-side.
   if (user && /^\d+$/.test(user.trim())) params.set('user', user.trim())
-  if (from) params.set('from', from)
-  if (to) params.set('to', to)
+  // Date filters are text inputs now (the native date input showed the
+  // browser-locale "mm/dd/yyyy" placeholder in the Persian UI): only a
+  // valid ISO date is sent, a half-typed value is ignored.
+  if (from && isValidIsoDate(from)) params.set('from', from)
+  if (to && isValidIsoDate(to)) params.set('to', to)
   if (q) params.set('q', q)
   const query = params.toString()
   const { data, loading, error, retry } = useLiveQuery<{ items?: ActivityItem[]; data?: Array<Record<string, unknown>> }>(
@@ -118,11 +121,11 @@ export function AuditLogPage() {
             onChange={(event) => setUser(event.target.value)}
             placeholder={t(lang, 'filterUser')} />
           <label className="settings-meta" htmlFor="activity-from">{t(lang, 'dateFrom')}</label>
-          <input id="activity-from" data-testid="activity-filter-from" type="date" value={from}
-            onChange={(event) => setFrom(event.target.value)} />
+          <input id="activity-from" data-testid="activity-filter-from" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={from}
+            onChange={(event) => setFrom(normalizeIsoDateInput(event.target.value))} />
           <label className="settings-meta" htmlFor="activity-to">{t(lang, 'dateTo')}</label>
-          <input id="activity-to" data-testid="activity-filter-to" type="date" value={to}
-            onChange={(event) => setTo(event.target.value)} />
+          <input id="activity-to" data-testid="activity-filter-to" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={to}
+            onChange={(event) => setTo(normalizeIsoDateInput(event.target.value))} />
           <label className="settings-meta" htmlFor="activity-q">{t(lang, 'filterText')}</label>
           <input id="activity-q" data-testid="activity-filter-q" value={q}
             onChange={(event) => setQ(event.target.value)}

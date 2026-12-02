@@ -2,7 +2,7 @@ import { apiGet } from '../api'
 import { Modal } from '../components/Modal'
 import { Card, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatBytes, t } from '../i18n'
+import { formatBytes, isValidIsoDate, normalizeIsoDateInput, t } from '../i18n'
 import { type ServiceItem } from '../mockData'
 import { DataTable, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -76,8 +76,11 @@ export function ReportsPage() {
       // would break .json()) and build the CSV client-side.
       const params = new URLSearchParams()
       params.set('type', 'top_consumers')
-      if (from) params.set('from', `${from}T00:00:00`)
-      if (to) params.set('to', `${to}T23:59:59`)
+      // Text date inputs now (native date input showed the
+      // browser-locale "mm/dd/yyyy" placeholder in the Persian UI):
+      // only a valid ISO date is sent.
+      if (from && isValidIsoDate(from)) params.set('from', `${from}T00:00:00`)
+      if (to && isValidIsoDate(to)) params.set('to', `${to}T23:59:59`)
       const scope = scopeParam()
       if (scope) params.set(scope[0], scope[1])
       params.set('output', 'json')
@@ -130,11 +133,11 @@ export function ReportsPage() {
         <Modal title={t(lang, 'exportReport')} onClose={() => setExportOpen(false)} testId="report-export-modal">
           <div className="toolbar">
           <label className="settings-meta" htmlFor="report-from">{t(lang, 'dateFrom')}</label>
-          <input id="report-from" data-testid="report-from" type="date" value={from}
-            onChange={(event) => setFrom(event.target.value)} />
+          <input id="report-from" data-testid="report-from" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={from}
+            onChange={(event) => setFrom(normalizeIsoDateInput(event.target.value))} />
           <label className="settings-meta" htmlFor="report-to">{t(lang, 'dateTo')}</label>
-          <input id="report-to" data-testid="report-to" type="date" value={to}
-            onChange={(event) => setTo(event.target.value)} />
+          <input id="report-to" data-testid="report-to" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={to}
+            onChange={(event) => setTo(normalizeIsoDateInput(event.target.value))} />
           <label className="settings-meta" htmlFor="report-scope-kind">{t(lang, 'reportScope')}</label>
           <select id="report-scope-kind" data-testid="report-scope-kind" value={scopeKind}
             onChange={(event) => { setScopeKind(event.target.value as ScopeKind); setScopeId('') }}

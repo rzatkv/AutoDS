@@ -1,6 +1,6 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTime, t, type Lang, type TranslationKey } from '../i18n'
+import { formatDateTime, isValidIsoDate, normalizeIsoDateInput, t, type Lang, type TranslationKey } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
@@ -52,12 +52,17 @@ export function SentNotificationsPage() {
   // Client-side filters inside the active tab: free-text search over
   // service/owner/status/date, plus a date range on the sent date.
   const q = search.trim().toLowerCase()
+  // Text date inputs now (native date input showed the browser-locale
+  // "mm/dd/yyyy" placeholder in the Persian UI): a half-typed or
+  // invalid date is treated as no bound, not as a filter.
+  const fromDate = isValidIsoDate(from) ? from : ''
+  const toDate = isValidIsoDate(to) ? to : ''
   const rows = (byChannel.get(channel) ?? []).filter((row) => {
     const haystack = [row.server, row.owner, row.channel, channelLabel(row.channel, lang), row.status, formatDateTime(row.time, lang)].join(' ').toLowerCase()
     const day = row.time.slice(0, 10)
     return (!q || haystack.includes(q))
-      && (!from || day >= from)
-      && (!to || day <= to)
+      && (!fromDate || day >= fromDate)
+      && (!toDate || day <= toDate)
   })
   return (
     <>
@@ -79,11 +84,11 @@ export function SentNotificationsPage() {
             <option value="failed">{t(lang, 'failed')}</option>
           </select>
           <label htmlFor="sent-from" className="settings-meta">{t(lang, 'dateFrom')}</label>
-          <input id="sent-from" data-testid="sent-filter-from" type="date" value={from}
-            onChange={(event) => setFrom(event.target.value)} />
+          <input id="sent-from" data-testid="sent-filter-from" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={from}
+            onChange={(event) => setFrom(normalizeIsoDateInput(event.target.value))} />
           <label htmlFor="sent-to" className="settings-meta">{t(lang, 'dateTo')}</label>
-          <input id="sent-to" data-testid="sent-filter-to" type="date" value={to}
-            onChange={(event) => setTo(event.target.value)} />
+          <input id="sent-to" data-testid="sent-filter-to" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={to}
+            onChange={(event) => setTo(normalizeIsoDateInput(event.target.value))} />
         </div>
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (

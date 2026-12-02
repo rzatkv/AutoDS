@@ -157,6 +157,43 @@ export const strings = {
   themePresetSunset: { fa: 'غروب', en: 'Sunset' },
   themePresetGraphite: { fa: 'گرافیتی', en: 'Graphite' },
   themePresetRose: { fa: 'رزی', en: 'Rose' },
+  // Language-purity round 2 (user, 2026-12-02) — the remaining 34
+  // presets: round 1 only added the first 6, so the picker showed the
+  // raw English ids for the rest in the Persian UI.
+  themePresetTeal: { fa: 'فیروزه‌ای', en: 'Teal' },
+  themePresetAmber: { fa: 'کهربایی', en: 'Amber' },
+  themePresetLime: { fa: 'لیموعی', en: 'Lime' },
+  themePresetRuby: { fa: 'یاقوتی', en: 'Ruby' },
+  themePresetMidnight: { fa: 'نیمه‌شب', en: 'Midnight' },
+  themePresetCoral: { fa: 'مرجانی', en: 'Coral' },
+  themePresetMint: { fa: 'نعنایی', en: 'Mint' },
+  themePresetSky: { fa: 'آسمانی', en: 'Sky' },
+  themePresetPlum: { fa: 'آلویی', en: 'Plum' },
+  themePresetGold: { fa: 'طلایی', en: 'Gold' },
+  themePresetCrimson: { fa: 'زرشکی', en: 'Crimson' },
+  themePresetAzure: { fa: 'لاجوردی', en: 'Azure' },
+  themePresetLavender: { fa: 'اسطوخودوسی', en: 'Lavender' },
+  themePresetSlate: { fa: 'سنگی', en: 'Slate' },
+  themePresetCitrine: { fa: 'سیترین', en: 'Citrine' },
+  themePresetCyan: { fa: 'سیان', en: 'Cyan' },
+  themePresetPink: { fa: 'صورتی', en: 'Pink' },
+  themePresetFuchsia: { fa: 'سرخابی', en: 'Fuchsia' },
+  themePresetIris: { fa: 'زنبقی', en: 'Iris' },
+  themePresetTangerine: { fa: 'نارنگی', en: 'Tangerine' },
+  themePresetOlive: { fa: 'زیتونی', en: 'Olive' },
+  themePresetBerry: { fa: 'توتی', en: 'Berry' },
+  themePresetNavy: { fa: 'سرمه‌ای', en: 'Navy' },
+  themePresetWine: { fa: 'شرابی', en: 'Wine' },
+  themePresetJade: { fa: 'یشمی', en: 'Jade' },
+  themePresetAqua: { fa: 'آکوا', en: 'Aqua' },
+  themePresetMagenta: { fa: 'مژنتا', en: 'Magenta' },
+  themePresetBrick: { fa: 'آجری', en: 'Brick' },
+  themePresetBronze: { fa: 'برنزی', en: 'Bronze' },
+  themePresetSteel: { fa: 'فولادی', en: 'Steel' },
+  themePresetBlush: { fa: 'صورتی روشن', en: 'Blush' },
+  themePresetMoss: { fa: 'خزه‌ای', en: 'Moss' },
+  themePresetApricot: { fa: 'زردآلویی', en: 'Apricot' },
+  themePresetCobalt: { fa: 'کبالتی', en: 'Cobalt' },
   chartAriaLabel: { fa: 'نمودار', en: 'Chart' },
   twofaQrAlt: { fa: 'کد QR', en: 'QR code' },
   activityTypeAudit: { fa: 'حسابرسی', en: 'Audit' },
@@ -698,6 +735,13 @@ export const strings = {
   time: { fa: 'زمان', en: 'Time' },
   dateFrom: { fa: 'از تاریخ', en: 'From date' },
   dateTo: { fa: 'تا تاریخ', en: 'To date' },
+  // Language-purity round 2: the native <input type="date"> showed the
+  // browser-locale placeholder ("mm/dd/yyyy") in the Persian UI, so
+  // date filters use a text input with a translated placeholder
+  // instead. The placeholder is a Gregorian example date (the value
+  // the API expects is ISO YYYY-MM-DD), rendered in the app language.
+  dateIsoPlaceholder: { fa: '۲۰۲۶-۱۲-۰۲', en: '2026-12-02' },
+  invalidDate: { fa: 'تاریخ نامعتبر است (قالب: سال-ماه-روز)', en: 'Invalid date (format: YYYY-MM-DD)' },
   scope: { fa: 'دامنه', en: 'Scope' },
   scopeProductGroup: { fa: 'گروه محصول', en: 'Product group' },
   scopeService: { fa: 'تک‌سرویس', en: 'Single service' },
@@ -881,7 +925,7 @@ export const strings = {
   downloadModule: { fa: 'دانلود ماژول WHMCS', en: 'Download WHMCS module' },
   moduleVersion: { fa: 'نسخه ماژول', en: 'Module version' },
   downloadReady: { fa: 'بسته ماژول آماده دانلود است.', en: 'The module package is ready to download.' },
-  moduleDownloadHint: { fa: 'بسته ZIP ماژول WHMCS؛ پس از دانلود آن را در WHMCS نصب کنید.', en: 'The WHMCS module ZIP package; install it in WHMCS after downloading.' },
+  moduleDownloadHint: { fa: 'بستهٔ زیپ ماژول WHMCS؛ پس از دانلود آن را در WHMCS نصب کنید.', en: 'The WHMCS module ZIP package; install it in WHMCS after downloading.' },
   guideAddDevice: { fa: 'نحوه افزودن دستگاه', en: 'How to add a device' },
   guideAddNfsen: { fa: 'نحوه افزودن سرور NfSen', en: 'How to add an NfSen server' },
   guideGeneral: { fa: 'راهنمای کلی گام‌به‌گام', en: 'General step-by-step guide' },
@@ -1006,6 +1050,41 @@ export function formatDateTime(value: string | null | undefined, lang: Lang): st
  * missing or short value. */
 export function formatDate(value: string | null | undefined): string {
   return (value || '').slice(0, 10) || '—'
+}
+
+/** Format a time for display in the app language: Persian uses a
+ * 24-hour clock with Persian digits (no AM/PM); English keeps the
+ * 12-hour clock with AM/PM. The header live badge used a bare
+ * toLocaleTimeString() (browser default locale), which rendered
+ * "2:05 PM" in the Persian UI. */
+export function formatTime(value: Date, lang: Lang): string {
+  if (lang === 'fa') {
+    return value.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+  }
+  return value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })
+}
+
+/** Normalize a user-typed ISO date (YYYY-MM-DD): Persian digits (۰-۹)
+ * and Arabic-Indic digits (٠-٩) back to Latin, and strip anything but
+ * digits and '-'. Used by the text date inputs that replaced the
+ * native <input type="date"> (whose placeholder rendered in the
+ * browser locale, "mm/dd/yyyy", in the Persian UI). */
+export function normalizeIsoDateInput(value: string): string {
+  return String(value)
+    .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[^0-9-]/g, '')
+    .slice(0, 10)
+}
+
+/** True only for a real calendar date in ISO YYYY-MM-DD form. Date
+ * filters only send the value to the API (or apply it client-side)
+ * when it is valid; a half-typed or impossible date is ignored
+ * instead of being sent as a filter that matches nothing. */
+export function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
 export function formatBytes(value: number, lang: Lang): string {
