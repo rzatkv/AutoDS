@@ -121,6 +121,9 @@ interface Particle {
   style: string
   /** Soft outer-glow color for flakes ('' when the kind has none). */
   halo: string
+  /** Darker vein/stem color for leaves and petals ('' when the kind
+   * has none) — precomputed at spawn so the loop allocates nothing. */
+  vein: string
 }
 
 const WIND_STREAK_THRESHOLD_KMH = 20
@@ -645,6 +648,7 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         hue: 0,
         style: '',
         halo: '',
+        vein: '',
       }
       switch (kind) {
         case 'flake':
@@ -721,19 +725,31 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           // viewport instead of a few specks. Count is raised in build()
           // (~400 on desktop, ~10x the visible leaves the old budget
           // produced) so the weather is FELT, not faint.
+          // REALISM (user, 2026-12-02): a real leaf, not a flat oval —
+          // the blade (drawn in draw()) has a pointed tip, a stem and
+          // veins, and every leaf gets its own lightness so the shower
+          // has natural colour variation instead of one flat orange.
           base.size = rand(9, 16)
           base.vy = rand(30, 60)
           base.vx = wind.x * 0.5
           base.alpha = rand(0.75, 1)
           base.hue = [14, 28, 0, 38][Math.floor(rand(0, 4))] // orange/amber/red
-          base.style = `hsla(${base.hue}, 85%, 45%, ${base.alpha.toFixed(2)})`
+          {
+            const light = rand(36, 56)
+            base.style = `hsla(${base.hue}, 85%, ${light.toFixed(0)}%, ${base.alpha.toFixed(2)})`
+            base.vein = `hsla(${base.hue}, 75%, ${Math.max(16, light - 20).toFixed(0)}%, ${(base.alpha * 0.85).toFixed(2)})`
+          }
           break
         case 'petal':
+          // REALISM (user, 2026-12-02): a real petal — rounded blade
+          // with a centre fold — not a flat oval. Vein is a deeper
+          // pink fold line (drawn in draw()).
           base.size = rand(7, 12)
           base.vy = rand(20, 42)
           base.vx = wind.x * 0.4
           base.alpha = rand(0.7, 0.95)
           base.style = `rgba(249,168,212,${base.alpha.toFixed(2)})`
+          base.vein = `rgba(219,120,175,${(base.alpha * 0.8).toFixed(2)})`
           break
         case 'streak':
           base.size = rand(40, 95)
@@ -865,22 +881,66 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         ctx.fillStyle = p.style
         ctx.fill()
       } else if (p.kind === 'leaf') {
+        // REAL LEAF (user, 2026-12-02): a pointed-tip blade with a
+        // stem and veins — not a flat cartoon oval. The blade is a
+        // bezier leaf (pointed tip, wider mid, narrow base), the
+        // midrib + side veins are drawn in the precomputed darker
+        // shade, and a short stem trails from the base. At 9–16px
+        // the outline + stem + midrib read clearly in a screenshot;
+        // the side veins show on the larger leaves.
         ctx.save()
         ctx.translate(p.x + swayX, p.y)
         ctx.rotate(p.rot)
-        ctx.fillStyle = p.style
+        const ls = p.size
         ctx.beginPath()
-        ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2)
+        ctx.moveTo(0, -ls)
+        ctx.bezierCurveTo(ls * 0.62, -ls * 0.55, ls * 0.72, ls * 0.25, ls * 0.12, ls * 0.92)
+        ctx.quadraticCurveTo(0, ls * 1.02, -ls * 0.12, ls * 0.92)
+        ctx.bezierCurveTo(-ls * 0.72, ls * 0.25, -ls * 0.62, -ls * 0.55, 0, -ls)
+        ctx.closePath()
+        ctx.fillStyle = p.style
         ctx.fill()
+        ctx.strokeStyle = p.vein
+        ctx.lineWidth = Math.max(1, ls * 0.09)
+        ctx.beginPath()
+        ctx.moveTo(0, -ls * 0.92)
+        ctx.lineTo(0, ls * 0.95)
+        ctx.stroke()
+        ctx.lineWidth = Math.max(0.7, ls * 0.06)
+        ctx.beginPath()
+        for (const [vy, vx] of [[-0.45, 0.42], [-0.1, 0.5], [0.25, 0.45]] as Array<[number, number]>) {
+          ctx.moveTo(0, vy * ls)
+          ctx.lineTo(vx * ls, (vy + 0.28) * ls)
+          ctx.moveTo(0, vy * ls)
+          ctx.lineTo(-vx * ls, (vy + 0.28) * ls)
+        }
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.moveTo(0, ls * 0.95)
+        ctx.lineTo(ls * 0.08, ls * 1.25)
+        ctx.stroke()
         ctx.restore()
       } else if (p.kind === 'petal') {
+        // REAL PETAL (user, 2026-12-02): a rounded petal blade with
+        // a centre fold line — not a flat oval.
         ctx.save()
         ctx.translate(p.x + swayX, p.y)
         ctx.rotate(p.rot)
-        ctx.fillStyle = p.style
+        const ps = p.size
         ctx.beginPath()
-        ctx.ellipse(0, 0, p.size, p.size * 0.6, 0, 0, Math.PI * 2)
+        ctx.moveTo(0, ps)
+        ctx.bezierCurveTo(-ps * 0.75, ps * 0.3, -ps * 0.7, -ps * 0.5, -ps * 0.25, -ps * 0.85)
+        ctx.quadraticCurveTo(0, -ps * 1.05, ps * 0.25, -ps * 0.85)
+        ctx.bezierCurveTo(ps * 0.7, -ps * 0.5, ps * 0.75, ps * 0.3, 0, ps)
+        ctx.closePath()
+        ctx.fillStyle = p.style
         ctx.fill()
+        ctx.strokeStyle = p.vein
+        ctx.lineWidth = Math.max(0.7, ps * 0.07)
+        ctx.beginPath()
+        ctx.moveTo(0, ps * 0.85)
+        ctx.quadraticCurveTo(ps * 0.05, 0, 0, -ps * 0.8)
+        ctx.stroke()
         ctx.restore()
       } else if (p.kind === 'streak') {
         ctx.beginPath()
