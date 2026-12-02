@@ -409,7 +409,7 @@ input, button, select, textarea {
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 /* The shared padding above resets the global chevron room — restore it. */
-.form-group select { padding-inline-end: 36px; }
+.form-group select { padding-inline-end: 44px; }
 .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
   outline: none;
   border-color: var(--accent);
@@ -584,26 +584,30 @@ td.actions-cell { min-width: 148px; }
  * The scoped .toolbar / .form-group rules below keep their own
  * padding/border values but must NOT use the `background` shorthand
  * (it would wipe this background-image) and must keep the
- * padding-inline-end room for the chevron. */
+ * padding-inline-end room for the chevron.
+ * CHEVRON SPACING (user, 2026-12-02): the arrow sat too close to the
+ * side edge, so it stands 20px in from the edge (was 12px) and the
+ * padding-inline-end room grew to 44px (20 offset + 16 icon + 8 text
+ * clearance) — the same on both sides, RTL and LTR. */
 select {
   appearance: none;
   -webkit-appearance: none;
   background-color: var(--surface);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 12px center;
+  background-position: right 20px center;
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 10px 12px;
-  padding-inline-end: 36px;
+  padding-inline-end: 44px;
   font-size: 14px;
   font-family: inherit;
   cursor: pointer;
   max-width: 100%;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-[dir="rtl"] select { background-position: left 12px center; }
+[dir="rtl"] select { background-position: left 20px center; }
 select:focus {
   outline: none;
   border-color: var(--accent);
@@ -628,7 +632,7 @@ select option { background-color: var(--surface); color: var(--text); }
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 /* The shared padding above resets the global chevron room — restore it. */
-.toolbar select { padding-inline-end: 36px; }
+.toolbar select { padding-inline-end: 44px; }
 .toolbar select:focus, .toolbar input[type="date"]:focus {
   outline: none;
   border-color: var(--accent);
