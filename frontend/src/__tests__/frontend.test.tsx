@@ -541,7 +541,7 @@ describe('new wireframe pages', () => {
 
   it('renders the merged activity history page (audit + system log)', async () => {
     await renderWithTable('audit', 'audit-table')
-    expect(screen.getByText('usage collection finished')).toBeInTheDocument()
+    expect(screen.getByText('جمع‌آوری مصرف به پایان رسید')).toBeInTheDocument()
     expect(screen.getByText('تغییر وضعیت سیاست')).toBeInTheDocument()
   })
 

@@ -1,16 +1,24 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { dirFor, isCustomLanguage, registerCustomLanguage, type Lang } from './i18n'
 import { applyResolvedTheme, initialTheme, syncThemeFromServer, type Theme } from './theme'
 import { getStoredCalendarSystem, loadCalendarSystemFromServer, saveCalendarSystem } from './calendarPrefs'
 import { type CalendarSystem } from './calendar'
 import { apiGet, apiPost, clearToken, getToken, setToken } from './api'
+import { setMockDemoLang } from './mockData'
 
 const LANG_KEY = 'autods.lang'
 
 function initialLang(): Lang {
   const stored = window.localStorage.getItem(LANG_KEY)
-  return stored ? stored : 'fa'
+  const lang = stored ? stored : 'fa'
+  // Demo-data language (round 3): the mock localizes display strings at
+  // the mockGet boundary, so sync its language here at boot and on every
+  // switch (setLangAndSyncMock below) — synchronously, so no live tick
+  // can read a stale language between the switch and the localStorage
+  // write in the effect below.
+  setMockDemoLang(lang)
+  return lang
 }
 
 export type Route =
@@ -105,6 +113,15 @@ function initialSession(): { authenticated: boolean; user: LoggedInUser | null }
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Lang>(initialLang)
+  // Demo-data language (round 3): the mock localizes display strings at
+  // the mockGet boundary — keep its language in sync synchronously on
+  // every switch, so no live tick can read a stale language. The
+  // localStorage effect below is the backstop for switches that bypass
+  // this wrapper (e.g. the custom-language fallback).
+  const setLangAndSyncMock = useCallback((next: Lang) => {
+    setMockDemoLang(next)
+    setLang(next)
+  }, [])
   const [langVersion, setLangVersion] = useState(0)
   const [theme, setTheme] = useState<Theme>(initialTheme)
   const [calendarSystem, setCalendarSystemState] = useState<CalendarSystem>(getStoredCalendarSystem)
@@ -151,6 +168,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     window.localStorage.setItem(LANG_KEY, lang)
+    // Backstop for language switches that bypass setLangAndSyncMock
+    // (e.g. the custom-language fallback below): the mock's language
+    // must never disagree with the UI language.
+    setMockDemoLang(lang)
   }, [lang])
 
   // §13: managed languages — fetch the list once at boot (when a token
@@ -207,7 +228,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(() => ({
     lang,
-    setLang,
+    setLang: setLangAndSyncMock,
     dir: dirFor(lang),
     theme,
     toggleTheme: () => setTheme((current) => (current === 'dark' ? 'light' : 'dark')),
@@ -245,7 +266,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCalendarSystemState(system)
       saveCalendarSystem(system)
     },
-  }), [lang, langVersion, theme, route, authenticated, user, ssoService, calendarSystem])
+  }), [lang, setLangAndSyncMock, langVersion, theme, route, authenticated, user, ssoService, calendarSystem])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

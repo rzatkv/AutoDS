@@ -26,7 +26,7 @@ describe('round 3 item 3 clarification — full manage on the device-actions pag
     fireEvent.click(screen.getByTestId('device-actions-policy-manage-1'))
     expect(screen.getByTestId('device-actions-policy-manage-modal')).toBeInTheDocument()
     // Prefilled from the row.
-    expect(screen.getByTestId('device-actions-policy-manage-name') as HTMLInputElement).toHaveValue('Quota-80')
+    expect(screen.getByTestId('device-actions-policy-manage-name') as HTMLInputElement).toHaveValue('سهمیه ۸۰٪')
     expect(screen.getByTestId('device-actions-policy-manage-trigger') as HTMLInputElement).toHaveValue(80)
     fireEvent.change(screen.getByTestId('device-actions-policy-manage-name'), { target: { value: 'Quota-81' } })
     fireEvent.change(screen.getByTestId('device-actions-policy-manage-action'), { target: { value: 'block_internet' } })
@@ -36,7 +36,7 @@ describe('round 3 item 3 clarification — full manage on the device-actions pag
     await waitFor(() => expect(screen.getByTestId('device-actions-table')).toHaveTextContent('Quota-81'))
     expect(screen.getByTestId('device-actions-table')).toHaveTextContent('قطع اینترنت')
     expect(screen.getByTestId('device-actions-table')).toHaveTextContent('81%')
-    expect(screen.getByTestId('device-actions-table')).not.toHaveTextContent('Quota-80')
+    expect(screen.getByTestId('device-actions-table')).not.toHaveTextContent('سهمیه ۸۰٪')
     expect(screen.getByTestId('device-actions-notice')).toBeInTheDocument()
   })
 
@@ -56,20 +56,20 @@ describe('round 3 item 3 clarification — full manage on the device-actions pag
     ).toBeChecked())
     // The list reflects the final state (still active).
     fireEvent.click(screen.getByTestId('device-actions-policy-manage-submit'))
-    await waitFor(() => expect(screen.getByTestId('device-actions-table')).toHaveTextContent('Quota-80'))
+    await waitFor(() => expect(screen.getByTestId('device-actions-table')).toHaveTextContent('سهمیه ۸۰٪'))
   })
 
   it('deletes a policy only after confirming, and the confirm names it', async () => {
     await renderWithTable('device-actions', 'device-actions-table')
     fireEvent.click(screen.getByTestId('device-actions-policy-manage-2'))
     fireEvent.click(screen.getByTestId('device-actions-policy-manage-delete'))
-    expect(screen.getByTestId('confirm-dialog')).toHaveTextContent('Quota-95')
+    expect(screen.getByTestId('confirm-dialog')).toHaveTextContent('سهمیه ۹۵٪')
     // Cancel keeps the row.
     fireEvent.click(screen.getByTestId('confirm-dialog-cancel'))
-    expect(screen.getByTestId('device-actions-table')).toHaveTextContent('Quota-95')
+    expect(screen.getByTestId('device-actions-table')).toHaveTextContent('سهمیه ۹۵٪')
     fireEvent.click(screen.getByTestId('device-actions-policy-manage-delete'))
     fireEvent.click(screen.getByTestId('confirm-dialog-confirm'))
-    await waitFor(() => expect(screen.getByTestId('device-actions-table')).not.toHaveTextContent('Quota-95'))
+    await waitFor(() => expect(screen.getByTestId('device-actions-table')).not.toHaveTextContent('سهمیه ۹۵٪'))
     expect(screen.getByTestId('device-actions-tab-policies')).toHaveTextContent('· 3')
     expect(screen.getByTestId('device-actions-notice')).toBeInTheDocument()
   })
@@ -123,7 +123,7 @@ describe('round 3 item 3 clarification — CRUD on the standalone pages', () => 
     await renderWithTable('policies', 'policies-table')
     fireEvent.click(screen.getByTestId('policy-edit-1'))
     expect(screen.getByTestId('policy-edit-modal')).toBeInTheDocument()
-    expect(screen.getByTestId('policy-edit-name') as HTMLInputElement).toHaveValue('Quota-80')
+    expect(screen.getByTestId('policy-edit-name') as HTMLInputElement).toHaveValue('سهمیه ۸۰٪')
     fireEvent.change(screen.getByTestId('policy-edit-name'), { target: { value: 'Quota-80-edited' } })
     fireEvent.change(screen.getByTestId('policy-edit-trigger'), { target: { value: '85' } })
     fireEvent.click(screen.getByTestId('policy-edit-submit'))
@@ -134,17 +134,17 @@ describe('round 3 item 3 clarification — CRUD on the standalone pages', () => 
   it('deletes a policy on the policies page after confirming', async () => {
     await renderWithTable('policies', 'policies-table')
     fireEvent.click(screen.getByTestId('policy-delete-2'))
-    expect(screen.getByTestId('confirm-dialog')).toHaveTextContent('Quota-95')
+    expect(screen.getByTestId('confirm-dialog')).toHaveTextContent('سهمیه ۹۵٪')
     fireEvent.click(screen.getByTestId('confirm-dialog-cancel'))
-    expect(screen.getByTestId('policies-table')).toHaveTextContent('Quota-95')
+    expect(screen.getByTestId('policies-table')).toHaveTextContent('سهمیه ۹۵٪')
     fireEvent.click(screen.getByTestId('policy-delete-2'))
     fireEvent.click(screen.getByTestId('confirm-dialog-confirm'))
-    await waitFor(() => expect(screen.getByTestId('policies-table')).not.toHaveTextContent('Quota-95'))
+    await waitFor(() => expect(screen.getByTestId('policies-table')).not.toHaveTextContent('سهمیه ۹۵٪'))
   })
 
   it('toggles a policy on the policies page', async () => {
     await renderWithTable('policies', 'policies-table')
-    // Night-Window starts inactive, so its row button offers enable;
+    // پنجرهٔ شبانه starts inactive, so its row button offers enable;
     // after toggling it must offer disable instead (language-agnostic:
     // the label itself changes).
     const before = screen.getByTestId('policy-toggle-4').textContent

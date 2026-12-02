@@ -157,7 +157,7 @@ describe('widgets round: menu groups + Profile from the avatar', () => {
 describe('widgets round: customers CRUD + popup delete', () => {
   it('creates, edits and deletes a customer (delete via popup)', async () => {
     await renderWithTable('customers', 'customers-table')
-    expect(screen.getByTestId('customers-table')).toHaveTextContent('Demo Customer 01')
+    expect(screen.getByTestId('customers-table')).toHaveTextContent('مشتری نمایشی ۰۱')
     fireEvent.click(screen.getByTestId('customer-create'))
     fireEvent.change(screen.getByTestId('customer-form-name'), { target: { value: 'Test Customer' } })
     fireEvent.change(screen.getByTestId('customer-form-email'), { target: { value: 'test@example.test' } })
@@ -273,7 +273,7 @@ describe('widgets round: new pages render', () => {
     expect(table).not.toHaveTextContent('1500000')
     // Rows still show package, customer, service, date, status.
     expect(table).toHaveTextContent('DS-PRO-256')
-    expect(table).toHaveTextContent('Demo Customer 01')
+    expect(table).toHaveTextContent('مشتری نمایشی ۰۱')
     expect(table).toHaveTextContent('ADS-SRV-2026-000001')
     // No price/amount input anywhere on the page.
     expect(document.querySelector('input[name*="price"], input[name*="amount"]')).toBeNull()
@@ -329,7 +329,7 @@ describe('widgets round: settings — API keys, sync interval, webhooks', () => 
 
   it('creates an API key and shows the secret once', async () => {
     await openSettingsTab('api-keys', 'api-keys-section')
-    expect(screen.getByTestId('api-keys-table')).toHaveTextContent('WHMCS production')
+    expect(screen.getByTestId('api-keys-table')).toHaveTextContent('WHMCS محیط واقعی')
     // Round 3 item 10: creation moved into the modal popup.
     fireEvent.click(screen.getByTestId('api-key-create-open'))
     await waitFor(() => expect(screen.getByTestId('api-key-create-modal')).toBeInTheDocument())

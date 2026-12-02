@@ -64,14 +64,14 @@ describe('tables fix round: disable confirms name their target', () => {
   it('policy disable names the first policy', async () => {
     await renderWithTable('policies', 'policies-table')
     fireEvent.click(screen.getByTestId('policy-toggle'))
-    expect(screen.getByTestId('confirm-dialog')).toHaveTextContent('Quota-80')
+    expect(screen.getByTestId('confirm-dialog')).toHaveTextContent('سهمیه ۸۰٪')
   })
 })
 
 describe('tables fix round: service-group edit feedback', () => {
   it('editing a group shows "updated", not the created message in the error style', async () => {
     await renderWithTable('service-groups', 'groups-table')
-    fireEvent.click(screen.getByText('Group-A'))
+    fireEvent.click(screen.getByText('گروه الف'))
     await waitFor(() => expect(screen.getByTestId('group-detail-modal')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('group-edit'))
     await waitFor(() => expect(screen.getByTestId('group-edit-modal')).toBeInTheDocument())
@@ -97,7 +97,7 @@ describe('tables fix round: localized times in log tables', () => {
   it('policies table shows Persian labels, not raw API keys', async () => {
     await renderWithTable('policies', 'policies-table')
     const table = screen.getByTestId('policies-table')
-    expect(table).toHaveTextContent('Quota-80')
+    expect(table).toHaveTextContent('سهمیه ۸۰٪')
     expect(table).not.toHaveTextContent('quota_percent_trigger')
     expect(table).not.toHaveTextContent('is_active')
     expect(table.querySelector('thead')).toHaveTextContent('آستانه')

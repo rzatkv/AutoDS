@@ -28,7 +28,7 @@ describe('actions list tabs round (user, 2026-12-01)', () => {
     // Only the active tab's table is rendered — no stacked tables.
     expect(screen.getByTestId('device-actions-table')).toBeInTheDocument()
     expect(screen.queryByTestId('device-actions-templates')).not.toBeInTheDocument()
-    expect(screen.getByTestId('device-actions-table')).toHaveTextContent('Quota-80')
+    expect(screen.getByTestId('device-actions-table')).toHaveTextContent('سهمیه ۸۰٪')
   })
 
   it('switching to the templates tab shows only the templates table', async () => {
@@ -37,7 +37,7 @@ describe('actions list tabs round (user, 2026-12-01)', () => {
     await waitFor(() => expect(screen.getByTestId('device-actions-templates')).toBeInTheDocument())
     expect(screen.queryByTestId('device-actions-table')).not.toBeInTheDocument()
     expect(screen.getByTestId('device-actions-templates')).toHaveTextContent('AUTODS-SUSPEND')
-    expect(screen.getByTestId('device-actions-templates')).not.toHaveTextContent('Quota-80')
+    expect(screen.getByTestId('device-actions-templates')).not.toHaveTextContent('سهمیه ۸۰٪')
   })
 
   it('search filters rows inside the active tab', async () => {
@@ -54,15 +54,15 @@ describe('actions list tabs round (user, 2026-12-01)', () => {
   it('action filter narrows the policies tab to one action', async () => {
     await renderWithTable('device-actions', 'device-actions-table')
     fireEvent.change(screen.getByTestId('device-actions-filter-action'), { target: { value: 'notify' } })
-    await waitFor(() => expect(screen.getByTestId('device-actions-table')).toHaveTextContent('Night-Window'))
-    expect(screen.getByTestId('device-actions-table')).not.toHaveTextContent('Quota-80')
+    await waitFor(() => expect(screen.getByTestId('device-actions-table')).toHaveTextContent('پنجرهٔ شبانه'))
+    expect(screen.getByTestId('device-actions-table')).not.toHaveTextContent('سهمیه ۸۰٪')
   })
 
   it('status filter shows only inactive rows in the active tab', async () => {
     await renderWithTable('device-actions', 'device-actions-table')
     fireEvent.change(screen.getByTestId('device-actions-filter-status'), { target: { value: 'inactive' } })
-    await waitFor(() => expect(screen.getByTestId('device-actions-table')).toHaveTextContent('Night-Window'))
-    expect(screen.getByTestId('device-actions-table')).not.toHaveTextContent('Quota-80')
+    await waitFor(() => expect(screen.getByTestId('device-actions-table')).toHaveTextContent('پنجرهٔ شبانه'))
+    expect(screen.getByTestId('device-actions-table')).not.toHaveTextContent('سهمیه ۸۰٪')
     // A disabled policy reads غیرفعال now, not معلق.
     expect(screen.getByTestId('device-actions-table')).toHaveTextContent('غیرفعال')
   })

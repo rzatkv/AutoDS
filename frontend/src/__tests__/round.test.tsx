@@ -67,9 +67,9 @@ describe('round: NfSen servers (routers live on Devices)', () => {
 describe('round: customers (WHMCS source)', () => {
   it('lists customers with quota usage and drills into services', async () => {
     await renderWithTable('customers', 'customers-table')
-    expect(screen.getByTestId('customers-table')).toHaveTextContent('Demo Customer 01')
+    expect(screen.getByTestId('customers-table')).toHaveTextContent('مشتری نمایشی ۰۱')
     expect(screen.getByTestId('customers-table')).toHaveTextContent('810001')
-    fireEvent.click(screen.getByText('Demo Customer 01'))
+    fireEvent.click(screen.getByText('مشتری نمایشی ۰۱'))
     await waitFor(() => expect(screen.getByTestId('customer-services-table')).toBeInTheDocument())
     expect(screen.getByTestId('customer-services-table')).toHaveTextContent('ADS-SRV-2026-000001')
   })
@@ -78,12 +78,12 @@ describe('round: customers (WHMCS source)', () => {
 describe('round: service groups', () => {
   it('lists groups, shows members and the effective action', async () => {
     await renderWithTable('service-groups', 'groups-table')
-    expect(screen.getByTestId('groups-table')).toHaveTextContent('Group-A')
-    fireEvent.click(screen.getByText('Group-A'))
+    expect(screen.getByTestId('groups-table')).toHaveTextContent('گروه الف')
+    fireEvent.click(screen.getByText('گروه الف'))
     await waitFor(() => expect(screen.getByTestId('group-members-table')).toBeInTheDocument())
     expect(screen.getByTestId('group-members-table')).toHaveTextContent('ADS-SRV-2026-000001')
-    // First member's effective action: Group-A's default policy Quota-100.
-    expect(screen.getByTestId('effective-action')).toHaveTextContent('Quota-100')
+    // First member's effective action: گروه الف's default policy سهمیه ۱۰۰٪.
+    expect(screen.getByTestId('effective-action')).toHaveTextContent('سهمیه ۱۰۰٪')
   })
 
   it('creates a group and adds + removes a member', async () => {
@@ -94,7 +94,7 @@ describe('round: service groups', () => {
     await waitFor(() => expect(screen.getByTestId('group-created')).toBeInTheDocument())
     expect(screen.getByTestId('groups-table')).toHaveTextContent('Group-Test')
 
-    fireEvent.click(screen.getByText('Group-A'))
+    fireEvent.click(screen.getByText('گروه الف'))
     await waitFor(() => expect(screen.getByTestId('group-members-table')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('member-service-id'), { target: { value: '4' } })
     fireEvent.click(screen.getByTestId('member-add'))
@@ -107,7 +107,7 @@ describe('round: service groups', () => {
 describe('round: exhaustion actions (policy steps)', () => {
   it('shows ordered steps for a policy and adds + deletes one', async () => {
     await renderWithTable('policies', 'policies-table')
-    fireEvent.click(screen.getByText('Quota-100'))
+    fireEvent.click(screen.getByText('سهمیه ۱۰۰٪'))
     await waitFor(() => expect(screen.getByTestId('policy-steps-table')).toBeInTheDocument())
     const table = screen.getByTestId('policy-steps-table')
     expect(table).toHaveTextContent('اطلاع‌رسانی')

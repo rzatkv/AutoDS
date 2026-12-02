@@ -189,13 +189,13 @@ describe('row detail popups', () => {
   it('opens an audit log detail popup', async () => {
     await renderWithTable('audit', 'audit-table')
     clickRowWith('تغییر وضعیت سیاست')
-    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('Quota-80')
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('سهمیه ۸۰٪')
   })
 
   it('opens a system log detail popup from the merged activity history', async () => {
     await renderWithTable('audit', 'audit-table')
-    clickRowWith('usage collection finished')
-    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('usage collection finished')
+    clickRowWith('جمع‌آوری مصرف به پایان رسید')
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('جمع‌آوری مصرف به پایان رسید')
   })
 
   it('opens a template edit popup', async () => {
@@ -210,7 +210,7 @@ describe('row detail popups', () => {
 
   it('opens a policy detail popup', async () => {
     await renderWithTable('policies', 'policies-table')
-    clickRowWith('Quota-80')
+    clickRowWith('سهمیه ۸۰٪')
     // Popups round: the raw-row popup and the inline steps/assignments
     // panels merged into ONE policy detail modal.
     expect(screen.getByTestId('policy-detail-modal')).toHaveTextContent('محدودیت')

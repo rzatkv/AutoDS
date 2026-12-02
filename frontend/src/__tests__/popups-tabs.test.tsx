@@ -101,7 +101,7 @@ describe('2FA activation popup', () => {
 describe('row-detail and export modals', () => {
   it('policy detail opens as ONE modal with steps + assignments (no separate raw-row popup)', async () => {
     await renderWithTable('policies', 'policies-table')
-    clickRowWith('Quota-100')
+    clickRowWith('سهمیه ۱۰۰٪')
     await waitFor(() => expect(screen.getByTestId('policy-detail-modal')).toBeInTheDocument())
     expect(screen.getByTestId('policy-steps-table')).toBeInTheDocument()
     expect(screen.getByTestId('policy-assignments-table')).toBeInTheDocument()
@@ -112,7 +112,7 @@ describe('row-detail and export modals', () => {
 
   it('customer services open as a modal, not an inline panel', async () => {
     await renderWithTable('customers', 'customers-table')
-    fireEvent.click(screen.getByText('Demo Customer 01'))
+    fireEvent.click(screen.getByText('مشتری نمایشی ۰۱'))
     await waitFor(() => expect(screen.getByTestId('customer-detail-modal')).toBeInTheDocument())
     expect(screen.getByTestId('customer-services-table')).toHaveTextContent('ADS-SRV-2026-000001')
     fireEvent.click(screen.getByTestId('modal-close'))
@@ -121,10 +121,10 @@ describe('row-detail and export modals', () => {
 
   it('service-group members open as a modal, not an inline panel', async () => {
     await renderWithTable('service-groups', 'groups-table')
-    fireEvent.click(screen.getByText('Group-A'))
+    fireEvent.click(screen.getByText('گروه الف'))
     await waitFor(() => expect(screen.getByTestId('group-detail-modal')).toBeInTheDocument())
     expect(screen.getByTestId('group-members-table')).toHaveTextContent('ADS-SRV-2026-000001')
-    expect(screen.getByTestId('effective-action')).toHaveTextContent('Quota-100')
+    expect(screen.getByTestId('effective-action')).toHaveTextContent('سهمیه ۱۰۰٪')
     fireEvent.click(screen.getByTestId('modal-close'))
     expect(screen.queryByTestId('group-detail-modal')).not.toBeInTheDocument()
   })

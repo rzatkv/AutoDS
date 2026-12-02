@@ -60,7 +60,7 @@ describe('round 3 worker B: traffic basis cascade in the mock', () => {
     expect(byId.get(3)?.traffic_basis).toMatchObject({ basis: 'both', resolved_from: 'customer' })
     // svc4 inherit_group but in NO group -> the default (both).
     expect(byId.get(4)?.traffic_basis).toMatchObject({ basis: 'both', resolved_from: 'default' })
-    // Inherit-from-group WITH membership: service 1 is in Group-A ('upload').
+    // Inherit-from-group WITH membership: service 1 is in گروه الف ('upload').
     expect(resolveMockTrafficBasis({
       id: 1, public_id: 'ADS-SRV-2026-000001', status: 'active', package: 'DS-PRO-256',
       monthly_quota_bytes: 1, quota_direction: 'inherit_group',
@@ -149,7 +149,7 @@ describe('round 3 worker B: traffic basis cascade in the UI', () => {
 
   it('service-group edit form saves a traffic basis', async () => {
     await renderWithTable('service-groups', 'groups-table')
-    fireEvent.click(screen.getByText('Group-A'))
+    fireEvent.click(screen.getByText('گروه الف'))
     await waitFor(() => expect(screen.getByTestId('group-detail-modal')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('group-edit'))
     await waitFor(() => expect(screen.getByTestId('group-edit-modal')).toBeInTheDocument())

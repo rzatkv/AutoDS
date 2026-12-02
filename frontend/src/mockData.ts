@@ -332,15 +332,15 @@ let nextSourceId = 4
 // fields (name/purpose/version/status/device_type/variables) are kept
 // so existing views/tests keep working.
 export type CommandTemplate = {
-  id: number; name: string; purpose: string; version: number; status: string
+  id: number; name: string; purpose: string; purpose_fa?: string; purpose_en?: string; version: number; status: string
   device_type: string; variables: string
   model: string; action: string; enabled: boolean; content: string
 }
 let templates: CommandTemplate[] = [
-  { id: 1, name: 'AUTODS-THROTTLE', purpose: 'quota throttle', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id, quota_bytes', model: 'cisco_ios', action: 'throttle', enabled: true, content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}' },
-  { id: 2, name: 'AUTODS-SUSPEND', purpose: 'quota suspend', version: 2, status: 'approved', device_type: 'cisco_ios', variables: 'service_id', model: 'cisco_ios', action: 'suspend', enabled: true, content: 'tc qdisc add dev {iface} root netem loss 100% # service {service_id}' },
-  { id: 3, name: 'AUTODS-RESUME', purpose: 'quota resume', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id', model: 'cisco_ios', action: 'resume', enabled: true, content: 'tc qdisc del dev {iface} root # service {service_id}' },
-  { id: 4, name: 'AUTODS-NOTIFY', purpose: 'quota notice', version: 3, status: 'draft', device_type: 'cisco_ios', variables: 'service_id, quota_percent', model: 'cisco_ios', action: 'notify', enabled: false, content: 'echo "quota {quota_percent}% reached" # service {service_id}' },
+  { id: 1, name: 'AUTODS-THROTTLE', purpose: 'quota throttle', purpose_fa: 'محدودیت سهمیه', purpose_en: 'quota throttle', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id, quota_bytes', model: 'cisco_ios', action: 'throttle', enabled: true, content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}' },
+  { id: 2, name: 'AUTODS-SUSPEND', purpose: 'quota suspend', purpose_fa: 'تعلیق سهمیه', purpose_en: 'quota suspend', version: 2, status: 'approved', device_type: 'cisco_ios', variables: 'service_id', model: 'cisco_ios', action: 'suspend', enabled: true, content: 'tc qdisc add dev {iface} root netem loss 100% # service {service_id}' },
+  { id: 3, name: 'AUTODS-RESUME', purpose: 'quota resume', purpose_fa: 'از سرگیری سهمیه', purpose_en: 'quota resume', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id', model: 'cisco_ios', action: 'resume', enabled: true, content: 'tc qdisc del dev {iface} root # service {service_id}' },
+  { id: 4, name: 'AUTODS-NOTIFY', purpose: 'quota notice', purpose_fa: 'اطلاع‌رسانی سهمیه', purpose_en: 'quota notice', version: 3, status: 'draft', device_type: 'cisco_ios', variables: 'service_id, quota_percent', model: 'cisco_ios', action: 'notify', enabled: false, content: 'echo "quota {quota_percent}% reached" # service {service_id}' },
 ]
 let nextTemplateId = 5
 // Shell execution log (mock): dry-run + executed template runs, newest first.
@@ -357,10 +357,10 @@ const shellExecutions: ShellExecution[] = [
   { id: 3, template: 'AUTODS-NOTIFY', device: 'rtr-core-01', service: 'ADS-SRV-2026-000004', mode: 'dry_run', status: 'failed', created_at: '2026-11-26T09:45:00Z' },
 ]
 let policies = [
-  { id: 1, name: 'Quota-80', action: 'throttle', quota_percent_trigger: 80, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
-  { id: 2, name: 'Quota-95', action: 'throttle', quota_percent_trigger: 95, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
-  { id: 3, name: 'Quota-100', action: 'suspend', quota_percent_trigger: 100, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
-  { id: 4, name: 'Night-Window', action: 'notify', quota_percent_trigger: 50, is_active: false, template_version_id: null as number | null, release_template_version_id: null as number | null },
+  { id: 1, name: 'Quota-80', name_fa: 'سهمیه ۸۰٪', name_en: 'Quota-80', action: 'throttle', quota_percent_trigger: 80, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+  { id: 2, name: 'Quota-95', name_fa: 'سهمیه ۹۵٪', name_en: 'Quota-95', action: 'throttle', quota_percent_trigger: 95, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+  { id: 3, name: 'Quota-100', name_fa: 'سهمیه ۱۰۰٪', name_en: 'Quota-100', action: 'suspend', quota_percent_trigger: 100, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+  { id: 4, name: 'Night-Window', name_fa: 'پنجرهٔ شبانه', name_en: 'Night-Window', action: 'notify', quota_percent_trigger: 50, is_active: false, template_version_id: null as number | null, release_template_version_id: null as number | null },
 ]
 let nextPolicyId = 5
 
@@ -392,48 +392,48 @@ let devices: MockDevice[] = [
 let nextDeviceId = 7
 
 let admins = [
-  { id: 1, username: 'admin', email: 'admin@autods.local', full_name: 'Admin', role: 'super_admin', is_active: true },
-  { id: 2, username: 'ops', email: 'ops@autods.local', full_name: 'Ops', role: 'operator', is_active: true },
-  { id: 3, username: 'viewer', email: 'viewer@autods.local', full_name: 'Viewer', role: 'viewer', is_active: false },
-  { id: 4, username: 'billing', email: 'billing@autods.local', full_name: 'Billing', role: 'operator', is_active: true },
-  { id: 5, username: 'auditor', email: 'auditor@autods.local', full_name: 'Auditor', role: 'viewer', is_active: true },
+  { id: 1, username: 'admin', email: 'admin@autods.local', full_name: 'Admin', full_name_fa: 'مدیر', full_name_en: 'Admin', role: 'super_admin', is_active: true },
+  { id: 2, username: 'ops', email: 'ops@autods.local', full_name: 'Ops', full_name_fa: 'عملیات', full_name_en: 'Ops', role: 'operator', is_active: true },
+  { id: 3, username: 'viewer', email: 'viewer@autods.local', full_name: 'Viewer', full_name_fa: 'بیننده', full_name_en: 'Viewer', role: 'viewer', is_active: false },
+  { id: 4, username: 'billing', email: 'billing@autods.local', full_name: 'Billing', full_name_fa: 'مالی', full_name_en: 'Billing', role: 'operator', is_active: true },
+  { id: 5, username: 'auditor', email: 'auditor@autods.local', full_name: 'Auditor', full_name_fa: 'حسابرس', full_name_en: 'Auditor', role: 'viewer', is_active: true },
 ]
 let nextAdminId = 6
 
 function seedMockAdmins(): typeof admins {
   return [
-    { id: 1, username: 'admin', email: 'admin@autods.local', full_name: 'Admin', role: 'super_admin', is_active: true },
-    { id: 2, username: 'ops', email: 'ops@autods.local', full_name: 'Ops', role: 'operator', is_active: true },
-    { id: 3, username: 'viewer', email: 'viewer@autods.local', full_name: 'Viewer', role: 'viewer', is_active: false },
-    { id: 4, username: 'billing', email: 'billing@autods.local', full_name: 'Billing', role: 'operator', is_active: true },
-    { id: 5, username: 'auditor', email: 'auditor@autods.local', full_name: 'Auditor', role: 'viewer', is_active: true },
+    { id: 1, username: 'admin', email: 'admin@autods.local', full_name: 'Admin', full_name_fa: 'مدیر', full_name_en: 'Admin', role: 'super_admin', is_active: true },
+    { id: 2, username: 'ops', email: 'ops@autods.local', full_name: 'Ops', full_name_fa: 'عملیات', full_name_en: 'Ops', role: 'operator', is_active: true },
+    { id: 3, username: 'viewer', email: 'viewer@autods.local', full_name: 'Viewer', full_name_fa: 'بیننده', full_name_en: 'Viewer', role: 'viewer', is_active: false },
+    { id: 4, username: 'billing', email: 'billing@autods.local', full_name: 'Billing', full_name_fa: 'مالی', full_name_en: 'Billing', role: 'operator', is_active: true },
+    { id: 5, username: 'auditor', email: 'auditor@autods.local', full_name: 'Auditor', full_name_fa: 'حسابرس', full_name_en: 'Auditor', role: 'viewer', is_active: true },
   ]
 }
 
 const auditLogs = [
-  { id: 1, actor: 'admin', action: 'login', target: 'console', created_at: '2026-11-24T09:00:00Z' },
-  { id: 2, actor: 'admin', action: 'policy_toggle', target: 'Quota-80', created_at: '2026-11-24T09:12:00Z' },
-  { id: 3, actor: 'ops', action: 'dry_run', target: 'AUTODS-THROTTLE', created_at: '2026-11-24T10:05:00Z' },
-  { id: 4, actor: 'ops', action: 'login', target: 'console', created_at: '2026-11-25T08:41:00Z' },
-  { id: 5, actor: 'admin', action: 'service_create', target: 'ADS-SRV-2026-000006', created_at: '2026-11-25T09:20:00Z' },
-  { id: 6, actor: 'admin', action: 'template_approve', target: 'AUTODS-SUSPEND', created_at: '2026-11-25T10:02:00Z' },
-  { id: 7, actor: 'billing', action: 'policy_create', target: 'Night-Window', created_at: '2026-11-26T13:15:00Z' },
-  { id: 8, actor: 'ops', action: 'notification_send', target: 'quota 50% reached', created_at: '2026-11-26T14:40:00Z' },
-  { id: 9, actor: 'admin', action: 'settings_update', target: 'alert_thresholds', created_at: '2026-11-27T11:00:00Z' },
-  { id: 10, actor: 'ops', action: 'logout', target: 'console', created_at: '2026-11-27T17:30:00Z' },
+  { id: 1, actor: 'admin', action: 'login', target: 'console', target_fa: 'کنسول', target_en: 'console', created_at: '2026-11-24T09:00:00Z' },
+  { id: 2, actor: 'admin', action: 'policy_toggle', target: 'Quota-80', target_fa: 'سهمیه ۸۰٪', target_en: 'Quota-80', created_at: '2026-11-24T09:12:00Z' },
+  { id: 3, actor: 'ops', action: 'dry_run', target: 'AUTODS-THROTTLE', target_fa: 'AUTODS-THROTTLE', target_en: 'AUTODS-THROTTLE', created_at: '2026-11-24T10:05:00Z' },
+  { id: 4, actor: 'ops', action: 'login', target: 'console', target_fa: 'کنسول', target_en: 'console', created_at: '2026-11-25T08:41:00Z' },
+  { id: 5, actor: 'admin', action: 'service_create', target: 'ADS-SRV-2026-000006', target_fa: 'ADS-SRV-2026-000006', target_en: 'ADS-SRV-2026-000006', created_at: '2026-11-25T09:20:00Z' },
+  { id: 6, actor: 'admin', action: 'template_approve', target: 'AUTODS-SUSPEND', target_fa: 'AUTODS-SUSPEND', target_en: 'AUTODS-SUSPEND', created_at: '2026-11-25T10:02:00Z' },
+  { id: 7, actor: 'billing', action: 'policy_create', target: 'Night-Window', target_fa: 'پنجرهٔ شبانه', target_en: 'Night-Window', created_at: '2026-11-26T13:15:00Z' },
+  { id: 8, actor: 'ops', action: 'notification_send', target: 'quota 50% reached', target_fa: 'سهمیه به ۵۰٪ رسید', target_en: 'quota 50% reached', created_at: '2026-11-26T14:40:00Z' },
+  { id: 9, actor: 'admin', action: 'settings_update', target: 'alert_thresholds', target_fa: 'alert_thresholds', target_en: 'alert_thresholds', created_at: '2026-11-27T11:00:00Z' },
+  { id: 10, actor: 'ops', action: 'logout', target: 'console', target_fa: 'کنسول', target_en: 'console', created_at: '2026-11-27T17:30:00Z' },
 ]
 
 const systemLogs = [
-  { id: 1, level: 'info', message: 'usage collection finished', created_at: '2026-11-24T00:05:00Z' },
-  { id: 2, level: 'warning', message: 'nfsen source lab-src-01 slow response', created_at: '2026-11-24T01:20:00Z' },
-  { id: 3, level: 'error', message: 'notification retry 2/6 for alert 2', created_at: '2026-11-24T02:40:00Z' },
-  { id: 4, level: 'info', message: 'daily rollup finished for 6 services', created_at: '2026-11-25T00:05:00Z' },
-  { id: 5, level: 'info', message: 'policy Quota-50 evaluated: 3 matches', created_at: '2026-11-25T00:12:00Z' },
-  { id: 6, level: 'warning', message: 'nfsen source edge-src-01 missed 2 windows', created_at: '2026-11-25T03:10:00Z' },
-  { id: 7, level: 'error', message: 'command template AUTODS-NOTIFY dry-run failed validation', created_at: '2026-11-26T09:44:00Z' },
-  { id: 8, level: 'info', message: 'backup completed, 30 day retention applied', created_at: '2026-11-26T04:00:00Z' },
-  { id: 9, level: 'warning', message: 'service ADS-SRV-2026-000004 reached 50% quota', created_at: '2026-11-26T09:05:00Z' },
-  { id: 10, level: 'info', message: 'weekly rollup finished for 6 services', created_at: '2026-11-27T00:05:00Z' },
+  { id: 1, level: 'info', message: 'usage collection finished', message_fa: 'جمع‌آوری مصرف به پایان رسید', message_en: 'usage collection finished', created_at: '2026-11-24T00:05:00Z' },
+  { id: 2, level: 'warning', message: 'nfsen source lab-src-01 slow response', message_fa: 'منبع NfSen lab-src-01 کند پاسخ داد', message_en: 'nfsen source lab-src-01 slow response', created_at: '2026-11-24T01:20:00Z' },
+  { id: 3, level: 'error', message: 'notification retry 2/6 for alert 2', message_fa: 'تلاش دوبارهٔ اعلان ۲ از ۶ برای هشدار ۲', message_en: 'notification retry 2/6 for alert 2', created_at: '2026-11-24T02:40:00Z' },
+  { id: 4, level: 'info', message: 'daily rollup finished for 6 services', message_fa: 'جمع‌بندی روزانه برای ۶ سرویس به پایان رسید', message_en: 'daily rollup finished for 6 services', created_at: '2026-11-25T00:05:00Z' },
+  { id: 5, level: 'info', message: 'policy Quota-50 evaluated: 3 matches', message_fa: 'سیاست Quota-50 ارزیابی شد: ۳ تطابق', message_en: 'policy Quota-50 evaluated: 3 matches', created_at: '2026-11-25T00:12:00Z' },
+  { id: 6, level: 'warning', message: 'nfsen source edge-src-01 missed 2 windows', message_fa: 'منبع NfSen edge-src-01 دو پنجره را از دست داد', message_en: 'nfsen source edge-src-01 missed 2 windows', created_at: '2026-11-25T03:10:00Z' },
+  { id: 7, level: 'error', message: 'command template AUTODS-NOTIFY dry-run failed validation', message_fa: 'اعتبارسنجی اجرای آزمایشی شل AUTODS-NOTIFY ناموفق بود', message_en: 'command template AUTODS-NOTIFY dry-run failed validation', created_at: '2026-11-26T09:44:00Z' },
+  { id: 8, level: 'info', message: 'backup completed, 30 day retention applied', message_fa: 'پشتیبان‌گیری کامل شد؛ نگهداری ۳۰ روزه اعمال شد', message_en: 'backup completed, 30 day retention applied', created_at: '2026-11-26T04:00:00Z' },
+  { id: 9, level: 'warning', message: 'service ADS-SRV-2026-000004 reached 50% quota', message_fa: 'سرویس ADS-SRV-2026-000004 به ۵۰٪ سهمیه رسید', message_en: 'service ADS-SRV-2026-000004 reached 50% quota', created_at: '2026-11-26T09:05:00Z' },
+  { id: 10, level: 'info', message: 'weekly rollup finished for 6 services', message_fa: 'جمع‌بندی هفتگی برای ۶ سرویس به پایان رسید', message_en: 'weekly rollup finished for 6 services', created_at: '2026-11-27T00:05:00Z' },
 ]
 
 const notificationChannels = [
@@ -444,14 +444,14 @@ const notificationChannels = [
 ]
 
 const notificationHistory = [
-  { id: 1, channel: 'email', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-21T10:00:00Z' },
-  { id: 2, channel: 'telegram', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-21T10:01:00Z' },
-  { id: 3, channel: 'sms', subject: 'quota 50% reached', status: 'failed', created_at: '2026-11-22T08:30:00Z' },
-  { id: 4, channel: 'webhook', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-22T08:15:00Z' },
-  { id: 5, channel: 'email', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-23T14:40:00Z' },
-  { id: 6, channel: 'telegram', subject: 'quota 50% reached', status: 'sent', created_at: '2026-11-24T09:05:00Z' },
-  { id: 7, channel: 'sms', subject: 'quota 50% reached', status: 'failed', created_at: '2026-11-24T09:06:00Z' },
-  { id: 8, channel: 'email', subject: 'weekly usage report', status: 'sent', created_at: '2026-11-25T08:00:00Z' },
+  { id: 1, channel: 'email', subject: 'quota 50% reached', subject_fa: 'سهمیه به ۵۰٪ رسید', subject_en: 'quota 50% reached', status: 'sent', created_at: '2026-11-21T10:00:00Z' },
+  { id: 2, channel: 'telegram', subject: 'quota 50% reached', subject_fa: 'سهمیه به ۵۰٪ رسید', subject_en: 'quota 50% reached', status: 'sent', created_at: '2026-11-21T10:01:00Z' },
+  { id: 3, channel: 'sms', subject: 'quota 50% reached', subject_fa: 'سهمیه به ۵۰٪ رسید', subject_en: 'quota 50% reached', status: 'failed', created_at: '2026-11-22T08:30:00Z' },
+  { id: 4, channel: 'webhook', subject: 'quota 50% reached', subject_fa: 'سهمیه به ۵۰٪ رسید', subject_en: 'quota 50% reached', status: 'sent', created_at: '2026-11-22T08:15:00Z' },
+  { id: 5, channel: 'email', subject: 'quota 50% reached', subject_fa: 'سهمیه به ۵۰٪ رسید', subject_en: 'quota 50% reached', status: 'sent', created_at: '2026-11-23T14:40:00Z' },
+  { id: 6, channel: 'telegram', subject: 'quota 50% reached', subject_fa: 'سهمیه به ۵۰٪ رسید', subject_en: 'quota 50% reached', status: 'sent', created_at: '2026-11-24T09:05:00Z' },
+  { id: 7, channel: 'sms', subject: 'quota 50% reached', subject_fa: 'سهمیه به ۵۰٪ رسید', subject_en: 'quota 50% reached', status: 'failed', created_at: '2026-11-24T09:06:00Z' },
+  { id: 8, channel: 'email', subject: 'weekly usage report', subject_fa: 'گزارش هفتگی مصرف', subject_en: 'weekly usage report', status: 'sent', created_at: '2026-11-25T08:00:00Z' },
 ]
 
 const settings = {
@@ -515,12 +515,12 @@ let mockResetTokens: Record<string, string> = {}
 // truth in production; the demo shows one customer per service). Quotas
 // and used bytes follow the same single-source totals as the services.
 const customers = [
-  { id: 1, whmcs_client_id: 810001, display_name: 'Demo Customer 01', full_name: 'Demo Customer 01', email: 'customer01@example.test', mobile: '09120000001', whmcs_user_id: 810001, created_at: '2026-11-21T08:00:00Z', status: 'active', traffic_basis: 'upload' },
-  { id: 2, whmcs_client_id: 810002, display_name: 'Demo Customer 02', full_name: 'Demo Customer 02', email: 'customer02@example.test', mobile: '09120000002', whmcs_user_id: 810002, created_at: '2026-11-22T08:00:00Z', status: 'suspended', traffic_basis: 'download' },
-  { id: 3, whmcs_client_id: 810003, display_name: 'Demo Customer 03', full_name: 'Demo Customer 03', email: 'customer03@example.test', mobile: '09120000003', whmcs_user_id: 810003, created_at: '2026-11-23T08:00:00Z', status: 'active', traffic_basis: 'both' },
-  { id: 4, whmcs_client_id: 810004, display_name: 'Demo Customer 04', full_name: 'Demo Customer 04', email: 'customer04@example.test', mobile: '09120000004', whmcs_user_id: 810004, created_at: '2026-11-24T08:00:00Z', status: 'active', traffic_basis: 'inherit_group' },
-  { id: 5, whmcs_client_id: 810005, display_name: 'Demo Customer 05', full_name: 'Demo Customer 05', email: 'customer05@example.test', mobile: '09120000005', whmcs_user_id: 810005, created_at: '2026-11-25T08:00:00Z', status: 'suspended', traffic_basis: 'both' },
-  { id: 6, whmcs_client_id: 810006, display_name: 'Demo Customer 06', full_name: 'Demo Customer 06', email: 'customer06@example.test', mobile: '09120000006', whmcs_user_id: 810006, created_at: '2026-11-26T08:00:00Z', status: 'active', traffic_basis: 'download' },
+  { id: 1, whmcs_client_id: 810001, display_name: 'Demo Customer 01', display_name_fa: 'مشتری نمایشی ۰۱', display_name_en: 'Demo Customer 01', full_name: 'Demo Customer 01', full_name_fa: 'مشتری نمایشی ۰۱', full_name_en: 'Demo Customer 01', email: 'customer01@example.test', mobile: '09120000001', whmcs_user_id: 810001, created_at: '2026-11-21T08:00:00Z', status: 'active', traffic_basis: 'upload' },
+  { id: 2, whmcs_client_id: 810002, display_name: 'Demo Customer 02', display_name_fa: 'مشتری نمایشی ۰۲', display_name_en: 'Demo Customer 02', full_name: 'Demo Customer 02', full_name_fa: 'مشتری نمایشی ۰۲', full_name_en: 'Demo Customer 02', email: 'customer02@example.test', mobile: '09120000002', whmcs_user_id: 810002, created_at: '2026-11-22T08:00:00Z', status: 'suspended', traffic_basis: 'download' },
+  { id: 3, whmcs_client_id: 810003, display_name: 'Demo Customer 03', display_name_fa: 'مشتری نمایشی ۰۳', display_name_en: 'Demo Customer 03', full_name: 'Demo Customer 03', full_name_fa: 'مشتری نمایشی ۰۳', full_name_en: 'Demo Customer 03', email: 'customer03@example.test', mobile: '09120000003', whmcs_user_id: 810003, created_at: '2026-11-23T08:00:00Z', status: 'active', traffic_basis: 'both' },
+  { id: 4, whmcs_client_id: 810004, display_name: 'Demo Customer 04', display_name_fa: 'مشتری نمایشی ۰۴', display_name_en: 'Demo Customer 04', full_name: 'Demo Customer 04', full_name_fa: 'مشتری نمایشی ۰۴', full_name_en: 'Demo Customer 04', email: 'customer04@example.test', mobile: '09120000004', whmcs_user_id: 810004, created_at: '2026-11-24T08:00:00Z', status: 'active', traffic_basis: 'inherit_group' },
+  { id: 5, whmcs_client_id: 810005, display_name: 'Demo Customer 05', display_name_fa: 'مشتری نمایشی ۰۵', display_name_en: 'Demo Customer 05', full_name: 'Demo Customer 05', full_name_fa: 'مشتری نمایشی ۰۵', full_name_en: 'Demo Customer 05', email: 'customer05@example.test', mobile: '09120000005', whmcs_user_id: 810005, created_at: '2026-11-25T08:00:00Z', status: 'suspended', traffic_basis: 'both' },
+  { id: 6, whmcs_client_id: 810006, display_name: 'Demo Customer 06', display_name_fa: 'مشتری نمایشی ۰۶', display_name_en: 'Demo Customer 06', full_name: 'Demo Customer 06', full_name_fa: 'مشتری نمایشی ۰۶', full_name_en: 'Demo Customer 06', email: 'customer06@example.test', mobile: '09120000006', whmcs_user_id: 810006, created_at: '2026-11-26T08:00:00Z', status: 'active', traffic_basis: 'download' },
 ]
 
 function customerRow(customer: (typeof customers)[number]) {
@@ -540,34 +540,45 @@ function customerDetail(customer: (typeof customers)[number]) {
   const owned = services.filter((s) => s.customer === `demo-customer-0${customer.id}`)
   return {
     ...customerRow(customer),
-    services: owned.map((s) => ({
-      public_id: s.public_id, package: s.package, status: s.status,
-      monthly_quota_bytes: s.monthly_quota_bytes, used_bytes: s.used_bytes ?? 0,
-      used_percent: usedPercentOf(s), service_group: groupNameForService(Number(s.id)),
-      quota_direction: s.quota_direction ?? null, traffic_basis: resolveMockTrafficBasis(s),
-    })),
+    services: owned.map((s) => {
+      const group = groupForService(Number(s.id))
+      return {
+        public_id: s.public_id, package: s.package, status: s.status,
+        monthly_quota_bytes: s.monthly_quota_bytes, used_bytes: s.used_bytes ?? 0,
+        used_percent: usedPercentOf(s), service_group: group?.name ?? null,
+        service_group_fa: group ? (group.name_fa ?? group.name) : null,
+        service_group_en: group ? (group.name_en ?? group.name) : null,
+        quota_direction: s.quota_direction ?? null, traffic_basis: resolveMockTrafficBasis(s),
+      }
+    }),
   }
 }
 
 // Service groups (mock): one group per service at most; a group's
 // default policy is the fallback for members without their own action.
-type MockGroup = { id: number; name: string; description: string; default_policy_id: number | null; member_ids: number[]; action_type: string; traffic_basis: 'download' | 'upload' | 'both' }
+// Demo-data language: name/description carry fa/en variants (see the
+// demo-data language block above mockGet); user-created rows set both
+// variants to the typed value, so they render as typed in both languages.
+type MockGroup = { id: number; name: string; name_fa?: string; name_en?: string; description: string; description_fa?: string; description_en?: string; default_policy_id: number | null; member_ids: number[]; action_type: string; traffic_basis: 'download' | 'upload' | 'both' }
 let mockGroups: MockGroup[] = [
-  { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend', traffic_basis: 'upload' },
-  { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle', traffic_basis: 'download' },
+  { id: 1, name: 'Group-A', name_fa: 'گروه الف', name_en: 'Group-A', description: 'High-traffic services', description_fa: 'سرویس‌های پرمصرف', description_en: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend', traffic_basis: 'upload' },
+  { id: 2, name: 'Group-B', name_fa: 'گروه ب', name_en: 'Group-B', description: 'Standard services', description_fa: 'سرویس‌های استاندارد', description_en: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle', traffic_basis: 'download' },
 ]
 let nextGroupId = 3
 
-function groupNameForService(serviceId: number): string | null {
-  return mockGroups.find((g) => g.member_ids.includes(serviceId))?.name ?? null
+function groupForService(serviceId: number): MockGroup | undefined {
+  return mockGroups.find((g) => g.member_ids.includes(serviceId))
 }
 
 function groupRow(group: MockGroup) {
   const policy = policies.find((p) => p.id === group.default_policy_id)
   return {
-    id: group.id, name: group.name, description: group.description,
+    id: group.id, name: group.name, name_fa: group.name_fa ?? group.name, name_en: group.name_en ?? group.name,
+    description: group.description, description_fa: group.description_fa ?? group.description, description_en: group.description_en ?? group.description,
     default_policy_id: group.default_policy_id,
     default_policy_name: policy ? policy.name : null,
+    default_policy_name_fa: policy ? (policy.name_fa ?? policy.name) : null,
+    default_policy_name_en: policy ? (policy.name_en ?? policy.name) : null,
     action_type: group.action_type,
     traffic_basis: group.traffic_basis,
     member_count: group.member_ids.length, is_active: true,
@@ -883,8 +894,8 @@ function resetMockSystemState(): void {
 export function resetMockRound(): void {
   mockDefaultTrafficBasis = 'service_group'
   mockGroups = [
-    { id: 1, name: 'Group-A', description: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend', traffic_basis: 'upload' },
-    { id: 2, name: 'Group-B', description: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle', traffic_basis: 'download' },
+    { id: 1, name: 'Group-A', name_fa: 'گروه الف', name_en: 'Group-A', description: 'High-traffic services', description_fa: 'سرویس‌های پرمصرف', description_en: 'High-traffic services', default_policy_id: 3, member_ids: [1, 3], action_type: 'suspend', traffic_basis: 'upload' },
+    { id: 2, name: 'Group-B', name_fa: 'گروه ب', name_en: 'Group-B', description: 'Standard services', description_fa: 'سرویس‌های استاندارد', description_en: 'Standard services', default_policy_id: null, member_ids: [2], action_type: 'throttle', traffic_basis: 'download' },
   ]
   nextGroupId = 3
   mockRouters = [
@@ -903,17 +914,17 @@ export function resetMockRound(): void {
   ]
   nextDeviceId = 7
   templates = [
-    { id: 1, name: 'AUTODS-THROTTLE', purpose: 'quota throttle', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id, quota_bytes', model: 'cisco_ios', action: 'throttle', enabled: true, content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}' },
-    { id: 2, name: 'AUTODS-SUSPEND', purpose: 'quota suspend', version: 2, status: 'approved', device_type: 'cisco_ios', variables: 'service_id', model: 'cisco_ios', action: 'suspend', enabled: true, content: 'tc qdisc add dev {iface} root netem loss 100% # service {service_id}' },
-    { id: 3, name: 'AUTODS-RESUME', purpose: 'quota resume', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id', model: 'cisco_ios', action: 'resume', enabled: true, content: 'tc qdisc del dev {iface} root # service {service_id}' },
-    { id: 4, name: 'AUTODS-NOTIFY', purpose: 'quota notice', version: 3, status: 'draft', device_type: 'cisco_ios', variables: 'service_id, quota_percent', model: 'cisco_ios', action: 'notify', enabled: false, content: 'echo "quota {quota_percent}% reached" # service {service_id}' },
+    { id: 1, name: 'AUTODS-THROTTLE', purpose: 'quota throttle', purpose_fa: 'محدودیت سهمیه', purpose_en: 'quota throttle', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id, quota_bytes', model: 'cisco_ios', action: 'throttle', enabled: true, content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}' },
+    { id: 2, name: 'AUTODS-SUSPEND', purpose: 'quota suspend', purpose_fa: 'تعلیق سهمیه', purpose_en: 'quota suspend', version: 2, status: 'approved', device_type: 'cisco_ios', variables: 'service_id', model: 'cisco_ios', action: 'suspend', enabled: true, content: 'tc qdisc add dev {iface} root netem loss 100% # service {service_id}' },
+    { id: 3, name: 'AUTODS-RESUME', purpose: 'quota resume', purpose_fa: 'از سرگیری سهمیه', purpose_en: 'quota resume', version: 1, status: 'approved', device_type: 'cisco_ios', variables: 'service_id', model: 'cisco_ios', action: 'resume', enabled: true, content: 'tc qdisc del dev {iface} root # service {service_id}' },
+    { id: 4, name: 'AUTODS-NOTIFY', purpose: 'quota notice', purpose_fa: 'اطلاع‌رسانی سهمیه', purpose_en: 'quota notice', version: 3, status: 'draft', device_type: 'cisco_ios', variables: 'service_id, quota_percent', model: 'cisco_ios', action: 'notify', enabled: false, content: 'echo "quota {quota_percent}% reached" # service {service_id}' },
   ]
   nextTemplateId = 5
   policies = [
-    { id: 1, name: 'Quota-80', action: 'throttle', quota_percent_trigger: 80, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
-    { id: 2, name: 'Quota-95', action: 'throttle', quota_percent_trigger: 95, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
-    { id: 3, name: 'Quota-100', action: 'suspend', quota_percent_trigger: 100, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
-    { id: 4, name: 'Night-Window', action: 'notify', quota_percent_trigger: 50, is_active: false, template_version_id: null as number | null, release_template_version_id: null as number | null },
+    { id: 1, name: 'Quota-80', name_fa: 'سهمیه ۸۰٪', name_en: 'Quota-80', action: 'throttle', quota_percent_trigger: 80, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+    { id: 2, name: 'Quota-95', name_fa: 'سهمیه ۹۵٪', name_en: 'Quota-95', action: 'throttle', quota_percent_trigger: 95, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+    { id: 3, name: 'Quota-100', name_fa: 'سهمیه ۱۰۰٪', name_en: 'Quota-100', action: 'suspend', quota_percent_trigger: 100, is_active: true, template_version_id: null as number | null, release_template_version_id: null as number | null },
+    { id: 4, name: 'Night-Window', name_fa: 'پنجرهٔ شبانه', name_en: 'Night-Window', action: 'notify', quota_percent_trigger: 50, is_active: false, template_version_id: null as number | null, release_template_version_id: null as number | null },
   ]
   nextPolicyId = 5
   nfsenSources = [
@@ -1094,10 +1105,10 @@ export function hourlyTrafficForToday(): Array<{ hour: string; bytes_total: numb
 }
 
 // Customer groups (widgets round): popup CRUD + assigned actions.
-export type MockCustomerGroup = { id: number; name: string; description: string; action_type: string; member_ids: number[]; traffic_basis: 'download' | 'upload' | 'both' }
+export type MockCustomerGroup = { id: number; name: string; name_fa?: string; name_en?: string; description: string; description_fa?: string; description_en?: string; action_type: string; member_ids: number[]; traffic_basis: 'download' | 'upload' | 'both' }
 let mockCustomerGroups: MockCustomerGroup[] = [
-  { id: 1, name: 'VIP', description: 'High-value customers', action_type: 'notify', member_ids: [1, 3], traffic_basis: 'download' },
-  { id: 2, name: 'Standard', description: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6], traffic_basis: 'both' },
+  { id: 1, name: 'VIP', name_fa: 'ویژه', name_en: 'VIP', description: 'High-value customers', description_fa: 'مشتریان باارزش', description_en: 'High-value customers', action_type: 'notify', member_ids: [1, 3], traffic_basis: 'download' },
+  { id: 2, name: 'Standard', name_fa: 'استاندارد', name_en: 'Standard', description: 'Standard customers', description_fa: 'مشتریان استاندارد', description_en: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6], traffic_basis: 'both' },
 ]
 let nextCustomerGroupId = 3
 // Per-customer / per-service assigned actions (widgets round).
@@ -1106,10 +1117,10 @@ const mockServiceActions: Record<number, string[]> = { 3: ['suspend'] }
 
 // Purchased traffic (widgets round).
 let mockPurchasedTraffic = [
-  { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
-  { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
-  { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
-  { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
+  { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_fa: 'مشتری نمایشی ۰۱', customer_en: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
+  { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_fa: 'مشتری نمایشی ۰۳', customer_en: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
+  { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_fa: 'مشتری نمایشی ۰۴', customer_en: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
+  { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_fa: 'مشتری نمایشی ۰۶', customer_en: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
 ]
 
 // Per-device action shells (widgets round): one shell per action per device.
@@ -1168,20 +1179,20 @@ function readStoredSyncInterval(): number {
 }
 let mockSyncInterval = readStoredSyncInterval()
 const mockWhmcsLogs = [
-  { id: 1, category: 'purchases', message: 'Customer 01 bought DS-PRO-256', created_at: '2026-11-20T10:00:00Z' },
-  { id: 2, category: 'usage', message: 'ADS-SRV-2026-000003 reached 50% of quota', created_at: '2026-11-21T09:00:00Z' },
-  { id: 3, category: 'shape', message: 'Shape 100 Mbps applied to ADS-SRV-2026-000001 on rtr-edge-01', created_at: '2026-11-20T10:05:00Z' },
-  { id: 4, category: 'wallet', message: 'Customer 04 wallet charged', created_at: '2026-11-26T14:00:00Z' },
-  { id: 5, category: 'actions', message: 'Suspend action executed for ADS-SRV-2026-000002', created_at: '2026-11-25T10:02:00Z' },
-  { id: 6, category: 'errors', message: 'IPPanel SMS send failed once (retried, sent)', created_at: '2026-11-24T09:06:00Z' },
-  { id: 7, category: 'webhook', message: 'WHMCS usage webhook delivered: 6 services, 307.2 GiB', created_at: '2026-11-30T10:00:00Z' },
-  { id: 8, category: 'webhook', message: 'NfSen usage pull finished: 3 sources', created_at: '2026-11-30T10:05:00Z' },
+  { id: 1, category: 'purchases', message: 'Customer 01 bought DS-PRO-256', message_fa: 'مشتری ۰۱ بستهٔ DS-PRO-256 را خرید', message_en: 'Customer 01 bought DS-PRO-256', created_at: '2026-11-20T10:00:00Z' },
+  { id: 2, category: 'usage', message: 'ADS-SRV-2026-000003 reached 50% of quota', message_fa: 'ADS-SRV-2026-000003 به ۵۰٪ سهمیه رسید', message_en: 'ADS-SRV-2026-000003 reached 50% of quota', created_at: '2026-11-21T09:00:00Z' },
+  { id: 3, category: 'shape', message: 'Shape 100 Mbps applied to ADS-SRV-2026-000001 on rtr-edge-01', message_fa: 'شکل‌دهی ۱۰۰ Mbps روی ADS-SRV-2026-000001 در rtr-edge-01 اعمال شد', message_en: 'Shape 100 Mbps applied to ADS-SRV-2026-000001 on rtr-edge-01', created_at: '2026-11-20T10:05:00Z' },
+  { id: 4, category: 'wallet', message: 'Customer 04 wallet charged', message_fa: 'کیف پول مشتری ۰۴ شارژ شد', message_en: 'Customer 04 wallet charged', created_at: '2026-11-26T14:00:00Z' },
+  { id: 5, category: 'actions', message: 'Suspend action executed for ADS-SRV-2026-000002', message_fa: 'اقدام تعلیق برای ADS-SRV-2026-000002 اجرا شد', message_en: 'Suspend action executed for ADS-SRV-2026-000002', created_at: '2026-11-25T10:02:00Z' },
+  { id: 6, category: 'errors', message: 'IPPanel SMS send failed once (retried, sent)', message_fa: 'ارسال پیامک IPPanel یک بار ناموفق بود (دوباره تلاش شد، ارسال شد)', message_en: 'IPPanel SMS send failed once (retried, sent)', created_at: '2026-11-24T09:06:00Z' },
+  { id: 7, category: 'webhook', message: 'WHMCS usage webhook delivered: 6 services, 307.2 GiB', message_fa: 'وب‌هوک مصرف WHMCS تحویل شد: ۶ سرویس، ۳۰۷٫۲ GiB', message_en: 'WHMCS usage webhook delivered: 6 services, 307.2 GiB', created_at: '2026-11-30T10:00:00Z' },
+  { id: 8, category: 'webhook', message: 'NfSen usage pull finished: 3 sources', message_fa: 'دریافت مصرف NfSen به پایان رسید: ۳ منبع', message_en: 'NfSen usage pull finished: 3 sources', created_at: '2026-11-30T10:05:00Z' },
 ]
 
 // Web-service API keys for WHMCS (widgets round): secret shown once.
-export type MockApiKey = { id: number; name: string; scopes: string[]; expires_at: string | null; last_used: string | null; created_at: string; prefix: string }
+export type MockApiKey = { id: number; name: string; name_fa?: string; name_en?: string; scopes: string[]; expires_at: string | null; last_used: string | null; created_at: string; prefix: string }
 let mockApiKeys: MockApiKey[] = [
-  { id: 1, name: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c' },
+  { id: 1, name: 'WHMCS production', name_fa: 'WHMCS محیط واقعی', name_en: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c' },
 ]
 let nextApiKeyId = 2
 
@@ -1190,15 +1201,15 @@ export function resetMockWidgetsRound(): void {
   mockDashboardLayout = { order: [...DEFAULT_DASHBOARD_ORDER], sizes: {}, collapsed: {} }
   try { window.localStorage.removeItem('autods.dashboard.layout') } catch { /* non-browser */ }
   mockCustomerGroups = [
-    { id: 1, name: 'VIP', description: 'High-value customers', action_type: 'notify', member_ids: [1, 3], traffic_basis: 'download' },
-    { id: 2, name: 'Standard', description: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6], traffic_basis: 'both' },
+    { id: 1, name: 'VIP', name_fa: 'ویژه', name_en: 'VIP', description: 'High-value customers', description_fa: 'مشتریان باارزش', description_en: 'High-value customers', action_type: 'notify', member_ids: [1, 3], traffic_basis: 'download' },
+    { id: 2, name: 'Standard', name_fa: 'استاندارد', name_en: 'Standard', description: 'Standard customers', description_fa: 'مشتریان استاندارد', description_en: 'Standard customers', action_type: 'throttle', member_ids: [2, 4, 5, 6], traffic_basis: 'both' },
   ]
   nextCustomerGroupId = 3
   mockPurchasedTraffic = [
-    { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
-    { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
-    { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
-    { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
+    { id: 1, package: 'DS-PRO-256', package_id: 1, customer: 'Demo Customer 01', customer_fa: 'مشتری نمایشی ۰۱', customer_en: 'Demo Customer 01', customer_id: 1, service_public_id: 'ADS-SRV-2026-000001', purchased_at: '2026-11-20T10:00:00Z', status: 'active' },
+    { id: 2, package: 'DS-PRO-128', package_id: 2, customer: 'Demo Customer 03', customer_fa: 'مشتری نمایشی ۰۳', customer_en: 'Demo Customer 03', customer_id: 3, service_public_id: 'ADS-SRV-2026-000003', purchased_at: '2026-11-24T09:30:00Z', status: 'active' },
+    { id: 3, package: 'DS-STD-80', package_id: 3, customer: 'Demo Customer 04', customer_fa: 'مشتری نمایشی ۰۴', customer_en: 'Demo Customer 04', customer_id: 4, service_public_id: 'ADS-SRV-2026-000004', purchased_at: '2026-11-26T14:00:00Z', status: 'expired' },
+    { id: 4, package: 'DS-PRO-320', package_id: 4, customer: 'Demo Customer 06', customer_fa: 'مشتری نمایشی ۰۶', customer_en: 'Demo Customer 06', customer_id: 6, service_public_id: 'ADS-SRV-2026-000006', purchased_at: '2026-11-29T11:00:00Z', status: 'active' },
   ]
   mockDeviceShells = [
     { id: 1, device_id: 1, action: 'throttle', name: 'AUTODS-THROTTLE', content: 'tc class change dev {iface} parent 1: classid 1:10 htb rate 10mbit ceil 10mbit # service {service_id}', enabled: true },
@@ -1220,7 +1231,7 @@ export function resetMockWidgetsRound(): void {
   mockSyncInterval = 5
   try { window.localStorage.removeItem('autods.sync.interval') } catch { /* non-browser */ }
   mockApiKeys = [
-    { id: 1, name: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c' },
+    { id: 1, name: 'WHMCS production', name_fa: 'WHMCS محیط واقعی', name_en: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c' },
   ]
   nextApiKeyId = 2
   for (const key of Object.keys(mockCustomerActions)) delete mockCustomerActions[Number(key)]
@@ -1230,7 +1241,54 @@ export function resetMockWidgetsRound(): void {
   mockServiceActions[3] = ['suspend']
 }
 
-export function mockGet(path: string, body?: unknown): unknown {
+// ---------- demo-data language (language-purity round 3, 2026-12-02) ----------
+// Seed/demo rows carry bilingual display strings as `field_fa` /
+// `field_en` pairs — the same pattern as MockRole name_fa/name_en.
+// mockGet localizes every response at the boundary: for any object
+// with an `X_fa` + `X_en` string pair, `X` is set to the current UI
+// language's variant. User-created rows have no pairs, so they render
+// exactly as typed, in both languages. IDs, codes, emails, units and
+// ISO dates never get pairs and are never touched.
+// The current language lives in a module variable, synced
+// synchronously by the app context whenever the user switches language
+// (context.tsx initialLang/setLang); direct mockGet callers (tests)
+// fall back to localStorage 'autods.lang', default fa.
+let mockDemoLang: 'fa' | 'en' | null = null
+export function setMockDemoLang(lang: string): void {
+  mockDemoLang = lang === 'fa' ? 'fa' : 'en'
+}
+function currentMockLang(): 'fa' | 'en' {
+  if (mockDemoLang) return mockDemoLang
+  try {
+    const stored = window.localStorage.getItem('autods.lang')
+    return stored === 'en' ? 'en' : 'fa'
+  } catch { return 'fa' }
+}
+/** Deep-copy a mock response, resolving every `X_fa`/`X_en` pair to the
+ * current language's `X`. Seeds are never mutated, so switching
+ * language (or localizing twice) always re-derives from the pairs. */
+export function localizeDemoData<T>(value: T, lang: 'fa' | 'en'): T {
+  if (Array.isArray(value)) return value.map((item) => localizeDemoData(item, lang)) as T
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = localizeDemoData(entry, lang)
+    }
+    for (const key of Object.keys(out)) {
+      if (!key.endsWith('_fa')) continue
+      const base = key.slice(0, -3)
+      const fa = out[key]
+      const en = out[`${base}_en`]
+      if (typeof fa === 'string' && typeof en === 'string') {
+        out[base] = lang === 'fa' ? fa : en
+      }
+    }
+    return out as T
+  }
+  return value
+}
+
+function mockGetRaw(path: string, body?: unknown): unknown {
   const [clean, queryString] = path.split('?')
   const query = new URLSearchParams(queryString || '')
   // ---------- widgets + menus + WHMCS round (2026-11-30) ----------
@@ -1276,7 +1334,10 @@ export function mockGet(path: string, body?: unknown): unknown {
       .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
       .slice(0, 5)
       .map((c) => ({
-        id: c.id, full_name: c.full_name ?? c.display_name, email: c.email,
+        id: c.id, full_name: c.full_name ?? c.display_name,
+        full_name_fa: c.full_name_fa ?? c.full_name ?? c.display_name,
+        full_name_en: c.full_name_en ?? c.full_name ?? c.display_name,
+        email: c.email,
         mobile: c.mobile ?? '', whmcs_user_id: c.whmcs_user_id ?? c.whmcs_client_id,
         created_at: c.created_at ?? '',
       }))
@@ -1339,6 +1400,10 @@ export function mockGet(path: string, body?: unknown): unknown {
         if (b[key] !== undefined) c[key] = b[key]
       }
       if (b.full_name !== undefined) c.display_name = b.full_name
+      if (b.full_name !== undefined || b.display_name !== undefined) {
+        const name = String(c.display_name ?? c.full_name ?? '')
+        c.display_name_fa = name; c.display_name_en = name; c.full_name_fa = name; c.full_name_en = name
+      }
       return { status: 'ok', customer: customerRow(c as never) }
     }
     return {}
@@ -1348,7 +1413,8 @@ export function mockGet(path: string, body?: unknown): unknown {
     const id = Math.max(0, ...customers.map((c) => c.id)) + 1
     const row = {
       id, whmcs_client_id: b.whmcs_client_id ?? b.whmcs_user_id ?? 810000 + id,
-      display_name: b.full_name ?? b.display_name ?? '', full_name: b.full_name ?? b.display_name ?? '',
+      display_name: b.full_name ?? b.display_name ?? '', display_name_fa: b.full_name ?? b.display_name ?? '', display_name_en: b.full_name ?? b.display_name ?? '',
+      full_name: b.full_name ?? b.display_name ?? '', full_name_fa: b.full_name ?? b.display_name ?? '', full_name_en: b.full_name ?? b.display_name ?? '',
       email: b.email ?? '', mobile: b.mobile ?? '', whmcs_user_id: b.whmcs_user_id ?? b.whmcs_client_id ?? 810000 + id,
       created_at: new Date().toISOString(), status: b.status ?? 'active',
       traffic_basis: b.traffic_basis ?? 'both',
@@ -1367,8 +1433,8 @@ export function mockGet(path: string, body?: unknown): unknown {
     const g = mockCustomerGroups.find((x) => x.id === id)
     if (g) {
       const b = body as { name?: string; description?: string; action_type?: string; traffic_basis?: string; actions?: string[]; member_ids?: number[] }
-      if (b.name !== undefined) g.name = b.name
-      if (b.description !== undefined) g.description = b.description
+      if (b.name !== undefined) { g.name = b.name; g.name_fa = b.name; g.name_en = b.name }
+      if (b.description !== undefined) { g.description = b.description; g.description_fa = b.description; g.description_en = b.description }
       if (b.action_type !== undefined) g.action_type = b.action_type
       if (b.traffic_basis !== undefined) g.traffic_basis = b.traffic_basis as MockCustomerGroup['traffic_basis']
       if (Array.isArray(b.member_ids)) g.member_ids = b.member_ids
@@ -1380,7 +1446,9 @@ export function mockGet(path: string, body?: unknown): unknown {
     const b = body as { name?: string; description?: string; action_type?: string; traffic_basis?: string; member_ids?: number[] }
     const group: MockCustomerGroup = {
       id: nextCustomerGroupId, name: b?.name || `Group-${nextCustomerGroupId}`,
-      description: b?.description || '', action_type: b?.action_type || 'notify',
+      name_fa: b?.name || `Group-${nextCustomerGroupId}`, name_en: b?.name || `Group-${nextCustomerGroupId}`,
+      description: b?.description || '', description_fa: b?.description || '', description_en: b?.description || '',
+      action_type: b?.action_type || 'notify',
       traffic_basis: (b?.traffic_basis as MockCustomerGroup['traffic_basis']) || 'both',
       member_ids: b?.member_ids ?? [],
     }
@@ -1538,6 +1606,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     const secret = `autods_live_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`
     const key: MockApiKey = {
       id: nextApiKeyId, name: b?.name || `Key ${nextApiKeyId}`,
+      name_fa: b?.name || `Key ${nextApiKeyId}`, name_en: b?.name || `Key ${nextApiKeyId}`,
       scopes: b?.scopes ?? ['services.read'], expires_at: b?.expires_at ?? null,
       last_used: null, created_at: new Date().toISOString(), prefix: secret.slice(0, 16),
     }
@@ -1689,7 +1758,8 @@ export function mockGet(path: string, body?: unknown): unknown {
     }
     const template: CommandTemplate = {
       id: nextTemplateId, name: b?.name || `AUTODS-TEMPLATE-${nextTemplateId}`,
-      purpose: b?.purpose || b?.action || 'custom', version: 1,
+      purpose: b?.purpose || b?.action || 'custom',
+      purpose_fa: b?.purpose || b?.action || 'custom', purpose_en: b?.purpose || b?.action || 'custom', version: 1,
       status: 'draft', device_type: b?.device_type || b?.device_model || b?.model || 'cisco_ios',
       variables: Array.isArray(b?.variables) ? b.variables.join(', ') : (b?.variables || 'service_id'),
       model: b?.model || b?.device_model || b?.device_type || 'cisco_ios', action: b?.action || 'notify',
@@ -1720,9 +1790,9 @@ export function mockGet(path: string, body?: unknown): unknown {
         template.model = b.model ?? b.device_model ?? template.model
         template.device_type = template.model
       }
-      if (b.action !== undefined) { template.action = b.action; template.purpose = b.action }
+      if (b.action !== undefined) { template.action = b.action; template.purpose = b.action; template.purpose_fa = b.action; template.purpose_en = b.action }
       if (b.content !== undefined || b.body !== undefined) template.content = b.content ?? b.body ?? template.content
-      if (b.purpose !== undefined) template.purpose = b.purpose
+      if (b.purpose !== undefined) { template.purpose = b.purpose; template.purpose_fa = b.purpose; template.purpose_en = b.purpose }
       // Round 3 item 3 clarification: the edit form sends the shell
       // variables together with the body (the real backend requires
       // both) — accept an array (real shape) or a string (mock shape).
@@ -1755,9 +1825,9 @@ export function mockGet(path: string, body?: unknown): unknown {
       if (b.name !== undefined) template.name = b.name
       if (b.model !== undefined) { template.model = b.model; template.device_type = b.model }
       if (b.device_type !== undefined) { template.device_type = b.device_type; template.model = b.device_type }
-      if (b.action !== undefined) { template.action = b.action; template.purpose = b.action }
+      if (b.action !== undefined) { template.action = b.action; template.purpose = b.action; template.purpose_fa = b.action; template.purpose_en = b.action }
       if (b.content !== undefined) template.content = b.content
-      if (b.purpose !== undefined) template.purpose = b.purpose
+      if (b.purpose !== undefined) { template.purpose = b.purpose; template.purpose_fa = b.purpose; template.purpose_en = b.purpose }
       if (b.variables !== undefined) {
         template.variables = Array.isArray(b.variables) ? b.variables.join(', ') : b.variables
       }
@@ -1776,6 +1846,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     const policy = {
       id: nextPolicyId,
       name: b?.name || `Quota-${nextPolicyId}`,
+      name_fa: b?.name || `Quota-${nextPolicyId}`, name_en: b?.name || `Quota-${nextPolicyId}`,
       action: b?.action || 'throttle',
       quota_percent_trigger: Number(b?.quota_percent_trigger ?? 100),
       is_active: b?.is_active ?? true,
@@ -1795,7 +1866,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     const policy = policies.find((p) => p.id === id)
     if (policy && body) {
       const b = body as Partial<typeof policy>
-      if (b.name !== undefined) policy.name = b.name
+      if (b.name !== undefined) { policy.name = b.name; policy.name_fa = b.name; policy.name_en = b.name }
       if (b.action !== undefined) policy.action = b.action
       if (b.quota_percent_trigger !== undefined) policy.quota_percent_trigger = Number(b.quota_percent_trigger)
       if (b.is_active !== undefined) policy.is_active = b.is_active
@@ -1856,7 +1927,7 @@ export function mockGet(path: string, body?: unknown): unknown {
       const policy = policies.find((p) => p.id === own.policy_id) ?? null
       return {
         level: 'service', action: own.action, scope: own.scope,
-        policy: policy ? { id: policy.id, name: policy.name, action: own.action } : null,
+        policy: policy ? { id: policy.id, name: policy.name, name_fa: policy.name_fa ?? policy.name, name_en: policy.name_en ?? policy.name, action: own.action } : null,
         steps: policy ? (mockPolicySteps[policy.id] ?? []) : [],
       }
     }
@@ -1867,7 +1938,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     if (policy) {
       return {
         level: 'group', action: policy.action, scope: 'product_group',
-        policy: { id: policy.id, name: policy.name, action: policy.action },
+        policy: { id: policy.id, name: policy.name, name_fa: policy.name_fa ?? policy.name, name_en: policy.name_en ?? policy.name, action: policy.action },
         steps: mockPolicySteps[policy.id] ?? [],
       }
     }
@@ -1881,7 +1952,7 @@ export function mockGet(path: string, body?: unknown): unknown {
       const ipolicy = policies.find((p) => p.id === inherited.policy_id) ?? null
       return {
         level: 'inherited', action: inherited.action, scope: inherited.scope,
-        policy: ipolicy ? { id: ipolicy.id, name: ipolicy.name, action: inherited.action } : null,
+        policy: ipolicy ? { id: ipolicy.id, name: ipolicy.name, name_fa: ipolicy.name_fa ?? ipolicy.name, name_en: ipolicy.name_en ?? ipolicy.name, action: inherited.action } : null,
         steps: ipolicy ? (mockPolicySteps[ipolicy.id] ?? []) : [],
       }
     }
@@ -1912,7 +1983,9 @@ export function mockGet(path: string, body?: unknown): unknown {
     const b = body as { name?: string; description?: string; default_policy_id?: number | null; action_type?: string; traffic_basis?: string } | undefined
     const group: MockGroup = {
       id: nextGroupId, name: b?.name || `Group-${nextGroupId}`,
-      description: b?.description || '', default_policy_id: b?.default_policy_id ?? null,
+      name_fa: b?.name || `Group-${nextGroupId}`, name_en: b?.name || `Group-${nextGroupId}`,
+      description: b?.description || '', description_fa: b?.description || '', description_en: b?.description || '',
+      default_policy_id: b?.default_policy_id ?? null,
       member_ids: [], action_type: b?.action_type || 'notify',
       traffic_basis: (b?.traffic_basis as MockGroup['traffic_basis']) || 'both',
     }
@@ -1926,8 +1999,8 @@ export function mockGet(path: string, body?: unknown): unknown {
     if (!group) return {}
     if (body && !(body as { _method?: string })._method) {
       const b = body as { name?: string; description?: string; default_policy_id?: number | null; action_type?: string; traffic_basis?: string }
-      if (b.name !== undefined) group.name = b.name
-      if (b.description !== undefined) group.description = b.description
+      if (b.name !== undefined) { group.name = b.name; group.name_fa = b.name; group.name_en = b.name }
+      if (b.description !== undefined) { group.description = b.description; group.description_fa = b.description; group.description_en = b.description }
       if (b.default_policy_id !== undefined) group.default_policy_id = b.default_policy_id
       if (b.action_type !== undefined) group.action_type = b.action_type
       if (b.traffic_basis !== undefined) group.traffic_basis = b.traffic_basis as MockGroup['traffic_basis']
@@ -2450,6 +2523,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     const row = {
       id: nextAdminId, username: b.username, email: b.email,
       full_name: b.full_name || b.username,
+      full_name_fa: b.full_name || b.username, full_name_en: b.full_name || b.username,
       role: b.role_codes?.[0] || 'operator', is_active: true,
     }
     nextAdminId += 1
@@ -2463,7 +2537,7 @@ export function mockGet(path: string, body?: unknown): unknown {
     if (!row) throw new Error('admin not found')
     const b = body as { email?: string; full_name?: string; role_codes?: string[] }
     if (b?.email) row.email = b.email
-    if (b?.full_name) row.full_name = b.full_name
+    if (b?.full_name) { row.full_name = b.full_name; row.full_name_fa = b.full_name; row.full_name_en = b.full_name }
     if (b?.role_codes?.[0]) row.role = b.role_codes[0]
     return row
   }
@@ -2489,8 +2563,8 @@ export function mockGet(path: string, body?: unknown): unknown {
     const to = query.get('to') || ''
     const q = (query.get('q') || '').toLowerCase()
     const items = [
-      ...auditLogs.map((log) => ({ id: `audit-${log.id}`, type: 'audit', user: log.actor, action: log.action, target: log.target, time: log.created_at })),
-      ...systemLogs.map((log) => ({ id: `system-${log.id}`, type: 'system', user: 'system', action: log.level, target: log.message, time: log.created_at })),
+      ...auditLogs.map((log) => ({ id: `audit-${log.id}`, type: 'audit', user: log.actor, action: log.action, target: log.target, target_fa: log.target_fa ?? log.target, target_en: log.target_en ?? log.target, time: log.created_at })),
+      ...systemLogs.map((log) => ({ id: `system-${log.id}`, type: 'system', user: 'system', action: log.level, target: log.message, target_fa: log.message_fa ?? log.message, target_en: log.message_en ?? log.message, time: log.created_at })),
     ].filter((item) =>
       (!type || item.type === type)
       && (!user || item.user.toLowerCase().includes(user))
@@ -2898,6 +2972,15 @@ export function mockGet(path: string, body?: unknown): unknown {
     rows: [], services: [], alerts: [], sources: [], templates: [],
     policies: [], devices: [], admins: [], logs: [], history: [], channels: [],
   }
+}
+
+/** The mock API: mockGetRaw's response with every demo-data
+ * `X_fa`/`X_en` pair resolved to the current UI language (see the
+ * demo-data language block above). Every caller — apiGet, getLiveMock,
+ * tests — sees already-localized display strings, so no page has to
+ * pick a variant. */
+export function mockGet(path: string, body?: unknown): unknown {
+  return localizeDemoData(mockGetRaw(path, body), currentMockLang())
 }
 
 // ---------------------------------------------------------------------------

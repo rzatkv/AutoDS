@@ -158,10 +158,10 @@ describe('dedup-ux §1: mock merge', () => {
     const own = await apiGet<{ level: string; action: string }>(`/services/3/effective-action`)
     expect(own.data.level).toBe('service')
     expect(own.data.action).toBe('suspend')
-    // Service 1 inherits Group-A's default policy Quota-100.
+    // Service 1 inherits گروه الف's default policy سهمیه ۱۰۰٪.
     const group = await apiGet<{ level: string; policy: { name: string } | null }>(`/services/1/effective-action`)
     expect(group.data.level).toBe('group')
-    expect(group.data.policy?.name).toBe('Quota-100')
+    expect(group.data.policy?.name).toBe('سهمیه ۱۰۰٪')
     // A new product-group assignment for policy 1.
     const assigned = await apiPost<{ assignment: { scope: string; scope_id: string } }>('/policies/1/assignments', {
       scope: 'product_group', scope_id: '2', action: 'throttle',
@@ -214,7 +214,7 @@ describe('dedup-ux §5: activity history', () => {
     await renderWithTable('audit', 'audit-table')
     expect(screen.getAllByText('تاریخچه عملکرد').length).toBeGreaterThan(0)
     fireEvent.change(screen.getByTestId('activity-filter-type'), { target: { value: 'system' } })
-    await waitFor(() => expect(screen.getByTestId('audit-table')).toHaveTextContent('usage collection finished'))
+    await waitFor(() => expect(screen.getByTestId('audit-table')).toHaveTextContent('جمع‌آوری مصرف به پایان رسید'))
     expect(screen.getByTestId('audit-table')).not.toHaveTextContent('policy_toggle')
   })
 
@@ -222,7 +222,7 @@ describe('dedup-ux §5: activity history', () => {
     await renderWithTable('audit', 'audit-table')
     fireEvent.change(screen.getByTestId('activity-filter-q'), { target: { value: 'policy_toggle' } })
     await waitFor(() => expect(screen.getByTestId('audit-table')).toHaveTextContent('تغییر وضعیت سیاست'))
-    expect(screen.getByTestId('audit-table')).not.toHaveTextContent('usage collection finished')
+    expect(screen.getByTestId('audit-table')).not.toHaveTextContent('جمع‌آوری مصرف به پایان رسید')
   })
 })
 
@@ -235,7 +235,7 @@ describe('dedup-ux §6: services manual CRUD', () => {
     fireEvent.change(screen.getByTestId('service-manual-quota'), { target: { value: '64' } })
     // Customer + router device are dropdowns now (user, 2026-12-01):
     // the customer value is the WHMCS client id, the device the hostname.
-    await waitFor(() => expect(screen.getByTestId('service-manual-customer')).toHaveTextContent('Demo Customer 01'))
+    await waitFor(() => expect(screen.getByTestId('service-manual-customer')).toHaveTextContent('مشتری نمایشی ۰۱'))
     fireEvent.change(screen.getByTestId('service-manual-customer'), { target: { value: '810001' } })
     expect(screen.getByTestId('service-manual-customer')).toHaveValue('810001')
     await waitFor(() => expect(screen.getByTestId('service-manual-router')).toHaveTextContent('srv-01'))
@@ -334,14 +334,14 @@ describe('dedup-ux §9: templates per model + action', () => {
 describe('dedup-ux §10: policy scoping', () => {
   it('shows assignments, adds a product-group one and checks the effective action', async () => {
     await renderWithTable('policies', 'policies-table')
-    clickRowWith('Quota-100')
+    clickRowWith('سهمیه ۱۰۰٪')
     await waitFor(() => expect(screen.getByTestId('policy-assignments-table')).toBeInTheDocument())
     // Seeded service-level assignment for service 3.
     expect(screen.getByTestId('policy-assignments-table')).toHaveTextContent('تعلیق')
     fireEvent.click(screen.getByTestId('modal-close'))
     // Popups round: closing the policy modal unmounts the assign form —
     // reopen the same policy to continue the assignment flow.
-    clickRowWith('Quota-100')
+    clickRowWith('سهمیه ۱۰۰٪')
     await waitFor(() => expect(screen.getByTestId('policy-assignments-table')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('assign-scope'), { target: { value: 'product_group' } })
     fireEvent.change(screen.getByTestId('assign-scope-id'), { target: { value: '2' } })
