@@ -653,9 +653,18 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           // and drawn as a puffy multi-lobe shape (see draw), so
           // they read as clouds. The live demo is overcast, so
           // these are the clouds the user actually sees.
+          // DRIFT SPEED (round 6): 38–58 px/s (was 18–32). The live
+          // check found the clouds pixel-identical 23s apart — the
+          // frame loop's dt cap (0.05s) throttles motion to ~1/4
+          // real-time in the low-FPS cloud browser, so 18–32 px/s
+          // only moved the clouds ~5–7 px/s there. 38–58 px/s makes
+          // the drift unmistakable in a 10s window at any frame
+          // rate, while still reading as a slow, gentle drift
+          // (the clouds are 260–420px wide, so 38–58 px/s is a
+          // small fraction of a cloud-width per second).
           base.size = rand(260, 420)
           base.y = rand(0, height * 0.38)
-          base.vx = rand(18, 32) * (wind.x >= 0 ? 1 : -1) + wind.x * 0.25
+          base.vx = rand(38, 58) * (wind.x >= 0 ? 1 : -1) + wind.x * 0.25
           base.vy = 0
           // Storm clouds are darker and heavier.
           base.alpha = storm ? rand(0.6, 0.75) : rand(0.55, 0.7)
@@ -858,7 +867,14 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
 
     const step = (now: number) => {
       if (stopped || !running) return
-      const dt = Math.min(0.05, (now - last) / 1000 || 0.016)
+      // Frame step, capped so a backgrounded tab does not jump the
+      // whole field on return. The cap is 0.08s (was 0.05s): at the
+      // low frame rates of software-rendered browsers the 0.05s cap
+      // throttled motion to ~1/4 real-time, which made the clouds
+      // read as static in the live check. 0.08s keeps the jumps
+      // small (rain at 980 px/s moves at most ~78px in one step)
+      // while letting the motion stay close to real-time.
+      const dt = Math.min(0.08, (now - last) / 1000 || 0.016)
       last = now
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
