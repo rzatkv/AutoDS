@@ -110,33 +110,41 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     expect(widgetOrder()[0]).toBe('widget-service-status')
   })
 
-  it('resize commits a span + pixel height and persists across remount', async () => {
+  it('resize commits a span + pixel height + pixel width and persists across remount', async () => {
     const { unmount } = await renderDashboard()
     pointerResize(100, 50)
     await waitFor(() => expect(screen.getByTestId('widget-service-status').style.height).toBe('350px'))
     expect(screen.getByTestId('widget-service-status').style.gridColumn).toBe('span 2')
-    // The persisted size speaks the backend contract (w: span 1|2,
-    // h: pixels) — a pixel width would 400 the real PUT.
+    // Live defect 2026-12-02: the dragged pixel width persists too
+    // (pw: 500 = the 400px jsdom start width + the 100px drag) — the
+    // span alone could not express it, so a narrower drag snapped
+    // back to the column width at pointerup. The backend accepts pw
+    // (validated + clamped there, never a 400 for it).
+    expect(screen.getByTestId('widget-service-status').style.width).toBe('500px')
     expect(mockGet('/dashboard/layout')).toMatchObject({
-      sizes: { 'service-status': { w: 2, h: 350 } },
+      sizes: { 'service-status': { w: 2, h: 350, pw: 500 } },
     })
     unmount()
     await renderDashboard()
     expect(screen.getByTestId('widget-service-status').style.height).toBe('350px')
     expect(screen.getByTestId('widget-service-status').style.gridColumn).toBe('span 2')
+    expect(screen.getByTestId('widget-service-status').style.width).toBe('500px')
   })
 
-  it('a narrow drag clamps at the 280px minimum but still changes the height', async () => {
+  it('a narrow drag clamps at the 280px minimum and the width persists', async () => {
     await renderDashboard()
     // -200px wide clamps the live width at 280 (400 - 200 = 200 < 280);
     // +40px tall commits. In jsdom the grid is 0 wide so the span
     // threshold is 0 and any drag spans 2 — span 1 is covered by the
-    // 412px Playwright probe instead.
+    // 412px Playwright probe instead. The clamped 280px width now
+    // persists as pw (live defect 2026-12-02: before pw, the width
+    // snapped back to the column width at pointerup).
     pointerResize(-200, 40)
     await waitFor(() => expect(screen.getByTestId('widget-service-status').style.height).toBe('340px'))
     expect(screen.getByTestId('widget-service-status').style.gridColumn).toBe('span 2')
+    expect(screen.getByTestId('widget-service-status').style.width).toBe('280px')
     expect(mockGet('/dashboard/layout')).toMatchObject({
-      sizes: { 'service-status': { w: 2, h: 340 } },
+      sizes: { 'service-status': { w: 2, h: 340, pw: 280 } },
     })
   })
 
@@ -153,14 +161,17 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
 
   it('read path normalizes a legacy pixel-width layout (user report 2026-12-02)', async () => {
     // Direct: the shared normalizer turns pixel widths into span 1,
-    // clamps heights, filters unknown ids and fills order gaps.
+    // clamps heights, filters unknown ids and fills order gaps; the
+    // persisted pixel width pw clamps to 280..900 and a non-number pw
+    // is dropped (live defect 2026-12-02: pw is what makes a narrower
+    // drag stick instead of snapping back to the column width).
     expect(normalizeDashboardLayout({
       order: ['service-status'],
-      sizes: { 'service-status': { w: 472, h: 456 }, 'hourly-traffic': { w: 520, h: 900 } },
+      sizes: { 'service-status': { w: 472, h: 456, pw: 1200 }, 'hourly-traffic': { w: 520, h: 900, pw: 'wide' as unknown as number } },
       collapsed: { 'service-status': true },
     })).toEqual({
       order: ['service-status', 'recent-customers', 'high-usage', 'active-devices', 'last-packages', 'hourly-traffic'],
-      sizes: { 'service-status': { w: 1, h: 456 }, 'hourly-traffic': { w: 1, h: 800 } },
+      sizes: { 'service-status': { w: 1, h: 456, pw: 900 }, 'hourly-traffic': { w: 1, h: 800 } },
       collapsed: { 'service-status': true },
     })
     // End-to-end through module init: a stale stored layout self-heals
@@ -186,7 +197,7 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     await waitFor(() => expect(screen.getByTestId('widget-service-status').style.height).toBe('350px'))
     expect(mockGet('/dashboard/layout')).toMatchObject({
       order: ['hourly-traffic', 'service-status', 'recent-customers', 'high-usage', 'active-devices', 'last-packages'],
-      sizes: { 'service-status': { w: 2, h: 350 } },
+      sizes: { 'service-status': { w: 2, h: 350, pw: 500 } },
       collapsed: { 'high-usage': true },
     })
     unmount()

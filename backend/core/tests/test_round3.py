@@ -298,6 +298,39 @@ class DashboardTests(BaseRound3):
                               content_type="application/json")
         self.assertEqual(bad.status_code, 400, bad.content)
 
+    def test_layout_pixel_width_persists_and_clamps(self):
+        # Live defect 2026-12-02: the dragged pixel width (pw) must
+        # persist alongside the span, or a narrower drag snaps back to
+        # the column width at pointerup.
+        payload = {
+            "order": ["high-usage"],
+            "sizes": {"high-usage": {"w": 1, "h": 300, "pw": 500}},
+            "collapsed": {},
+        }
+        put = self.client.put("/api/v1/dashboard/layout", payload,
+                              content_type="application/json")
+        self.assertEqual(put.status_code, 200, put.content)
+        self.assertEqual(put.json(), payload)
+        self.assertEqual(
+            self.client.get("/api/v1/dashboard/layout").json(), payload)
+        # Out-of-range pw clamps instead of failing the whole PUT.
+        put = self.client.put("/api/v1/dashboard/layout",
+                              {"sizes": {"high-usage": {"w": 1, "h": 300, "pw": 5000}}},
+                              content_type="application/json")
+        self.assertEqual(put.status_code, 200, put.content)
+        self.assertEqual(put.json()["sizes"]["high-usage"]["pw"], 900)
+        put = self.client.put("/api/v1/dashboard/layout",
+                              {"sizes": {"high-usage": {"w": 1, "h": 300, "pw": 100}}},
+                              content_type="application/json")
+        self.assertEqual(put.status_code, 200, put.content)
+        self.assertEqual(put.json()["sizes"]["high-usage"]["pw"], 280)
+        # A non-number pw is dropped, never a 400.
+        put = self.client.put("/api/v1/dashboard/layout",
+                              {"sizes": {"high-usage": {"w": 1, "h": 300, "pw": "wide"}}},
+                              content_type="application/json")
+        self.assertEqual(put.status_code, 200, put.content)
+        self.assertNotIn("pw", put.json()["sizes"]["high-usage"])
+
 
 # ---------------------------------------------------------------- customers --
 

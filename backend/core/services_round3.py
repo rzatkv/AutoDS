@@ -316,6 +316,7 @@ def dashboard_layout_put(admin, data):
         sizes = data["sizes"]
         if not isinstance(sizes, dict):
             raise ServicesError("sizes must be an object", 400)
+        cleaned = {}
         for widget_id, size in sizes.items():
             if not isinstance(size, dict) or size.get("w") not in (1, 2):
                 raise ServicesError(
@@ -323,7 +324,19 @@ def dashboard_layout_put(admin, data):
             if not isinstance(size.get("h"), (int, float)):
                 raise ServicesError(
                     "sizes[%s].h must be a number" % widget_id, 400)
-        row.sizes = sizes
+            # pw (live defect 2026-12-02): the persisted pixel width the
+            # admin dragged the widget to (280..900). The span alone
+            # cannot express it — a span-1 widget dragged narrower
+            # snapped back to the column width at pointerup because the
+            # pixel width was discarded. A bad pw never fails the whole
+            # PUT (one bad value used to break ALL persistence):
+            # numbers clamp into range, anything else is dropped.
+            entry = {"w": size["w"], "h": size["h"]}
+            pw = size.get("pw")
+            if isinstance(pw, (int, float)) and not isinstance(pw, bool):
+                entry["pw"] = int(min(900, max(280, round(pw))))
+            cleaned[widget_id] = entry
+        row.sizes = cleaned
     if "collapsed" in data:
         collapsed = data["collapsed"]
         if not isinstance(collapsed, dict) or any(

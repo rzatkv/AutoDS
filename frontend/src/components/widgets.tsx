@@ -5,7 +5,7 @@ import { formatBytes, formatDate, t } from '../i18n'
 import { useApp } from '../context'
 import { apiPut } from '../api'
 import {
-  DEFAULT_DASHBOARD_ORDER, serviceStatusGroup,
+  DEFAULT_DASHBOARD_ORDER, DASHBOARD_PW_MAX, DASHBOARD_PW_MIN, serviceStatusGroup,
   type DashboardLayout, type DashboardWidgetId, type ServiceItem, type UsageSummary,
 } from '../mockData'
 import { type Alert } from '../mockData'
@@ -131,11 +131,15 @@ export function useCappedList<T extends HTMLElement>(rows: number, itemCount: nu
  * and resolve the drop target with elementFromPoint.
  *
  * Sizes follow the backend contract (services_round3.dashboard_layout_put):
- * `w` is the grid-column span (1 or 2) and `h` is pixels. The old
+ * `w` is the grid-column span (1 or 2) and `h` is pixels, plus `pw`,
+ * the persisted pixel width the admin dragged to (280..900). The old
  * frontend sent pixel widths (w: 400) which the backend rejects with
  * 400 — and because every persist sends the whole layout, one resize
  * then broke ALL later persistence (collapse/reorder included). The
- * resize drag still shows live pixel feedback, but commits a span. */
+ * resize drag still shows live pixel feedback, and commits the span
+ * AND the pixel width: without pw a span-1 widget dragged narrower
+ * snapped back to the column width at pointerup, which the admin
+ * read as "resize doesn't stick" (live defect 2026-12-02). */
 const LAYOUT_KEY = 'autods.dashboard.layout'
 
 function defaultLayout(): DashboardLayout {
@@ -171,7 +175,7 @@ export function useDashboardLayout() {
     order.splice(at < 0 ? order.length : at, 0, id)
     persist({ ...current, order })
   }
-  const setSize = (id: string, size: { w?: number; h?: number }, commit: boolean) => {
+  const setSize = (id: string, size: { w?: number; h?: number; pw?: number }, commit: boolean) => {
     const current = layoutRef.current
     const next = { ...current, sizes: { ...current.sizes, [id]: size } }
     if (commit) persist(next)
@@ -239,11 +243,12 @@ function spanForWidth(wPx: number, shell: HTMLElement | null): 1 | 2 {
 
 /** One dashboard widget shell: drag grip (pointer reorder), collapse
  * toggle and a pointer resize handle in the corner. The persisted size
- * is the backend's span model (w: 1|2 columns, h: pixels); while a
- * resize drag is in flight the shell shows live pixel feedback, and
- * pointerup commits the span. The drag target under the pointer gets
- * an inline dashed outline and the dragged shell goes translucent —
- * inline styles only, styles.css is owned elsewhere. */
+ * is the backend's span model (w: 1|2 columns, h: pixels) plus pw,
+ * the pixel width the admin dragged to; while a resize drag is in
+ * flight the shell shows live pixel feedback, and pointerup commits
+ * the span AND pw. The drag target under the pointer gets an inline
+ * dashed outline and the dragged shell goes translucent — inline
+ * styles only, styles.css is owned elsewhere. */
 export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSizeChange, onDragStart, onDragEnd, onDropOn, onDragOverWidget, children }: {
   id: DashboardWidgetId
   title: string
@@ -251,7 +256,7 @@ export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSiz
   testId?: string
   layout: DashboardLayoutApi
   onCollapse: (id: string, collapsed: boolean) => void
-  onSizeChange: (id: string, size: { w?: number; h?: number }, commit: boolean) => void
+  onSizeChange: (id: string, size: { w?: number; h?: number; pw?: number }, commit: boolean) => void
   onDragStart: (id: string) => void
   onDragEnd: () => void
   onDropOn: (targetId: string) => void
@@ -311,7 +316,11 @@ export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSiz
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
       setDragSize(null)
-      onSizeChange(id, { w: spanForWidth(current.w, shellRef.current), h: Math.round(current.h) }, true)
+      // Commit the span AND the dragged pixel width: the span places
+      // the widget on the grid, pw is the width the admin actually
+      // dragged to — without it a narrower drag inside span 1 snaps
+      // back to the column width at pointerup (live defect 2026-12-02).
+      onSizeChange(id, { w: spanForWidth(current.w, shellRef.current), h: Math.round(current.h), pw: Math.round(current.w) }, true)
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
@@ -330,6 +339,14 @@ export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSiz
     // of defence at the point of application.
     if (size?.w) style.gridColumn = `span ${size.w === 2 ? 2 : 1}`
     if (size?.h) style.height = `${Math.min(800, Math.max(180, Math.round(size.h)))}px`
+    // Persisted pixel width: the width the admin dragged to. Capped
+    // by max-width: 100% so it can never exceed the grid area it
+    // spans — a stored 800px width on a 412px phone renders at the
+    // ~388px track instead of overflowing the page.
+    if (typeof size?.pw === 'number' && Number.isFinite(size.pw)) {
+      style.width = `${Math.min(DASHBOARD_PW_MAX, Math.max(DASHBOARD_PW_MIN, Math.round(size.pw)))}px`
+      style.maxWidth = '100%'
+    }
   }
   if (layout.draggedId === id) style.opacity = 0.55
   if (layout.dropTargetId === id) style.outline = '2px dashed currentColor'
