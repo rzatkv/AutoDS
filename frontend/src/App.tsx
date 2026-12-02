@@ -4,6 +4,8 @@ import { LiveProvider } from './live/LiveProvider'
 import { Layout, usePanelName } from './components/Layout'
 import { LoginPage } from './components/LoginPage'
 import { ResetPasswordPage } from './components/ResetPasswordPage'
+import WeatherBackground, { getWeatherDisplayKind } from './components/WeatherBackground'
+import { useWeather } from './useWeather'
 import {
   AboutPage, ActionLogsPage, AdminsPage, ApiDocsPage, AuditLogPage, ConsumedTrafficPage,
   CustomerGroupsPage, CustomersPage, DashboardPage, DeviceActionsPage, DevicesPage,
@@ -64,16 +66,32 @@ export default function App() {
   return (
     <LiveProvider>
       <AppProvider>
-        {/* App-wide animated background (styles.css .app-bg): fixed
-            aurora blobs behind the glass UI on every page. The login
-            page adds its own drifting orbs on top of this layer. */}
-        <div className="app-bg" data-testid="app-background" aria-hidden="true">
-          <span className="app-bg-blob app-bg-blob-1" />
-          <span className="app-bg-blob app-bg-blob-2" />
-          <span className="app-bg-blob app-bg-blob-3" />
-        </div>
+        <AppBackground />
         <CurrentPage />
       </AppProvider>
     </LiveProvider>
+  )
+}
+
+/** Seasonal + live-weather background (user, 2026-12-02). Lives under
+ * AppProvider so it can read the route. The scene renders on ALL pages
+ * INCLUDING login: the login container is transparent with a
+ * translucent hero-gradient wash (login.css), so the trees show around
+ * the form/hero, never over it (the login orbs stay as-is). The layer
+ * sits in the existing `.app-bg` div (fixed, z-index 0,
+ * pointer-events none, aria-hidden) behind the `.layout` shell.
+ * `useWeather()` is called exactly once, here. */
+function AppBackground() {
+  const { season, weather } = useWeather()
+  return (
+    <div
+      className="app-bg"
+      data-testid="app-background"
+      data-season={season}
+      data-weather={getWeatherDisplayKind(weather)}
+      aria-hidden="true"
+    >
+      <WeatherBackground season={season} weather={weather} />
+    </div>
   )
 }

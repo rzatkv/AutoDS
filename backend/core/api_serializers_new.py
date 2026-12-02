@@ -101,6 +101,14 @@ class PreferencesSerializer(serializers.Serializer):
     # Header calendar popover (user, 2026-11-30): optional, default jalali.
     calendar_system = serializers.ChoiceField(
         choices=("jalali", "gregorian", "hijri"), required=False)
+    # Weather location (user, 2026-12-02): optional per-admin city;
+    # null/empty clears it (falls back to the Settings default).
+    weather_city = serializers.CharField(
+        max_length=190, required=False, allow_blank=True, allow_null=True)
+    weather_country = serializers.CharField(
+        max_length=190, required=False, allow_blank=True, allow_null=True)
+    weather_latitude = serializers.FloatField(required=False, allow_null=True)
+    weather_longitude = serializers.FloatField(required=False, allow_null=True)
 
 
 class ConnectedAccountLinkSerializer(serializers.Serializer):

@@ -1,4 +1,7 @@
-import { apiDelete, apiPost, apiPut } from '../api'
+import { apiDelete, apiGet, apiPost, apiPut } from '../api'
+import { CitySearch } from '../components/CitySearch'
+import { saveDefaultLocation } from '../locationPrefs'
+import { TEHRAN_LOCATION, type WeatherLocation } from '../weather'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { SecuritySection } from '../components/SecuritySection'
 import { ThemePicker } from '../components/ThemePicker'
@@ -276,6 +279,296 @@ function PanelNameSection({ lang }: { lang: Lang }) {
       )}
       {saved && <p data-testid="panel-name-saved" className="success-message">{t(lang, 'panelNameSaved')}</p>}
       {saveError && <p data-testid="panel-name-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
+    </section>
+  )
+}
+
+
+function toWeatherLocation(value: unknown): WeatherLocation | null {
+  if (typeof value !== 'object' || value === null) return null
+  const v = value as Record<string, unknown>
+  if (
+    typeof v.city !== 'string' || !v.city ||
+    typeof v.country !== 'string' ||
+    typeof v.latitude !== 'number' || !Number.isFinite(v.latitude) ||
+    typeof v.longitude !== 'number' || !Number.isFinite(v.longitude)
+  ) {
+    return null
+  }
+  return { city: v.city, country: v.country, latitude: v.latitude, longitude: v.longitude }
+}
+
+/** Default weather location (user, 2026-12-02) — admin-only, in the
+ * general tab next to the site/panel-name sections. The main admin
+ * sets the city + country the background uses for admins who picked
+ * none of their own; with no city anywhere the background uses
+ * Tehran. No extra frontend gate: the whole Settings page is
+ * admin-only by convention and the backend enforces
+ * settings.manage on GET /settings/weather and PUT
+ * /settings/weather/update, exactly like the site settings. A save
+ * dispatches 'autods-weather-location-change' so the background
+ * refetches immediately. */
+function DefaultWeatherSection({ lang }: { lang: Lang }) {
+  const [current, setCurrent] = useState<WeatherLocation>(TEHRAN_LOCATION)
+  const [loading, setLoading] = useState(true)
+  const [selected, setSelected] = useState<WeatherLocation | null>(null)
+  const [searchUnavailable, setSearchUnavailable] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    apiGet<Record<string, unknown>>('/settings/weather')
+      .then(({ data }) => {
+        if (cancelled) return
+        setCurrent(toWeatherLocation(data) ?? TEHRAN_LOCATION)
+        setLoading(false)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setCurrent(TEHRAN_LOCATION)
+        setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  async function save() {
+    if (!selected || searchUnavailable) return
+    setSaved(false)
+    setSaveError(null)
+    try {
+      saveDefaultLocation(selected)
+      await apiPut('/settings/weather/update', {
+        city: selected.city,
+        country: selected.country,
+        latitude: selected.latitude,
+        longitude: selected.longitude,
+      })
+      setCurrent(selected)
+      setSaved(true)
+      window.dispatchEvent(new Event('autods-weather-location-change'))
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  return (
+    <section data-testid="default-weather-section" className="glass-card chart-card" aria-label={t(lang, 'weatherDefaultLocation')}>
+      <h3 className="chart-title">{t(lang, 'weatherDefaultLocation')}</h3>
+      <LoadState loading={loading} error={null} />
+      {!loading && (
+        <form
+          data-testid="default-weather-form"
+          onSubmit={(event: FormEvent) => { event.preventDefault(); save() }}
+          className="settings-form"
+        >
+          <p className="settings-meta" data-testid="default-weather-current">
+            {current.country ? `${current.city}, ${current.country}` : current.city}
+          </p>
+          <p className="settings-meta">{t(lang, 'weatherDefaultHint')}</p>
+          <CitySearch
+            lang={lang}
+            onSelect={(location) => { setSelected(location); setSaved(false) }}
+            onClear={() => { setSelected(null); setSaved(false) }}
+            onUnavailable={setSearchUnavailable}
+            inputTestId="default-weather-city-search"
+            listTestId="default-weather-city-list"
+          />
+          <button data-testid="default-weather-save" type="submit" className="btn-primary"
+            disabled={!selected || searchUnavailable}>{t(lang, 'save')}</button>
+        </form>
+      )}
+      {saved && <p data-testid="default-weather-saved" className="success-message">{t(lang, 'weatherSaved')}</p>}
+      {saveError && <p data-testid="default-weather-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
+    </section>
+  )
+}
+
+
+const WEATHER_PROVIDER_OPTIONS = [
+  { id: 'open-meteo', name: 'Open-Meteo', free: true },
+  { id: 'openweathermap', name: 'OpenWeatherMap', free: false },
+  { id: 'weatherapi', name: 'WeatherAPI', free: false },
+] as const
+
+type WeatherKindKey = 'clear' | 'cloudy' | 'rain' | 'snow' | 'thunder' | 'fog'
+
+const WEATHER_KIND_LABEL: Record<WeatherKindKey, TranslationKey> = {
+  clear: 'weatherClear',
+  cloudy: 'weatherCloudy',
+  rain: 'weatherRain',
+  snow: 'weatherSnow',
+  thunder: 'weatherThunder',
+  fog: 'weatherFog',
+}
+
+type WeatherTestResult =
+  | { ok: true; kind: WeatherKindKey; temperature_c: number | null; city: string }
+  | { ok: false; reason: string }
+
+/** Weather provider (user, 2026-12-02) — system-level, main admin, in
+ * the general tab next to the default-location section. The provider
+ * decides HOW the weather is fetched; the per-admin city in the
+ * profile still decides WHERE. A keyed provider needs a key the admin
+ * gets themselves; the key is stored encrypted server-side and is
+ * never shown in full (only the last-4 hint). The Test button saves
+ * the pending form first, so the test exercises what the admin sees
+ * on screen rather than stale stored values. A save dispatches
+ * 'autods-weather-provider-change' so the background refetches. */
+function WeatherProviderSection({ lang }: { lang: Lang }) {
+  const [provider, setProvider] = useState('open-meteo')
+  const [hasKey, setHasKey] = useState(false)
+  const [keyHint, setKeyHint] = useState<string | null>(null)
+  const [keyInput, setKeyInput] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saved, setSaved] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<WeatherTestResult | null>(null)
+  const [testError, setTestError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    apiGet<{ provider?: unknown; has_key?: unknown; key_hint?: unknown }>('/settings/weather/provider')
+      .then(({ data }) => {
+        if (cancelled) return
+        if (typeof data.provider === 'string') setProvider(data.provider)
+        setHasKey(data.has_key === true)
+        setKeyHint(typeof data.key_hint === 'string' ? data.key_hint : null)
+        setLoading(false)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  const keyed = provider !== 'open-meteo'
+
+  async function save(showSaved: boolean): Promise<boolean> {
+    setSaved(false)
+    setSaveError(null)
+    try {
+      const body: Record<string, unknown> = { provider }
+      // Omitted api_key keeps the stored key (backend contract);
+      // only a typed value replaces it.
+      if (keyInput) body.api_key = keyInput
+      const { data } = await apiPut<{ has_key?: unknown; key_hint?: unknown }>(
+        '/settings/weather/provider', body)
+      setHasKey(data.has_key === true)
+      setKeyHint(typeof data.key_hint === 'string' ? data.key_hint : null)
+      setKeyInput('')
+      if (showSaved) setSaved(true)
+      window.dispatchEvent(new Event('autods-weather-provider-change'))
+      return true
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err))
+      return false
+    }
+  }
+
+  async function test() {
+    setTesting(true)
+    setTestResult(null)
+    setTestError(null)
+    const savedOk = await save(false)
+    if (!savedOk) {
+      setTesting(false)
+      return
+    }
+    try {
+      const { data } = await apiPost<WeatherTestResult>('/settings/weather/test', {})
+      setTestResult(data)
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : String(err))
+    }
+    setTesting(false)
+  }
+
+  const testReasonLabel = (reason: string): string => {
+    if (reason === 'invalid-key') return t(lang, 'weatherProviderInvalidKey')
+    if (reason === 'unreachable') return t(lang, 'weatherProviderUnreachable')
+    return t(lang, 'weatherProviderUnknown')
+  }
+
+  return (
+    <section data-testid="weather-provider-section" className="glass-card chart-card" aria-label={t(lang, 'weatherProvider')}>
+      <h3 className="chart-title">{t(lang, 'weatherProvider')}</h3>
+      <LoadState loading={loading} error={null} />
+      {!loading && (
+        <form
+          data-testid="weather-provider-form"
+          onSubmit={(event: FormEvent) => { event.preventDefault(); void save(true) }}
+          className="settings-form"
+        >
+          <div className="form-group">
+            <label htmlFor="weather-provider-select">{t(lang, 'weatherProviderSelect')}</label>
+            <select
+              id="weather-provider-select"
+              data-testid="weather-provider-select"
+              value={provider}
+              onChange={(event) => { setProvider(event.target.value); setSaved(false); setTestResult(null) }}
+            >
+              {WEATHER_PROVIDER_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name} — {t(lang, option.free ? 'weatherProviderFree' : 'weatherProviderNeedsKey')}
+                </option>
+              ))}
+            </select>
+          </div>
+          {keyed && (
+            <>
+              <p className="settings-meta">{t(lang, 'weatherProviderApiKeyHint')}</p>
+              {hasKey && keyHint && (
+                <p className="settings-meta" data-testid="weather-provider-key-saved">
+                  {t(lang, 'weatherProviderApiKeySaved')}: {keyHint}
+                </p>
+              )}
+              <div className="form-group">
+                <label htmlFor="weather-provider-key">{t(lang, 'weatherProviderApiKey')}</label>
+                <input
+                  id="weather-provider-key"
+                  data-testid="weather-provider-key"
+                  type="password"
+                  value={keyInput}
+                  onChange={(event) => { setKeyInput(event.target.value); setSaved(false) }}
+                  placeholder={hasKey ? t(lang, 'weatherProviderChangeKey') : t(lang, 'weatherProviderApiKey')}
+                  autoComplete="new-password"
+                />
+              </div>
+            </>
+          )}
+          <p className="settings-meta">{t(lang, 'weatherProviderFallbackNote')}</p>
+          <div className="toolbar">
+            <button data-testid="weather-provider-save" type="submit" className="btn-primary">{t(lang, 'save')}</button>
+            <button
+              data-testid="weather-provider-test"
+              type="button"
+              className="btn-ghost"
+              disabled={testing}
+              onClick={() => { void test() }}
+            >
+              {testing ? t(lang, 'weatherProviderTesting') : t(lang, 'weatherProviderTest')}
+            </button>
+          </div>
+        </form>
+      )}
+      {saved && <p data-testid="weather-provider-saved" className="success-message">{t(lang, 'weatherSaved')}</p>}
+      {saveError && <p data-testid="weather-provider-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
+      {testResult && testResult.ok && (
+        <p data-testid="weather-provider-test-result" className="success-message">
+          {t(lang, 'weatherProviderTestOk')}: {t(lang, WEATHER_KIND_LABEL[testResult.kind] ?? 'weatherClear')}
+          {testResult.temperature_c !== null && testResult.temperature_c !== undefined ? `${lang === 'fa' ? '، ' : ', '}${testResult.temperature_c}°` : ''}
+          {testResult.city ? ` — ${testResult.city}` : ''}
+        </p>
+      )}
+      {testResult && !testResult.ok && (
+        <p data-testid="weather-provider-test-result" role="alert" className="error-message">
+          {t(lang, 'weatherProviderTestFail')}: {testReasonLabel(testResult.reason)}
+        </p>
+      )}
+      {testError && <p data-testid="weather-provider-test-error" role="alert" className="error-message">{t(lang, 'loadError')}: {testError}</p>}
     </section>
   )
 }
@@ -1769,6 +2062,12 @@ export function SettingsPage() {
       </div>
       <div className="col-span-full">
         <PanelNameSection lang={lang} />
+      </div>
+      <div className="col-span-full">
+        <DefaultWeatherSection lang={lang} />
+      </div>
+      <div className="col-span-full">
+        <WeatherProviderSection lang={lang} />
       </div>
       <div className="col-span-full">
         <button data-testid="settings-admins-link" type="button" className="btn-ghost"

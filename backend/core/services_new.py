@@ -66,6 +66,36 @@ THEME_MODES = ("light", "dark", "auto")
 CALENDAR_SYSTEMS = ("jalali", "gregorian", "hijri")
 CUSTOM_THEME_FIELDS = ("accent", "accent2", "bg", "surface")
 
+# Seasonal/live-weather background (user, 2026-12-02): Tehran, Iran is
+# the default city when no city is set anywhere (profile or Settings).
+TEHRAN_WEATHER_CITY = "Tehran"
+TEHRAN_WEATHER_COUNTRY = "Iran"
+TEHRAN_WEATHER_LATITUDE = 35.6892
+TEHRAN_WEATHER_LONGITUDE = 51.389
+
+
+def validate_weather_location(city, country, latitude, longitude):
+    """A weather location always carries coordinates (the picker only
+    offers geocoding suggestions): a non-empty city requires a latitude
+    in -90..90 and a longitude in -180..180. Returns the cleaned
+    (city, country, latitude, longitude); an empty city clears the
+    location (coordinates become None). Raises ServicesError(400)."""
+    city = str(city or "").strip()
+    country = str(country or "").strip()
+    if not city:
+        return "", "", None, None
+    try:
+        latitude = float(latitude)
+        longitude = float(longitude)
+    except (TypeError, ValueError):
+        raise ServicesError(
+            "weather_city requires weather_latitude and weather_longitude", 400)
+    if not (-90 <= latitude <= 90):
+        raise ServicesError("weather_latitude must be -90..90", 400)
+    if not (-180 <= longitude <= 180):
+        raise ServicesError("weather_longitude must be -180..180", 400)
+    return city, country, latitude, longitude
+
 
 # ---------------------------------------------------------------------------
 # §4 — sent-notification log
@@ -572,11 +602,17 @@ def preferences_out(pref, admin_id):
                 "theme_preset": "default",
                 "theme_custom": {"accent": "#6D5DF6", "accent2": "#5A48E8",
                                  "bg": "#FFFFFF", "surface": "#FFFFFF"},
-                "calendar_system": "jalali"}
+                "calendar_system": "jalali",
+                "weather_city": None, "weather_country": None,
+                "weather_latitude": None, "weather_longitude": None}
     return {"admin_id": admin_id, "theme_mode": pref.theme_mode,
             "theme_preset": pref.theme_preset,
             "theme_custom": dict(pref.theme_custom or {}),
-            "calendar_system": pref.calendar_system or "jalali"}
+            "calendar_system": pref.calendar_system or "jalali",
+            "weather_city": pref.weather_city or None,
+            "weather_country": pref.weather_country or None,
+            "weather_latitude": pref.weather_latitude,
+            "weather_longitude": pref.weather_longitude}
 
 
 def get_preferences(admin):
@@ -608,6 +644,21 @@ def update_preferences(admin, data):
             raise ServicesError(
                 "calendar_system must be jalali, gregorian or hijri", 400)
         pref.calendar_system = data["calendar_system"]
+    # Weather location (user, 2026-12-02): optional, same full-object
+    # pattern — present only when the profile save carries it. A null /
+    # empty city clears the profile location (falls back to the
+    # Settings default, then Tehran).
+    if any(k in data for k in ("weather_city", "weather_country",
+                               "weather_latitude", "weather_longitude")):
+        city, country, latitude, longitude = validate_weather_location(
+            data.get("weather_city", pref.weather_city),
+            data.get("weather_country", pref.weather_country),
+            data.get("weather_latitude", pref.weather_latitude),
+            data.get("weather_longitude", pref.weather_longitude))
+        pref.weather_city = city
+        pref.weather_country = country
+        pref.weather_latitude = latitude
+        pref.weather_longitude = longitude
     pref.save()
     return preferences_out(pref, admin.id)
 

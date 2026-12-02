@@ -16,6 +16,16 @@ urlpatterns = [
     path("settings/email/test", v.email_test, name="round-email-test"),
     path("settings/site", v.site_settings_get, name="round-site-settings-get"),
     path("settings/site/update", v.site_settings_put, name="round-site-settings-put"),
+    # Default weather location (user, 2026-12-02): main admin only
+    # (settings.manage), Tehran when nothing was ever set.
+    path("settings/weather", v.weather_settings_get, name="round-weather-settings-get"),
+    path("settings/weather/update", v.weather_settings_put, name="round-weather-settings-put"),
+    # Multi-provider weather (user, 2026-12-02): system-level provider
+    # + key (settings.manage), connection test, and the backend proxy
+    # the background calls instead of a keyed provider in the browser.
+    path("settings/weather/provider", v.weather_provider_view, name="round-weather-provider"),
+    path("settings/weather/test", v.weather_test_view, name="round-weather-test"),
+    path("weather/current", v.weather_current_view, name="round-weather-current"),
     # Public: the panel display name only (login page + browser title
     # need it before sign-in); no other setting is exposed here.
     path("settings/panel-name", v.panel_name_get, name="round-panel-name-get"),

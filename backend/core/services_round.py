@@ -14,6 +14,7 @@ import uuid
 from datetime import timedelta
 from urllib.parse import urlparse
 
+from django.core.exceptions import ImproperlyConfigured
 from django.core.mail import EmailMessage, get_connection
 from django.core.validators import validate_email
 from django.db import transaction
@@ -124,6 +125,146 @@ def site_settings_out(cfg):
         "panel_name_fa": cfg.panel_name_fa,
         "panel_name_en": cfg.panel_name_en,
         "updated_at": cfg.updated_at,
+    }
+
+
+def weather_settings_out(cfg):
+    """Default weather location (user, 2026-12-02): the main admin's
+    default city + country, Tehran when nothing was ever set (the
+    model defaults carry Tehran)."""
+    return {
+        "city": cfg.weather_city,
+        "country": cfg.weather_country,
+        "latitude": cfg.weather_latitude,
+        "longitude": cfg.weather_longitude,
+    }
+
+
+def update_weather_settings(data, admin=None):
+    """Validate + save the default weather location on the
+    site-settings singleton (same pattern as update_site_settings).
+    A city always carries coordinates — the picker only offers
+    geocoding suggestions, so a missing/out-of-range coordinate is a
+    400, never a silent Tehran."""
+    from core.services_new import validate_weather_location
+    cfg = get_site_settings()
+    before = weather_settings_out(cfg)
+    city, country, latitude, longitude = validate_weather_location(
+        data.get("city"), data.get("country", ""),
+        data.get("latitude"), data.get("longitude"))
+    if not city:
+        raise RoundError("city is required")
+    cfg.weather_city = city
+    cfg.weather_country = country
+    cfg.weather_latitude = latitude
+    cfg.weather_longitude = longitude
+    if admin is not None:
+        cfg.updated_by_id = admin.id
+    cfg.save()
+    _audit(admin, "settings.weather.updated", "site_settings", cfg.id,
+           before=before, after=weather_settings_out(cfg))
+    return cfg
+
+
+# ------------------------------------------------------- weather provider --
+# Multi-provider weather (user, 2026-12-02): system-level provider +
+# API key. The key is AES-256-GCM encrypted at rest (core.crypto) and
+# is NEVER returned in full or logged — only has_key + the last-4
+# hint (••••abcd) ever leave the server.
+
+def _weather_api_key(cfg):
+    """Decrypt the stored provider key; None when none is stored.
+    A decryption failure (e.g. the master key was rotated) returns
+    None instead of breaking the Settings page — the admin can simply
+    save a new key."""
+    if not cfg.weather_api_key_enc:
+        return None
+    try:
+        return decrypt(bytes(cfg.weather_api_key_enc)).decode("utf-8")
+    except Exception:
+        return None
+
+
+def weather_provider_out(cfg):
+    """Public view: provider + whether a key is stored + its last-4
+    hint. The full key never appears here."""
+    key = _weather_api_key(cfg)
+    return {
+        "provider": cfg.weather_provider or "open-meteo",
+        "has_key": bool(key),
+        "key_hint": ("••••" + key[-4:]) if key else None,
+    }
+
+
+def update_weather_provider(data, admin=None):
+    """Validate + save the weather provider. ``api_key`` omitted keeps
+    the stored key; an empty string clears it; a new value replaces
+    (and re-encrypts) it. Encrypting needs the master key
+    (AUTODS_ENCRYPTION_KEY / key file) — without one the save fails
+    loudly instead of storing a key in cleartext."""
+    from core.weather_providers import WEATHER_PROVIDERS
+    cfg = get_site_settings()
+    before = weather_provider_out(cfg)
+    provider = str(data.get("provider", cfg.weather_provider or "open-meteo")).strip()
+    if provider not in WEATHER_PROVIDERS:
+        raise RoundError("provider must be open-meteo, openweathermap or weatherapi")
+    cfg.weather_provider = provider
+    if "api_key" in data:
+        raw = data.get("api_key")
+        if raw is None or str(raw) == "":
+            cfg.weather_api_key_enc = None
+        else:
+            try:
+                cfg.weather_api_key_enc = encrypt(str(raw).encode("utf-8"))
+            except ImproperlyConfigured:
+                raise RoundError(
+                    "encryption key is not configured (AUTODS_ENCRYPTION_KEY); "
+                    "cannot store a provider API key", status=500)
+    if admin is not None:
+        cfg.updated_by_id = admin.id
+    cfg.save()
+    _audit(admin, "settings.weather.provider.updated", "site_settings", cfg.id,
+           before=before, after=weather_provider_out(cfg))
+    return cfg
+
+
+def test_weather_provider(cfg, opener=None):
+    """Connection test for the SELECTED provider (no fallback): calls
+    it server-side for the configured default city (Tehran when the
+    default was never changed) and reports success or the failure
+    reason. A keyed provider with no stored key reports invalid-key."""
+    from core.weather_providers import WeatherProviderError, fetch_provider_only
+    provider = cfg.weather_provider or "open-meteo"
+    city = cfg.weather_city or "Tehran"
+    try:
+        result = fetch_provider_only(
+            provider, _weather_api_key(cfg),
+            cfg.weather_latitude if cfg.weather_latitude is not None else 35.6892,
+            cfg.weather_longitude if cfg.weather_longitude is not None else 51.389,
+            opener)
+    except WeatherProviderError as exc:
+        return {"ok": False, "reason": exc.reason}
+    return {"ok": True, "kind": result["kind"],
+            "temperature_c": result["temperature_c"], "city": city}
+
+
+def proxy_current_weather(cfg, latitude, longitude, opener=None):
+    """Backend proxy for GET /weather/current: the fallback chain
+    (selected provider -> Open-Meteo -> season-only marker). The
+    browser never sees the key; the provider name and fallback flag
+    are reported so the UI can show what served the data."""
+    from core.weather_providers import fetch_current_weather
+    result, provider, fallback_used = fetch_current_weather(
+        cfg.weather_provider or "open-meteo", _weather_api_key(cfg),
+        latitude, longitude, opener)
+    return {
+        "kind": result["kind"],
+        "wind_speed_kmh": result["wind_speed_kmh"],
+        "wind_direction_deg": result["wind_direction_deg"],
+        "temperature_c": result["temperature_c"],
+        "provider": provider,
+        "fallback_used": fallback_used,
+        "source": "season-only" if provider == "none" else "live",
     }
 
 

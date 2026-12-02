@@ -25,6 +25,8 @@ from core.api_serializers_round import (
     ServiceGroupCreateSerializer,
     ServiceGroupUpdateSerializer,
     SiteSettingsSerializer,
+    WeatherProviderSerializer,
+    WeatherSettingsSerializer,
 )
 from core.auth_permissions import SessionAuthentication, with_perm
 from core.models import PolicyStep
@@ -50,6 +52,7 @@ from core.services_round import (
     group_update,
     panel_base_url,
     panel_name_out,
+    proxy_current_weather,
     router_list,
     router_profile_out,
     router_profile_upsert,
@@ -61,8 +64,13 @@ from core.services_round import (
     step_list,
     step_out,
     step_update,
+    test_weather_provider,
     update_email_settings,
     update_site_settings,
+    update_weather_provider,
+    update_weather_settings,
+    weather_provider_out,
+    weather_settings_out,
 )
 from core.services_services import (
     ServicesError,
@@ -170,6 +178,93 @@ def site_settings_get(request):
     if _need_auth(request) is None:
         return _unauthorized()
     return Response(site_settings_out(get_site_settings()))
+
+
+@api_view(["GET"])
+@authentication_classes([SessionAuthentication])
+@permission_classes([with_perm("settings.manage")])
+def weather_settings_get(request):
+    """GET /settings/weather — the default weather location (main
+    admin). Tehran when nothing was ever set (model defaults)."""
+    if _need_auth(request) is None:
+        return _unauthorized()
+    return Response(weather_settings_out(get_site_settings()))
+
+
+@api_view(["PUT"])
+@authentication_classes([SessionAuthentication])
+@permission_classes([with_perm("settings.manage")])
+def weather_settings_put(request):
+    """PUT /settings/weather/update — set the default weather location
+    (main admin, settings.manage)."""
+    admin = _need_auth(request)
+    if admin is None:
+        return _unauthorized()
+    ser = WeatherSettingsSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        cfg = update_weather_settings(ser.validated_data, admin)
+    except RoundError as exc:
+        return _err(exc)
+    return Response(weather_settings_out(cfg))
+
+
+@api_view(["GET", "PUT"])
+@authentication_classes([SessionAuthentication])
+@permission_classes([with_perm("settings.manage")])
+def weather_provider_view(request):
+    """GET/PUT /settings/weather/provider — the system-level weather
+    provider + API key (main admin). The key is write-only: GET returns
+    only has_key + the last-4 hint, never the key itself."""
+    admin = _need_auth(request)
+    if admin is None:
+        return _unauthorized()
+    if request.method == "GET":
+        return Response(weather_provider_out(get_site_settings()))
+    ser = WeatherProviderSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        cfg = update_weather_provider(ser.validated_data, admin)
+    except RoundError as exc:
+        return _err(exc)
+    return Response(weather_provider_out(cfg))
+
+
+@api_view(["POST"])
+@authentication_classes([SessionAuthentication])
+@permission_classes([with_perm("settings.manage")])
+def weather_test_view(request):
+    """POST /settings/weather/test — connection test for the SELECTED
+    provider (no fallback): calls it server-side for the configured
+    default city and reports success or the failure reason."""
+    admin = _need_auth(request)
+    if admin is None:
+        return _unauthorized()
+    return Response(test_weather_provider(get_site_settings()))
+
+
+@api_view(["GET"])
+@authentication_classes([SessionAuthentication])
+@permission_classes([])
+def weather_current_view(request):
+    """GET /weather/current?latitude=..&longitude=.. — the backend
+    proxy the background uses instead of calling a keyed provider
+    from the browser. Any authenticated admin may call it (the key
+    never leaves the server); the fallback chain is selected provider
+    -> Open-Meteo -> season-only marker."""
+    admin = _need_auth(request)
+    if admin is None:
+        return _unauthorized()
+    try:
+        latitude = float(request.query_params.get("latitude", ""))
+        longitude = float(request.query_params.get("longitude", ""))
+    except (TypeError, ValueError):
+        return Response({"detail": "latitude and longitude query params are required"},
+                        status=status.HTTP_400_BAD_REQUEST)
+    if not (-90 <= latitude <= 90) or not (-180 <= longitude <= 180):
+        return Response({"detail": "latitude must be -90..90 and longitude -180..180"},
+                        status=status.HTTP_400_BAD_REQUEST)
+    return Response(proxy_current_weather(get_site_settings(), latitude, longitude))
 
 
 @api_view(["GET"])

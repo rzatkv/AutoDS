@@ -130,6 +130,22 @@ class SiteSettings(models.Model):
     # «سامانه پایش ترافیک AutoDS», en "AutoDS Traffic Monitoring System").
     panel_name_fa = models.CharField(max_length=190, default="", db_column="panel_name_fa")
     panel_name_en = models.CharField(max_length=190, default="", db_column="panel_name_en")
+    # Default weather location (user, 2026-12-02): the main admin's
+    # default city + country for the seasonal/live-weather background,
+    # used by admins who picked none of their own. Tehran is the
+    # default when no city is set anywhere, so the fields default to
+    # Tehran rather than empty.
+    weather_city = models.CharField(max_length=190, default="Tehran", db_column="weather_city")
+    weather_country = models.CharField(max_length=190, default="Iran", db_column="weather_country")
+    weather_latitude = models.FloatField(default=35.6892, db_column="weather_latitude")
+    weather_longitude = models.FloatField(default=51.389, db_column="weather_longitude")
+    # Multi-provider weather (user, 2026-12-02): the system-level
+    # provider + API key for the seasonal/live-weather background.
+    # The key is AES-256-GCM encrypted at rest (core.crypto, same
+    # pattern as the SMTP password) and NEVER returned in full — the
+    # API only ever exposes has_key + the last-4 hint.
+    weather_provider = models.CharField(max_length=20, default="open-meteo", db_column="weather_provider")
+    weather_api_key_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="weather_api_key_enc")
     updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
     updated_by_id = models.BigIntegerField(null=True, blank=True, db_column="updated_by_id")
 
@@ -299,8 +315,11 @@ class NotificationDelivery(models.Model):
 
 class AdminPreference(models.Model):
     """Per-admin theme preference (§17) + calendar system (header calendar
-    popover, user 2026-11-30): the server-side persistence the frontend
-    calls on login and on theme/calendar change. One row per admin."""
+    popover, user 2026-11-30) + weather location (seasonal/live-weather
+    background, user 2026-12-02): the server-side persistence the frontend
+    calls on login and on theme/calendar/city change. One row per admin.
+    An empty weather_city means "no city of their own" — the background
+    falls back to the Settings default, then Tehran."""
 
     id = models.BigAutoField(primary_key=True, db_column="id")
     admin = models.OneToOneField(
@@ -312,6 +331,10 @@ class AdminPreference(models.Model):
     theme_custom = models.JSONField(default=dict, db_column="theme_custom")
     calendar_system = models.CharField(
         max_length=10, default="jalali", db_column="calendar_system")
+    weather_city = models.CharField(max_length=190, default="", db_column="weather_city")
+    weather_country = models.CharField(max_length=190, default="", db_column="weather_country")
+    weather_latitude = models.FloatField(null=True, blank=True, db_column="weather_latitude")
+    weather_longitude = models.FloatField(null=True, blank=True, db_column="weather_longitude")
     updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
 
     class Meta:

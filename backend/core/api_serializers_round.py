@@ -31,6 +31,25 @@ class SiteSettingsSerializer(serializers.Serializer):
     panel_name_en = serializers.CharField(max_length=190, required=False, allow_blank=True)
 
 
+class WeatherSettingsSerializer(serializers.Serializer):
+    """Default weather location (user, 2026-12-02): the main admin's
+    default city + country. A city always carries coordinates — the
+    picker only offers geocoding suggestions."""
+    city = serializers.CharField(max_length=190)
+    country = serializers.CharField(max_length=190, required=False, allow_blank=True, default="")
+    latitude = serializers.FloatField(min_value=-90, max_value=90)
+    longitude = serializers.FloatField(min_value=-180, max_value=180)
+
+
+class WeatherProviderSerializer(serializers.Serializer):
+    """Weather provider config (user, 2026-12-02). ``api_key`` omitted
+    keeps the stored key; an empty string clears it. The key is
+    write-only — it never appears in a response."""
+    provider = serializers.ChoiceField(
+        choices=("open-meteo", "openweathermap", "weatherapi"), required=False)
+    api_key = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+
+
 class ServiceGroupCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=100)
     description = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")

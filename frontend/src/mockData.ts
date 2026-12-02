@@ -665,6 +665,43 @@ let mockSiteSettings = {
   panel_name_en: '',
 }
 
+// Per-admin preferences (GET/PUT /users/me/preferences): theme +
+// calendar system + weather location. The weather fields default to
+// Tehran (user, 2026-12-02) so the demo admin profile gets Tehran
+// until a city of their own is picked.
+let mockMyPreferences = {
+  admin_id: 1,
+  theme_mode: 'auto',
+  theme_preset: 'default',
+  theme_custom: { accent: '#6D5DF6', accent2: '#5A48E8', bg: '#FFFFFF', surface: '#FFFFFF' },
+  calendar_system: 'jalali',
+  weather_city: 'Tehran' as string | null,
+  weather_country: 'Iran' as string | null,
+  weather_latitude: 35.6892 as number | null,
+  weather_longitude: 51.389 as number | null,
+}
+
+// Default weather location (GET /settings/weather, PUT
+// /settings/weather/update): the main admin's default city. Tehran
+// initially (user, 2026-12-02).
+let mockWeatherDefault = {
+  city: 'Tehran',
+  country: 'Iran',
+  latitude: 35.6892,
+  longitude: 51.389,
+}
+
+// Multi-provider weather (user, 2026-12-02): the system-level
+// provider + key. Demo/mock mode uses mock data — no real keys. The
+// stored key itself never leaves this module; only has_key + the
+// last-4 hint are returned, like the backend.
+let mockWeatherProvider = {
+  provider: 'open-meteo',
+  has_key: false,
+  key_hint: null as string | null,
+  key: '',
+}
+
 // Demo roles + permissions (§11), integration settings (§12), managed
 // languages (§13) and connected accounts (§18) — mock only, session-local.
 // Shapes mirror the real backend (core/api_views_new.py + round2_urls.py):
@@ -944,6 +981,19 @@ export function resetMockRound(): void {
     timeout_seconds: 30, configured: false,
   }
   mockSiteSettings = { panel_domain: 'https://rzatkv.github.io/AutoDS/', panel_name_fa: '', panel_name_en: '' }
+  mockMyPreferences = {
+    admin_id: 1,
+    theme_mode: 'auto',
+    theme_preset: 'default',
+    theme_custom: { accent: '#6D5DF6', accent2: '#5A48E8', bg: '#FFFFFF', surface: '#FFFFFF' },
+    calendar_system: 'jalali',
+    weather_city: 'Tehran',
+    weather_country: 'Iran',
+    weather_latitude: 35.6892,
+    weather_longitude: 51.389,
+  }
+  mockWeatherDefault = { city: 'Tehran', country: 'Iran', latitude: 35.6892, longitude: 51.389 }
+  mockWeatherProvider = { provider: 'open-meteo', has_key: false, key_hint: null, key: '' }
   // Remove identifier-only + manual services created during the session.
   for (let i = services.length - 1; i >= 0; i--) {
     if (services[i].package === 'unassigned' || services[i].origin === 'manual') services.splice(i, 1)
@@ -2828,6 +2878,38 @@ function mockGetRaw(path: string, body?: unknown): unknown {
     return { ...language }
   }
   if (clean.includes('/languages')) return { languages: mockLanguages }
+  // §17 per-admin preferences (theme + calendar + weather location):
+  // GET returns the stored row; a PUT body merges only the fields it
+  // carries (partial-update contract, like the backend) — a null
+  // weather_city clears the profile location back to the default.
+  if (clean === '/users/me/preferences') {
+    if (body) {
+      const b = body as Record<string, unknown>
+      if (typeof b.theme_mode === 'string') mockMyPreferences = { ...mockMyPreferences, theme_mode: b.theme_mode }
+      if (typeof b.theme_preset === 'string') mockMyPreferences = { ...mockMyPreferences, theme_preset: b.theme_preset }
+      if (b.theme_custom && typeof b.theme_custom === 'object') {
+        mockMyPreferences = { ...mockMyPreferences, theme_custom: b.theme_custom as typeof mockMyPreferences.theme_custom }
+      }
+      if (typeof b.calendar_system === 'string') mockMyPreferences = { ...mockMyPreferences, calendar_system: b.calendar_system }
+      if ('weather_city' in b || 'weather_country' in b || 'weather_latitude' in b || 'weather_longitude' in b) {
+        const city = b.weather_city == null ? null : String(b.weather_city)
+        const country = b.weather_country == null ? null : String(b.weather_country)
+        const latitude = b.weather_latitude == null ? null : Number(b.weather_latitude)
+        const longitude = b.weather_longitude == null ? null : Number(b.weather_longitude)
+        if (city && (latitude == null || longitude == null || Number.isNaN(latitude) || Number.isNaN(longitude))) {
+          throw new Error('weather_city requires weather_latitude and weather_longitude')
+        }
+        mockMyPreferences = {
+          ...mockMyPreferences,
+          weather_city: city || null,
+          weather_country: country || null,
+          weather_latitude: city ? latitude : null,
+          weather_longitude: city ? longitude : null,
+        }
+      }
+    }
+    return { ...mockMyPreferences, theme_custom: { ...mockMyPreferences.theme_custom } }
+  }
   // §18 connected accounts
   if (clean.match(/\/users\/me\/connected-accounts\/[^/]+\/link/)) {
     const provider = (clean.match(/connected-accounts\/([^/]+)\/link/) || [])[1] || ''
@@ -2849,6 +2931,61 @@ function mockGetRaw(path: string, body?: unknown): unknown {
     return { provider, linked: false }
   }
   if (clean.includes('/users/me/connected-accounts')) return { accounts: mockConnectedAccounts }
+  // Default weather location (Settings, main admin): GET returns the
+  // stored default (Tehran initially); PUT persists it. A city always
+  // carries coordinates — the picker only offers suggestions.
+  if (clean === '/settings/weather/update') {
+    const b = body as { city?: unknown; country?: unknown; latitude?: unknown; longitude?: unknown } | undefined
+    if (b) {
+      const city = String(b.city ?? '').trim()
+      const country = String(b.country ?? '').trim()
+      const latitude = Number(b.latitude)
+      const longitude = Number(b.longitude)
+      if (!city) throw new Error('city is required')
+      if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) throw new Error('latitude must be -90..90')
+      if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) throw new Error('longitude must be -180..180')
+      mockWeatherDefault = { city, country, latitude, longitude }
+    }
+    return { ...mockWeatherDefault }
+  }
+  if (clean === '/settings/weather') return { ...mockWeatherDefault }
+  // Multi-provider weather: GET/PUT /settings/weather/provider
+  // (api_key omitted keeps the stored key, empty clears it),
+  // POST /settings/weather/test (mock success for the default city),
+  // GET /weather/current (mock live payload — demo uses the free
+  // provider, no real keys).
+  if (clean === '/settings/weather/provider') {
+    if (body) {
+      const b = body as { provider?: unknown; api_key?: unknown }
+      if (typeof b.provider === 'string') {
+        if (!['open-meteo', 'openweathermap', 'weatherapi'].includes(b.provider)) {
+          throw new Error('provider must be open-meteo, openweathermap or weatherapi')
+        }
+        mockWeatherProvider = { ...mockWeatherProvider, provider: b.provider }
+      }
+      if ('api_key' in b) {
+        if (b.api_key == null || b.api_key === '') {
+          mockWeatherProvider = { ...mockWeatherProvider, has_key: false, key_hint: null, key: '' }
+        } else {
+          const key = String(b.api_key)
+          mockWeatherProvider = {
+            ...mockWeatherProvider, has_key: true, key_hint: `••••${key.slice(-4)}`, key,
+          }
+        }
+      }
+    }
+    const { provider, has_key, key_hint } = mockWeatherProvider
+    return { provider, has_key, key_hint }
+  }
+  if (clean === '/settings/weather/test') {
+    return { ok: true, kind: 'clear', temperature_c: 22, city: mockWeatherDefault.city }
+  }
+  if (clean === '/weather/current') {
+    return {
+      kind: 'clear', wind_speed_kmh: 5.1, wind_direction_deg: 266, temperature_c: 22,
+      provider: mockWeatherProvider.provider, fallback_used: false, source: 'live',
+    }
+  }
   if (clean.includes('/settings')) return settings
   if (clean.includes('/auth/me')) {
     return {

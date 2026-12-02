@@ -21,9 +21,21 @@
   align-items: center;
   min-height: 100vh;
   min-height: 100dvh;
-  background: var(--hero-gradient);
+  /* Seasonal scene (user, 2026-12-02): the login page is transparent
+     so the trees show around the form/hero, never over them. The hero
+     gradient survives as a translucent wash (::before, 0.6) over the
+     scene — brand look kept, hero text stays readable, orbs unchanged. */
+  background: transparent;
   position: relative;
   overflow: hidden;
+}
+.login-container::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--hero-gradient);
+  opacity: 0.6;
+  pointer-events: none;
 }
 
 /* Floating gradient orbs: slow GPU-friendly drift (transform only).
