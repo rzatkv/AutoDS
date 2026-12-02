@@ -428,7 +428,7 @@ const systemLogs = [
   { id: 2, level: 'warning', message: 'nfsen source lab-src-01 slow response', message_fa: 'منبع NfSen lab-src-01 کند پاسخ داد', message_en: 'nfsen source lab-src-01 slow response', created_at: '2026-11-24T01:20:00Z' },
   { id: 3, level: 'error', message: 'notification retry 2/6 for alert 2', message_fa: 'تلاش دوبارهٔ اعلان ۲ از ۶ برای هشدار ۲', message_en: 'notification retry 2/6 for alert 2', created_at: '2026-11-24T02:40:00Z' },
   { id: 4, level: 'info', message: 'daily rollup finished for 6 services', message_fa: 'جمع‌بندی روزانه برای ۶ سرویس به پایان رسید', message_en: 'daily rollup finished for 6 services', created_at: '2026-11-25T00:05:00Z' },
-  { id: 5, level: 'info', message: 'policy Quota-50 evaluated: 3 matches', message_fa: 'سیاست Quota-50 ارزیابی شد: ۳ تطابق', message_en: 'policy Quota-50 evaluated: 3 matches', created_at: '2026-11-25T00:12:00Z' },
+  { id: 5, level: 'info', message: 'policy Quota-50 evaluated: 3 matches', message_fa: 'سیاست سهمیه ۵۰٪ ارزیابی شد: ۳ تطابق', message_en: 'policy Quota-50 evaluated: 3 matches', created_at: '2026-11-25T00:12:00Z' },
   { id: 6, level: 'warning', message: 'nfsen source edge-src-01 missed 2 windows', message_fa: 'منبع NfSen edge-src-01 دو پنجره را از دست داد', message_en: 'nfsen source edge-src-01 missed 2 windows', created_at: '2026-11-25T03:10:00Z' },
   { id: 7, level: 'error', message: 'command template AUTODS-NOTIFY dry-run failed validation', message_fa: 'اعتبارسنجی اجرای آزمایشی شل AUTODS-NOTIFY ناموفق بود', message_en: 'command template AUTODS-NOTIFY dry-run failed validation', created_at: '2026-11-26T09:44:00Z' },
   { id: 8, level: 'info', message: 'backup completed, 30 day retention applied', message_fa: 'پشتیبان‌گیری کامل شد؛ نگهداری ۳۰ روزه اعمال شد', message_en: 'backup completed, 30 day retention applied', created_at: '2026-11-26T04:00:00Z' },
@@ -1345,11 +1345,21 @@ function mockGetRaw(path: string, body?: unknown): unknown {
   }
   if (clean === '/dashboard/high-usage-services') {
     const rows = [...services]
-      .map((s) => ({
-        public_id: s.public_id, customer: s.customer ?? '',
-        used_bytes: s.used_bytes ?? 0, monthly_quota_bytes: s.monthly_quota_bytes,
-        used_percent: usedPercentOf(s), status: s.status,
-      }))
+      .map((s) => {
+        // The service owner is keyed by slug (demo-customer-0N); the
+        // widget must show the localized customer NAME, like the
+        // recent-customers widget does — so resolve the slug to the
+        // customer record and carry its fa/en name pair (the mockGet
+        // boundary then picks the UI language's variant for `customer`).
+        const owner = customers.find((c) => s.customer === `demo-customer-0${c.id}`)
+        return {
+          public_id: s.public_id, customer: s.customer ?? '',
+          customer_fa: owner?.full_name_fa ?? owner?.full_name ?? owner?.display_name ?? s.customer ?? '',
+          customer_en: owner?.full_name_en ?? owner?.full_name ?? owner?.display_name ?? s.customer ?? '',
+          used_bytes: s.used_bytes ?? 0, monthly_quota_bytes: s.monthly_quota_bytes,
+          used_percent: usedPercentOf(s), status: s.status,
+        }
+      })
       .sort((a, b) => b.used_percent - a.used_percent)
       .slice(0, 6)
     return { services: rows }
@@ -1368,6 +1378,12 @@ function mockGetRaw(path: string, body?: unknown): unknown {
         .slice(0, 5)
         .map((p) => ({
           id: p.id, name: p.package, customer: p.customer,
+          // The seed rows already carry the fa/en name pair; pass it
+          // through so the mockGet boundary localizes `customer` (the
+          // old mapping dropped the pair and the widget showed the raw
+          // English name in the fa UI).
+          customer_fa: p.customer_fa ?? p.customer,
+          customer_en: p.customer_en ?? p.customer,
           service_public_id: p.service_public_id,
           activated_at: p.purchased_at,
         })),

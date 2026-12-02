@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound } from '../mockData'
+import { mockGet, resetMockRound, setMockDemoLang } from '../mockData'
 
 // Demo-data language (round 3, user 2026-12-02): seed/demo data is
 // bilingual — every display string carries fa/en variants and the mock
@@ -197,6 +197,75 @@ describe('demo data is bilingual (fa/en)', () => {
     expect(widget).toHaveTextContent('مشتری نمایشی ۰۲')
     expect(widget).not.toHaveTextContent('Demo Customer 06')
     expect(widget).not.toHaveTextContent('Demo Customer 02')
+  })
+
+  it('mockGet localizes the Quota-50 audit message per language', () => {
+    // setMockDemoLang (not localStorage): earlier tests in this file
+    // mount the App, which syncs the module-level mock language and
+    // that takes precedence over localStorage in currentMockLang().
+    setMockDemoLang('fa')
+    const fa = mockGet('/system-logs') as { logs: Array<{ message: string }> }
+    expect(fa.logs[4].message).toBe('سیاست سهمیه ۵۰٪ ارزیابی شد: ۳ تطابق')
+    setMockDemoLang('en')
+    const en = mockGet('/system-logs') as { logs: Array<{ message: string }> }
+    expect(en.logs[4].message).toBe('policy Quota-50 evaluated: 3 matches')
+    setMockDemoLang('fa')
+  })
+
+  it('mockGet localizes dashboard widget customer names per language', () => {
+    setMockDemoLang('fa')
+    const faHigh = mockGet('/dashboard/high-usage-services') as { services: Array<{ customer: string }> }
+    expect(faHigh.services.map((s) => s.customer)).toContain('مشتری نمایشی ۰۱')
+    expect(faHigh.services.map((s) => s.customer).join(' ')).not.toContain('demo-customer-')
+    const faLast = mockGet('/dashboard/last-activated-packages') as { packages: Array<{ customer: string }> }
+    expect(faLast.packages.map((p) => p.customer)).toContain('مشتری نمایشی ۰۱')
+    expect(faLast.packages.map((p) => p.customer).join(' ')).not.toContain('Demo Customer')
+    setMockDemoLang('en')
+    const enHigh = mockGet('/dashboard/high-usage-services') as { services: Array<{ customer: string }> }
+    expect(enHigh.services.map((s) => s.customer)).toContain('Demo Customer 01')
+    const enLast = mockGet('/dashboard/last-activated-packages') as { packages: Array<{ customer: string }> }
+    expect(enLast.packages.map((p) => p.customer)).toContain('Demo Customer 01')
+    setMockDemoLang('fa')
+  })
+
+  it('fa audit log: Quota-50 message shows the Persian policy name', async () => {
+    renderAt('audit', 'fa')
+    await waitFor(() => expect(screen.getByTestId('audit-table')).toBeInTheDocument())
+    const table = screen.getByTestId('audit-table')
+    expect(table).toHaveTextContent('سیاست سهمیه ۵۰٪ ارزیابی شد')
+    expect(table).not.toHaveTextContent('Quota-50')
+  })
+
+  it('en audit log: Quota-50 message shows the English policy name', async () => {
+    renderAt('audit', 'en')
+    await waitFor(() => expect(screen.getByTestId('audit-table')).toBeInTheDocument())
+    const table = screen.getByTestId('audit-table')
+    expect(table).toHaveTextContent('policy Quota-50 evaluated: 3 matches')
+    expect(table).not.toHaveTextContent('سهمیه ۵۰٪')
+  })
+
+  it('fa dashboard: high-usage and last-packages widgets show Persian customer names', async () => {
+    renderAt('dashboard', 'fa')
+    await waitFor(() => expect(screen.getByTestId('high-usage-widget')).toBeInTheDocument())
+    const high = screen.getByTestId('high-usage-widget')
+    expect(high).toHaveTextContent('مشتری نمایشی ۰۱')
+    expect(high).not.toHaveTextContent('demo-customer-01')
+    await waitFor(() => expect(screen.getByTestId('last-packages-widget')).toBeInTheDocument())
+    const last = screen.getByTestId('last-packages-widget')
+    expect(last).toHaveTextContent('مشتری نمایشی ۰۱')
+    expect(last).not.toHaveTextContent('Demo Customer 01')
+  })
+
+  it('en dashboard: high-usage and last-packages widgets show English customer names', async () => {
+    renderAt('dashboard', 'en')
+    await waitFor(() => expect(screen.getByTestId('high-usage-widget')).toBeInTheDocument())
+    const high = screen.getByTestId('high-usage-widget')
+    expect(high).toHaveTextContent('Demo Customer 01')
+    expect(high).not.toHaveTextContent('مشتری نمایشی ۰۱')
+    await waitFor(() => expect(screen.getByTestId('last-packages-widget')).toBeInTheDocument())
+    const last = screen.getByTestId('last-packages-widget')
+    expect(last).toHaveTextContent('Demo Customer 01')
+    expect(last).not.toHaveTextContent('مشتری نمایشی ۰۱')
   })
 
   it('switching language fa -> en re-renders the demo data in English', async () => {
