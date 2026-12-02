@@ -19,51 +19,54 @@
 
 /* Mountains (WeatherBackground.tsx): layered ridges with atmospheric
  * depth — the farther ridge is lighter and fainter, the nearer one
- * deeper. Snow-capped peaks show in winter only. The far ridge drifts
+ * deeper. REALISM (user, 2026-12-02): each ridge is a vertical
+ * gradient (paler/hazier at the top, deeper at the base) so the range
+ * reads as real mountains in haze, not flat cardboard cutouts.
+ * Snow-capped peaks show in winter only. The far ridge drifts
  * almost imperceptibly (parallax haze); the near ridge stays put, so
  * the range reads as one landscape, not a pasted backdrop. The dark
  * theme dims the whole scene via styles.css, so no separate dark
  * mountain colors are needed. */
 
 .weather-scene .mountain-far {
-  fill: #b9c9d6;
+  fill: url(#mountainFar-autumn);
   animation: weather-mountain-drift 60s ease-in-out infinite alternate;
 }
 
 .weather-scene .mountain-near {
-  fill: #8fa8bf;
+  fill: url(#mountainNear-autumn);
 }
 
 .weather-scene[data-season='spring'] .mountain-far {
-  fill: #a9c6a4;
+  fill: url(#mountainFar-spring);
 }
 
 .weather-scene[data-season='spring'] .mountain-near {
-  fill: #7fa87e;
+  fill: url(#mountainNear-spring);
 }
 
 .weather-scene[data-season='summer'] .mountain-far {
-  fill: #93b981;
+  fill: url(#mountainFar-summer);
 }
 
 .weather-scene[data-season='summer'] .mountain-near {
-  fill: #67965c;
+  fill: url(#mountainNear-summer);
 }
 
 .weather-scene[data-season='autumn'] .mountain-far {
-  fill: #d8a05e;
+  fill: url(#mountainFar-autumn);
 }
 
 .weather-scene[data-season='autumn'] .mountain-near {
-  fill: #b57e42;
+  fill: url(#mountainNear-autumn);
 }
 
 .weather-scene[data-season='winter'] .mountain-far {
-  fill: #c3d2e4;
+  fill: url(#mountainFar-winter);
 }
 
 .weather-scene[data-season='winter'] .mountain-near {
-  fill: #9db1c9;
+  fill: url(#mountainNear-winter);
 }
 
 .weather-scene .mountain-snow {

@@ -70,6 +70,7 @@
 // phone budget. The CSS scene motion (tree sway, cloud drift) has its
 // own kill-switch in weather-motion.css (prefers-reduced-motion).
 import { useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 import type { Season, WeatherKind, WeatherState } from '../weather'
 import './weather-motion.css'
 
@@ -144,96 +145,191 @@ function windVector(windSpeedKmh: number, windDirectionDeg: number): { x: number
  * rounded canopy), pine (stacked scalloped tiers) and round shrub
  * (low wide canopy). Coordinates are tree-local (origin at the trunk
  * base); the svg is anchored to the bottom of the viewport
- * (preserveAspectRatio xMidYMax slice). */
-const BROADLEAF_D =
-  'M -54,-68 C -66,-76 -68,-92 -56,-100 C -62,-114 -46,-126 -32,-120 ' +
-  'C -30,-134 -10,-138 2,-130 C 12,-140 30,-136 34,-122 C 48,-126 60,-114 ' +
-  '54,-102 C 66,-94 64,-78 52,-72 C 60,-60 48,-48 34,-52 C 28,-40 10,-38 ' +
-  '-2,-46 C -14,-38 -32,-42 -36,-52 C -48,-46 -56,-56 -54,-68 Z'
+ * (preserveAspectRatio xMidYMax slice).
+ *
+ * REALISM (user, 2026-12-02): the scene must look natural and
+ * lifelike, not stylised/cartoonish. So the broadleaf canopy is NOT
+ * one smooth blob — it is a CLUSTER of overlapping bumpy foliage
+ * masses (back / main / light / accent layers) with an irregular,
+ * asymmetric silhouette, visible branch strokes, bare twig tips
+ * poking out of the silhouette edge, a radial light/shade overlay
+ * (sunlit top-left, shadowed bottom-right) and a soft ground shadow.
+ * The pine is a real evergreen: a dark conical underlay (so it reads
+ * as one continuous tree, not a stack of cakes) with asymmetric,
+ * slightly rotated tiers and twig tips — and it STAYS green in every
+ * season (only the broadleaf / shrub follow the seasonal colour),
+ * with snow resting on its tiers in winter. Colours are muted and
+ * natural (burnt orange / ochre / deep red in autumn), not flat
+ * saturated fills. */
+
+// Foliage blob centred at (0,0): bumpy, irregular, ~78w x 62h. The
+// broadleaf canopy is a cluster of these, placed by the layouts
+// below — the cluster, not a single blob, is what makes the
+// silhouette read as a real tree.
+const FOLIAGE_BLOB_D =
+  'M -38,-8 C -44,-18 -38,-30 -27,-31 C -30,-42 -17,-49 -6,-43 ' +
+  'C -1,-54 14,-52 18,-42 C 30,-45 39,-35 33,-25 C 41,-17 35,-5 ' +
+  '25,-6 C 27,5 15,11 5,7 C -3,14 -17,12 -21,4 C -31,6 -40,0 -38,-8 Z'
+// Cluster layouts: [x, y, scale] per foliage blob, tree-local.
+const BROADLEAF_BACK: Array<[number, number, number]> = [
+  [-38, -72, 0.95], [5, -95, 1.05], [38, -68, 0.9], [-8, -56, 0.85],
+]
+const BROADLEAF_MAIN: Array<[number, number, number]> = [
+  [-32, -80, 1.0], [8, -92, 1.1], [36, -72, 0.95], [-4, -62, 0.9],
+  [-52, -60, 0.6], [52, -58, 0.55], [-16, -100, 0.7],
+]
+const BROADLEAF_LIGHT: Array<[number, number, number]> = [
+  [-18, -104, 0.72], [12, -110, 0.66], [-36, -90, 0.58],
+]
+const BROADLEAF_ACCENT: Array<[number, number, number]> = [
+  [22, -88, 0.55], [-44, -78, 0.5],
+]
+const BROADLEAF_BRANCHES = [
+  'M 0,-60 Q -16,-84 -34,-100',
+  'M 0,-60 Q 3,-90 10,-114',
+  'M 0,-60 Q 18,-82 34,-96',
+  'M 0,-60 Q -8,-78 -20,-86',
+  'M 0,-60 Q 10,-74 22,-80',
+]
+// Bare twig tips poking out of the silhouette edge (autumn trees
+// show their twigs); drawn last so they read against the sky.
+const BROADLEAF_TWIGS = [
+  'M -28,-122 Q -34,-134 -42,-142',
+  'M 8,-126 Q 6,-138 2,-148',
+  'M 30,-112 Q 38,-124 46,-130',
+  'M -52,-84 Q -62,-90 -70,-92',
+  'M 52,-76 Q 62,-82 68,-88',
+]
 const PINE_TIER_D =
   'M -46,-8 C -52,-18 -42,-28 -30,-27 C -32,-37 -18,-43 0,-40 ' +
   'C 8,-48 24,-46 27,-36 C 39,-38 49,-28 45,-18 C 53,-12 45,-3 33,-5 ' +
   'C 25,1 11,-1 0,-3 C -12,1 -25,0 -33,-4 C -43,-2 -48,-3 -46,-8 Z'
+// Pine tiers: [x, y, scale, rotateDeg] — asymmetric, slightly
+// rotated, so the cone is never perfectly uniform.
+const PINE_BACK: Array<[number, number, number, number]> = [
+  [-4, 0, 1.18, -2], [5, -44, 0.98, 2], [-3, -82, 0.72, -3], [2, -106, 0.44, 2],
+]
+const PINE_MAIN: Array<[number, number, number, number]> = [
+  [0, 0, 1.12, 1], [-2, -46, 0.92, -2], [2, -84, 0.68, 1], [0, -108, 0.4, 0],
+]
+const PINE_LIGHT: Array<[number, number, number, number]> = [
+  [-6, -18, 0.6, -2], [6, -64, 0.5, 2], [-2, -98, 0.38, 0],
+]
+const PINE_TWIGS = [
+  'M -48,-10 Q -56,-14 -62,-20',
+  'M 48,-8 Q 56,-12 62,-18',
+  'M -38,-52 Q -46,-56 -52,-62',
+  'M 40,-50 Q 48,-54 54,-60',
+  'M 0,-128 Q -2,-136 -6,-142',
+]
+
+function Cluster({ blobs, className }: { blobs: Array<[number, number, number]>; className?: string }) {
+  return (
+    <g className={className}>
+      {blobs.map(([x, y, s], i) => (
+        <path key={i} d={FOLIAGE_BLOB_D} transform={`translate(${x} ${y}) scale(${s})`} />
+      ))}
+    </g>
+  )
+}
 
 function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 'a' | 'b' | 'c' }) {
+  const accent = variant === 'a' ? 'tree-accent-a' : variant === 'b' ? 'tree-accent-b' : 'tree-accent-c'
+  // The round shrub (c) reuses the broadleaf cluster, squashed
+  // vertically and widened, so it reads as a low wide shrub.
+  const cluster = (inner: ReactNode) =>
+    variant === 'c' ? <g transform="translate(0 -6) scale(1.1 0.72)">{inner}</g> : <>{inner}</>
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`} aria-hidden="true">
-      {variant === 'a' && (
+      {/* Soft ground shadow so the tree sits on the ground. */}
+      <ellipse cx={0} cy={1} rx={26} ry={5} fill="#000000" opacity={0.16} />
+      {variant === 'b' ? (
         <>
-          <path className="tree-trunk" d="M -7,2 L -4,-52 L 0,-70 L 4,-52 L 8,2 Z" />
-          {/* The canopy group sways (weather-motion.css, transform
-              only); the seasonal dressing lives INSIDE it so snow /
-              fruit / blossom move with the canopy instead of
-              detaching from it. */}
-          <g className="tree-canopy tree-canopy-a">
-            <path className="canopy-back" d={BROADLEAF_D} transform="translate(4,6) scale(1.07)" />
-            <path className="canopy-main" d={BROADLEAF_D} />
-            <path className="canopy-light" d={BROADLEAF_D} transform="translate(-8,-16) scale(0.62)" />
-            <g className="tree-snow" fill="#ffffff">
-              <ellipse cx={-30} cy={-118} rx={24} ry={9} />
-              <ellipse cx={5} cy={-132} rx={26} ry={10} />
-              <ellipse cx={32} cy={-112} rx={20} ry={8} />
-            </g>
-            <g className="tree-fruit">
-              <circle cx={-20} cy={-80} r={5} fill="#dc2626" />
-              <circle cx={8} cy={-105} r={5} fill="#f59e0b" />
-              <circle cx={24} cy={-70} r={5} fill="#dc2626" />
-              <circle cx={-2} cy={-60} r={5} fill="#ef4444" />
-              <circle cx={18} cy={-95} r={5} fill="#f59e0b" />
-              <circle cx={-35} cy={-95} r={4.5} fill="#f59e0b" />
-            </g>
-            <g className="tree-blossom">
-              <circle cx={-20} cy={-80} r={4.5} fill="#f9a8d4" />
-              <circle cx={8} cy={-105} r={4.5} fill="#ffffff" />
-              <circle cx={24} cy={-70} r={4.5} fill="#f9a8d4" />
-              <circle cx={-2} cy={-60} r={4.5} fill="#fbcfe8" />
-              <circle cx={18} cy={-95} r={4.5} fill="#ffffff" />
-              <circle cx={-35} cy={-95} r={4} fill="#f9a8d4" />
-            </g>
-          </g>
-        </>
-      )}
-      {variant === 'b' && (
-        <>
-          <path className="tree-trunk" d="M -5,2 L -3,-16 L 0,-20 L 3,-16 L 5,2 Z" />
+          <path className="tree-trunk" d="M -6,2 L -4,-20 L -2,-30 L 2,-30 L 4,-20 L 6,2 Q 0,6 -6,2 Z" />
           <g className="tree-canopy tree-canopy-b">
-            <path className="canopy-back" d={PINE_TIER_D} transform="translate(0,0) scale(1.15)" />
-            <path className="canopy-main" d={PINE_TIER_D} transform="translate(0,-44) scale(0.95)" />
-            <path className="canopy-light" d={PINE_TIER_D} transform="translate(0,-82) scale(0.7)" />
-            <path className="canopy-light" d={PINE_TIER_D} transform="translate(0,-106) scale(0.42)" />
+            {/* Dark conical underlay: fills the gaps between tiers
+                so the pine reads as one continuous tree. */}
+            <path
+              d="M -56,2 Q -34,-62 -14,-118 Q -6,-142 0,-150 Q 6,-142 14,-118 Q 34,-62 56,2 Q 0,10 -56,2 Z"
+              fill="#14532d"
+            />
+            <g className="canopy-back" opacity={0.9}>
+              {PINE_BACK.map(([tx, ty, ts, r], i) => (
+                <path key={i} d={PINE_TIER_D} transform={`translate(${tx} ${ty}) scale(${ts}) rotate(${r})`} />
+              ))}
+            </g>
+            <g className="canopy-main">
+              {PINE_MAIN.map(([tx, ty, ts, r], i) => (
+                <path key={i} d={PINE_TIER_D} transform={`translate(${tx} ${ty}) scale(${ts}) rotate(${r})`} />
+              ))}
+            </g>
+            <g className="canopy-light" opacity={0.9}>
+              {PINE_LIGHT.map(([tx, ty, ts, r], i) => (
+                <path key={i} d={PINE_TIER_D} transform={`translate(${tx} ${ty}) scale(${ts}) rotate(${r})`} />
+              ))}
+            </g>
+            <path d={PINE_TIER_D} transform="translate(0 -52) scale(1.15)" fill="url(#canopyShade)" opacity={0.6} />
             <g className="tree-snow" fill="#ffffff">
               <ellipse cx={0} cy={-4} rx={30} ry={6} />
               <ellipse cx={0} cy={-47} rx={23} ry={5} />
               <ellipse cx={0} cy={-84} rx={16} ry={4.5} />
               <ellipse cx={0} cy={-107} rx={10} ry={3.5} />
             </g>
+            <g stroke="#14532d" strokeWidth={1.6} fill="none" strokeLinecap="round">
+              {PINE_TWIGS.map((d, i) => (
+                <path key={i} d={d} />
+              ))}
+            </g>
           </g>
         </>
-      )}
-      {variant === 'c' && (
+      ) : (
         <>
-          <path className="tree-trunk" d="M -6,2 L -4,-24 L 0,-32 L 4,-24 L 6,2 Z" />
-          <g className="tree-canopy tree-canopy-c">
-            <path className="canopy-back" d={BROADLEAF_D} transform="translate(6,10) scale(1.12,0.9)" />
-            <path className="canopy-main" d={BROADLEAF_D} transform="translate(0,4) scale(1.05,0.82)" />
-            <path className="canopy-light" d={BROADLEAF_D} transform="translate(-10,-12) scale(0.6,0.55)" />
-            <g className="tree-snow" fill="#ffffff">
-              <ellipse cx={-28} cy={-96} rx={22} ry={8} />
-              <ellipse cx={4} cy={-106} rx={24} ry={9} />
-              <ellipse cx={30} cy={-92} rx={18} ry={7} />
-            </g>
-            <g className="tree-fruit">
-              <circle cx={-18} cy={-66} r={4.5} fill="#dc2626" />
-              <circle cx={8} cy={-88} r={4.5} fill="#f59e0b" />
-              <circle cx={22} cy={-60} r={4.5} fill="#dc2626" />
-              <circle cx={-2} cy={-52} r={4.5} fill="#ef4444" />
-            </g>
-            <g className="tree-blossom">
-              <circle cx={-18} cy={-66} r={4} fill="#f9a8d4" />
-              <circle cx={8} cy={-88} r={4} fill="#ffffff" />
-              <circle cx={22} cy={-60} r={4} fill="#f9a8d4" />
-              <circle cx={-2} cy={-52} r={4} fill="#fbcfe8" />
-            </g>
+          <path className="tree-trunk" d="M -9,2 Q -7,-28 -4,-52 L -1,-68 L 2,-52 L 4,-68 L 7,-50 L 10,2 Q 0,7 -9,2 Z" />
+          {/* The canopy group sways (weather-motion.css, transform
+              only); the seasonal dressing lives INSIDE it so snow /
+              fruit / blossom move with the canopy instead of
+              detaching from it. */}
+          <g className={`tree-canopy tree-canopy-${variant}`}>
+            {cluster(
+              <>
+                <Cluster blobs={BROADLEAF_BACK} className="canopy-back" />
+                <g className="tree-branch">
+                  {BROADLEAF_BRANCHES.map((d, i) => (
+                    <path key={i} d={d} />
+                  ))}
+                </g>
+                <Cluster blobs={BROADLEAF_MAIN} className="canopy-main" />
+                <Cluster blobs={BROADLEAF_ACCENT} className={accent} />
+                <Cluster blobs={BROADLEAF_LIGHT} className="canopy-light" />
+                <path d={FOLIAGE_BLOB_D} transform="translate(0 -82) scale(1.45)" fill="url(#canopyShade)" opacity={0.7} />
+                <g className="tree-snow" fill="#ffffff">
+                  <ellipse cx={-25} cy={-120} rx={22} ry={8} />
+                  <ellipse cx={10} cy={-128} rx={24} ry={9} />
+                  <ellipse cx={32} cy={-114} rx={18} ry={7} />
+                </g>
+                <g className="tree-fruit">
+                  <circle cx={-20} cy={-80} r={5} fill="#dc2626" />
+                  <circle cx={8} cy={-105} r={5} fill="#f59e0b" />
+                  <circle cx={24} cy={-70} r={5} fill="#dc2626" />
+                  <circle cx={-2} cy={-60} r={5} fill="#ef4444" />
+                  <circle cx={18} cy={-95} r={5} fill="#f59e0b" />
+                  <circle cx={-35} cy={-95} r={4.5} fill="#f59e0b" />
+                </g>
+                <g className="tree-blossom">
+                  <circle cx={-20} cy={-80} r={4.5} fill="#f9a8d4" />
+                  <circle cx={8} cy={-105} r={4.5} fill="#ffffff" />
+                  <circle cx={24} cy={-70} r={4.5} fill="#f9a8d4" />
+                  <circle cx={-2} cy={-60} r={4.5} fill="#fbcfe8" />
+                  <circle cx={18} cy={-95} r={4.5} fill="#ffffff" />
+                  <circle cx={-35} cy={-95} r={4} fill="#f9a8d4" />
+                </g>
+                <g stroke="#3d2712" strokeWidth={1.8} fill="none" strokeLinecap="round">
+                  {BROADLEAF_TWIGS.map((d, i) => (
+                    <path key={i} d={d} />
+                  ))}
+                </g>
+              </>,
+            )}
           </g>
         </>
       )}
@@ -277,6 +373,59 @@ function Scene({ season }: { season: Season }) {
       preserveAspectRatio="xMidYMax slice"
       aria-hidden="true"
     >
+      <defs>
+        {/* Mountain gradients (one per season per ridge): the far
+            ridge is paler/hazier at the top (atmospheric perspective),
+            the near ridge deeper. The per-season fill rules in
+            styles.css pick which gradient each ridge uses. */}
+        <linearGradient id="mountainFar-spring" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#b8d4b0" />
+          <stop offset="1" stopColor="#a9c6a4" />
+        </linearGradient>
+        <linearGradient id="mountainNear-spring" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8fb58c" />
+          <stop offset="1" stopColor="#7fa87e" />
+        </linearGradient>
+        <linearGradient id="mountainFar-summer" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#a5c793" />
+          <stop offset="1" stopColor="#93b981" />
+        </linearGradient>
+        <linearGradient id="mountainNear-summer" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#76a468" />
+          <stop offset="1" stopColor="#67965c" />
+        </linearGradient>
+        <linearGradient id="mountainFar-autumn" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#eec48d" />
+          <stop offset="1" stopColor="#d8a05e" />
+        </linearGradient>
+        <linearGradient id="mountainNear-autumn" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#c08a4e" />
+          <stop offset="1" stopColor="#b57e42" />
+        </linearGradient>
+        <linearGradient id="mountainFar-winter" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#d3e0f0" />
+          <stop offset="1" stopColor="#c3d2e4" />
+        </linearGradient>
+        <linearGradient id="mountainNear-winter" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#a9bcd4" />
+          <stop offset="1" stopColor="#9db1c9" />
+        </linearGradient>
+        {/* Cloud: bright top, soft grey base — a real cloud is
+            brightest on top and slightly grey underneath. */}
+        <radialGradient id="cloudGrad" cx="0.5" cy="0.35" r="0.75">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="0.7" stopColor="#fdfdfd" />
+          <stop offset="1" stopColor="#e3e7ee" />
+        </radialGradient>
+        {/* Canopy light/shade: sunlit top-left, shadowed bottom-right
+            — the overlay that makes a flat fill read as lit foliage. */}
+        <radialGradient id="canopyShade" cx="0.32" cy="0.18" r="0.95">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.38" />
+          <stop offset="0.4" stopColor="#ffffff" stopOpacity="0.05" />
+          <stop offset="0.72" stopColor="#000000" stopOpacity="0.1" />
+          <stop offset="1" stopColor="#000000" stopOpacity="0.34" />
+        </radialGradient>
+      </defs>
       {/* Layered mountain ridges behind everything (user, 2026-12-02):
           a farther, lighter ridge and a nearer, deeper one for
           atmospheric depth; the far ridge drifts almost imperceptibly
@@ -303,30 +452,62 @@ function Scene({ season }: { season: Season }) {
         <path d="M 1110,150 L 1140,130 L 1170,150 L 1155,142 L 1145,147 L 1134,141 L 1123,147 Z" />
       </g>
       {/* Soft sky clouds drifting slowly across the scene (weather-
-          motion.css, transform only). The ellipses carry absolute
-          coordinates; the CSS animation only translates the group,
-          so the drift never fights a transform attribute. Decorative
-          sky band above the hills; they never sit over content. */}
-      <g className="scene-cloud scene-cloud-1" fill="#ffffff">
-        <ellipse cx={300} cy={62} rx={64} ry={20} />
-        <ellipse cx={258} cy={72} rx={40} ry={15} />
-        <ellipse cx={346} cy={71} rx={44} ry={16} />
-        <ellipse cx={304} cy={48} rx={38} ry={15} />
+          motion.css, transform only). Each cloud is a cluster of
+          overlapping lobes with a flat-ish base and a soft gradient —
+          a real puffy cloud, not a flat ellipse. The ellipses carry
+          absolute coordinates; the CSS animation only translates the
+          group, so the drift never fights a transform attribute.
+          Decorative sky band above the hills; they never sit over
+          content. */}
+      <g className="scene-cloud scene-cloud-1" fill="url(#cloudGrad)">
+        <ellipse cx={300} cy={66} rx={66} ry={19} />
+        <ellipse cx={256} cy={74} rx={42} ry={14} />
+        <ellipse cx={348} cy={73} rx={46} ry={15} />
+        <ellipse cx={306} cy={50} rx={40} ry={14} />
+        <ellipse cx={278} cy={58} rx={26} ry={11} />
+        <ellipse cx={330} cy={56} rx={28} ry={12} />
+        <ellipse cx={300} cy={78} rx={70} ry={10} />
       </g>
-      <g className="scene-cloud scene-cloud-2" fill="#ffffff">
-        <ellipse cx={900} cy={38} rx={52} ry={16} />
-        <ellipse cx={866} cy={46} rx={32} ry={12} />
-        <ellipse cx={936} cy={45} rx={34} ry={13} />
+      <g className="scene-cloud scene-cloud-2" fill="url(#cloudGrad)">
+        <ellipse cx={900} cy={42} rx={54} ry={15} />
+        <ellipse cx={864} cy={50} rx={34} ry={11} />
+        <ellipse cx={938} cy={49} rx={36} ry={12} />
+        <ellipse cx={900} cy={30} rx={32} ry={11} />
+        <ellipse cx={900} cy={56} rx={56} ry={8} />
       </g>
-      <g className="scene-cloud scene-cloud-3" fill="#ffffff">
-        <ellipse cx={1250} cy={96} rx={80} ry={22} />
-        <ellipse cx={1198} cy={107} rx={48} ry={17} />
-        <ellipse cx={1306} cy={106} rx={50} ry={18} />
-        <ellipse cx={1250} cy={80} rx={44} ry={16} />
+      <g className="scene-cloud scene-cloud-3" fill="url(#cloudGrad)">
+        <ellipse cx={1250} cy={100} rx={82} ry={21} />
+        <ellipse cx={1196} cy={111} rx={50} ry={16} />
+        <ellipse cx={1308} cy={110} rx={52} ry={17} />
+        <ellipse cx={1250} cy={82} rx={46} ry={15} />
+        <ellipse cx={1218} cy={92} rx={30} ry={12} />
+        <ellipse cx={1284} cy={90} rx={32} ry={13} />
+        <ellipse cx={1250} cy={116} rx={84} ry={11} />
       </g>
       {/* Rolling hills: back row first, front row over it. */}
       <path className="ground-back" d="M0,215 Q360,155 720,208 T1440,198 V300 H0 Z" />
       <path className="ground-front" d="M0,252 Q400,212 800,246 T1440,242 V300 H0 Z" />
+      {/* Fallen leaves scattered on the ground (autumn only, via CSS)
+          — the ground reads as a real autumn floor, not a flat band. */}
+      <g className="ground-leaves" fill="#c2701a" opacity={0.7}>
+        <ellipse cx={120} cy={288} rx={3} ry={1.6} />
+        <ellipse cx={260} cy={292} rx={2.6} ry={1.4} />
+        <ellipse cx={420} cy={286} rx={3} ry={1.6} />
+        <ellipse cx={560} cy={294} rx={2.4} ry={1.3} />
+        <ellipse cx={700} cy={290} rx={3} ry={1.6} />
+        <ellipse cx={860} cy={293} rx={2.6} ry={1.4} />
+        <ellipse cx={1020} cy={288} rx={3} ry={1.6} />
+        <ellipse cx={1180} cy={294} rx={2.4} ry={1.3} />
+        <ellipse cx={1340} cy={290} rx={3} ry={1.6} />
+        <ellipse cx={60} cy={294} rx={2.4} ry={1.3} />
+      </g>
+      <g className="ground-leaves" fill="#a52a1e" opacity={0.6}>
+        <ellipse cx={200} cy={293} rx={2.6} ry={1.4} />
+        <ellipse cx={500} cy={289} rx={2.4} ry={1.3} />
+        <ellipse cx={780} cy={294} rx={2.6} ry={1.4} />
+        <ellipse cx={1100} cy={290} rx={2.4} ry={1.3} />
+        <ellipse cx={1400} cy={293} rx={2.6} ry={1.4} />
+      </g>
       {/* Back row of trees (smaller, higher on the hill) — mixed
           shapes: pine, broadleaf, round shrub, pine, broadleaf. */}
       <Tree x={180} y={212} s={0.62} variant="b" />
@@ -682,7 +863,12 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
 
-      // Sunny: warm glow + slow light rays from the top corner.
+      // Sunny: a realistic sun disc (light theme) or moon disc (dark
+      // theme) with a soft halo, plus slow light rays from it.
+      // REALISM (user, 2026-12-02): the sun/moon must be a real disc
+      // with shading, not just a glow. In overcast/rain/snow the disc
+      // is (correctly) hidden by the clouds — it only shows on a
+      // clear sky.
       if (weather.source === 'live' && weather.kind === 'clear') {
         const gx = width * 0.82
         const gy = height * 0.12
@@ -691,6 +877,53 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         glow.addColorStop(1, 'rgba(253,224,71,0)')
         ctx.fillStyle = glow
         ctx.fillRect(0, 0, width, height)
+        if (dark) {
+          // Moon: pale disc, soft halo, subtle craters.
+          const moonR = Math.max(18, Math.min(30, width * 0.016))
+          const mhalo = ctx.createRadialGradient(gx, gy, moonR * 0.5, gx, gy, moonR * 3)
+          mhalo.addColorStop(0, 'rgba(226,232,255,0.28)')
+          mhalo.addColorStop(1, 'rgba(226,232,255,0)')
+          ctx.fillStyle = mhalo
+          ctx.beginPath()
+          ctx.arc(gx, gy, moonR * 3, 0, Math.PI * 2)
+          ctx.fill()
+          const mcore = ctx.createRadialGradient(gx - moonR * 0.3, gy - moonR * 0.3, 0, gx, gy, moonR)
+          mcore.addColorStop(0, '#f8fafc')
+          mcore.addColorStop(0.7, '#e2e8f0')
+          mcore.addColorStop(1, '#cbd5e1')
+          ctx.fillStyle = mcore
+          ctx.beginPath()
+          ctx.arc(gx, gy, moonR, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.fillStyle = 'rgba(148,163,184,0.35)'
+          const craters: Array<[number, number, number]> = [
+            [-0.3, -0.15, 0.18], [0.25, 0.1, 0.14], [-0.05, 0.35, 0.12], [0.35, -0.3, 0.1],
+          ]
+          for (const [cx, cy, cr] of craters) {
+            ctx.beginPath()
+            ctx.arc(gx + cx * moonR, gy + cy * moonR, cr * moonR, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        } else {
+          // Sun: bright core, warm halo.
+          const sunR = Math.max(20, Math.min(36, width * 0.019))
+          const halo = ctx.createRadialGradient(gx, gy, sunR * 0.4, gx, gy, sunR * 3.2)
+          halo.addColorStop(0, 'rgba(253,224,71,0.5)')
+          halo.addColorStop(0.4, 'rgba(253,224,71,0.18)')
+          halo.addColorStop(1, 'rgba(253,224,71,0)')
+          ctx.fillStyle = halo
+          ctx.beginPath()
+          ctx.arc(gx, gy, sunR * 3.2, 0, Math.PI * 2)
+          ctx.fill()
+          const core = ctx.createRadialGradient(gx - sunR * 0.25, gy - sunR * 0.25, 0, gx, gy, sunR)
+          core.addColorStop(0, '#fffde7')
+          core.addColorStop(0.6, '#fef08a')
+          core.addColorStop(1, '#fbbf24')
+          ctx.fillStyle = core
+          ctx.beginPath()
+          ctx.arc(gx, gy, sunR, 0, Math.PI * 2)
+          ctx.fill()
+        }
         ctx.save()
         ctx.translate(gx, gy)
         ctx.rotate(Math.sin(now / 9000) * 0.12)

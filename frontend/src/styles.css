@@ -1982,18 +1982,22 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
   height: min(36vh, 300px);
   pointer-events: none;
 }
-.weather-scene .tree-trunk { fill: #8a5a33; }
+.weather-scene .tree-trunk { fill: #4a2f18; }
+.weather-scene .tree-branch { stroke: #3d2712; stroke-width: 2.5; fill: none; stroke-linecap: round; }
 .weather-scene .tree-snow,
 .weather-scene .tree-fruit,
 .weather-scene .tree-blossom,
 .weather-scene .snowman,
-.weather-scene .ground-flower { display: none; }
+.weather-scene .ground-flower,
+.weather-scene .ground-leaves { display: none; }
 /* Spring: fresh green canopies + blossom + ground flowers. */
 .weather-scene[data-season='spring'] .ground-back { fill: #a7e8b8; }
 .weather-scene[data-season='spring'] .ground-front { fill: #86d99a; }
 .weather-scene[data-season='spring'] .tree-canopy-a { fill: #4ade80; }
 .weather-scene[data-season='spring'] .tree-canopy-b { fill: #22c55e; }
 .weather-scene[data-season='spring'] .tree-canopy-c { fill: #86efac; }
+.weather-scene[data-season='spring'] .tree-accent-a { fill: #86efac; }
+.weather-scene[data-season='spring'] .tree-accent-c { fill: #bbf7d0; }
 .weather-scene[data-season='spring'] .tree-blossom,
 .weather-scene[data-season='spring'] .ground-flower { display: block; }
 /* Summer: deep green canopies + fruit + ground flowers. */
@@ -2002,20 +2006,31 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 .weather-scene[data-season='summer'] .tree-canopy-a { fill: #16a34a; }
 .weather-scene[data-season='summer'] .tree-canopy-b { fill: #15803d; }
 .weather-scene[data-season='summer'] .tree-canopy-c { fill: #22c55e; }
+.weather-scene[data-season='summer'] .tree-accent-a { fill: #4ade80; }
+.weather-scene[data-season='summer'] .tree-accent-c { fill: #86efac; }
 .weather-scene[data-season='summer'] .tree-fruit,
 .weather-scene[data-season='summer'] .ground-flower { display: block; }
-/* Autumn: yellow / red / orange canopies, brown earth. */
+/* Autumn: muted natural foliage (gold / burnt orange), brown earth.
+   The pine (b) is an evergreen — it STAYS deep green while the
+   broadleaf / shrub turn, which is how a real autumn landscape
+   looks. Fallen leaves speckle the ground. */
 .weather-scene[data-season='autumn'] .ground-back { fill: #d9a75f; }
 .weather-scene[data-season='autumn'] .ground-front { fill: #c08a3e; }
-.weather-scene[data-season='autumn'] .tree-canopy-a { fill: #f59e0b; }
-.weather-scene[data-season='autumn'] .tree-canopy-b { fill: #dc2626; }
-.weather-scene[data-season='autumn'] .tree-canopy-c { fill: #ea580c; }
-/* Winter: pale icy canopies + snow caps + snowmen, white ground. */
+.weather-scene[data-season='autumn'] .tree-canopy-a { fill: #c2701a; }
+.weather-scene[data-season='autumn'] .tree-canopy-b { fill: #166534; }
+.weather-scene[data-season='autumn'] .tree-canopy-c { fill: #b4500e; }
+.weather-scene[data-season='autumn'] .tree-accent-a { fill: #d97706; }
+.weather-scene[data-season='autumn'] .tree-accent-c { fill: #ea7c1e; }
+.weather-scene[data-season='autumn'] .ground-leaves { display: block; }
+/* Winter: pale icy canopies + snow caps + snowmen, white ground.
+   The pine (b) stays a dark evergreen under its snow. */
 .weather-scene[data-season='winter'] .ground-back { fill: #e8eef7; }
 .weather-scene[data-season='winter'] .ground-front { fill: #dbe4f0; }
 .weather-scene[data-season='winter'] .tree-canopy-a { fill: #bfdbfe; }
-.weather-scene[data-season='winter'] .tree-canopy-b { fill: #dbeafe; }
+.weather-scene[data-season='winter'] .tree-canopy-b { fill: #14532d; }
 .weather-scene[data-season='winter'] .tree-canopy-c { fill: #a5c4fc; }
+.weather-scene[data-season='winter'] .tree-accent-a { fill: #bfdbfe; }
+.weather-scene[data-season='winter'] .tree-accent-c { fill: #a5c4fc; }
 .weather-scene[data-season='winter'] .tree-snow,
 .weather-scene[data-season='winter'] .snowman { display: block; }
 [data-theme='dark'] .weather-scene { opacity: 0.8; filter: brightness(0.8) saturate(0.85); }
