@@ -1628,11 +1628,21 @@ export function mockGet(path: string, body?: unknown): unknown {
     }
     return source ? { source } : {}
   }
+  // Dry-run (2026-12-02): simulate the REQUESTED template/version,
+  // not always template 1 — the toolbar button runs the shell the
+  // user selected, the popup button runs the shell being edited.
   if (clean.match(/\/command-templates\/\d+\/versions\/\d+\/dry-run/)) {
+    const parts = clean.split('/')
+    const id = Number(parts[2])
+    const version = Number(parts[4])
+    const template = templates.find((t) => t.id === id)
+    if (!template) {
+      throw new Error('API 404: template not found')
+    }
     return {
       rendered_text: '# Mock dry run — no real command is executed\n'
-        + 'tc class change dev demo-iface parent 1: classid 1:10 htb rate 10mbit ceil 10mbit\n'
-        + '# template AUTODS-THROTTLE v1, target ADS-SRV-2026-000001 (mock)',
+        + `${template.content}\n`
+        + `# template ${template.name} v${version}, target ADS-SRV-2026-000001 (mock)`,
     }
   }
   // Command templates (dedup-ux round §9): one per model + action.

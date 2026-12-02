@@ -204,6 +204,11 @@ describe('user interaction', () => {
 
   it('runs mock dry run without real command', async () => {
     renderAuthed('templates')
+    // The dry-run runs the selected shell: pick one first (row click
+    // opens its edit popup; closing it keeps the selection).
+    fireEvent.click(screen.getByText('AUTODS-THROTTLE'))
+    fireEvent.click(screen.getByTestId('modal-close'))
+    expect(screen.queryByTestId('template-edit-modal')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('template-dry-run'))
     await waitFor(() => expect(screen.getByTestId('dry-run-result')).toBeInTheDocument())
     expect(screen.getByTestId('dry-run-result')).toHaveTextContent('mock')

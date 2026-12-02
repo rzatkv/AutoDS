@@ -148,6 +148,10 @@ describe('create form popup (nfsen source)', () => {
 describe('dry-run result popup', () => {
   it('shows the dry-run output in a popup', async () => {
     renderAuthed('templates')
+    // Select a shell first — the toolbar dry-run runs the selection.
+    fireEvent.click(screen.getByText('AUTODS-THROTTLE'))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('template-edit-modal')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('template-dry-run'))
     await waitFor(() => expect(screen.getByTestId('dry-run-result')).toBeInTheDocument())
     expect(screen.getByTestId('dry-run-result')).toHaveTextContent('mock')

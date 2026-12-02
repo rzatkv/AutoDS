@@ -98,6 +98,26 @@ export function TemplatesPage() {
   const [editFormError, setEditFormError] = useState<string | null>(null)
   const [editFlagged, setEditFlagged] = useState<string[]>([])
   const [deleteTarget, setDeleteTarget] = useState<CommandTemplate | null>(null)
+  // The shell the user last opened (2026-12-02): the toolbar dry-run
+  // runs THIS shell's current version — it used to be hardcoded to
+  // template 1 regardless of selection. The selection survives
+  // closing the popup, so the toolbar button works after it.
+  const [selectedTemplate, setSelectedTemplate] = useState<CommandTemplate | null>(null)
+  // Approve failures (e.g. the real backend's "a successful dry run
+  // is required before approval") get their own error line in the
+  // popup — NOT the security-error block, which is only for
+  // forbidden-keyword rejections.
+  const [editApproveError, setEditApproveError] = useState<string | null>(null)
+  /** Open the edit popup for a shell — and remember it as the
+   * selected shell for the toolbar dry-run. */
+  function openEdit(template: CommandTemplate) {
+    setEditForm(formOf(template))
+    setEditFormError(null)
+    setEditFlagged([])
+    setEditApproveError(null)
+    setEditing(template)
+    setSelectedTemplate(template)
+  }
   async function toggleTemplate(template: CommandTemplate) {
     setError(null)
     try {
@@ -112,6 +132,42 @@ export function TemplatesPage() {
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err))
       }
+    }
+  }
+  /** Dry-run the given shell's current version and show the rendered
+   * result. The toolbar button passes the selected shell; the edit
+   * popup passes the shell being edited. */
+  async function runDryRun(template: CommandTemplate) {
+    setError(null)
+    try {
+      const response = await apiPost<{ rendered_text: string }>(
+        `/command-templates/${template.id}/versions/${template.version}/dry-run`, {})
+      setResult(response.data.rendered_text || 'mock')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+  /** Approve the version open in the edit popup (2026-12-02: the panel
+   * had no approve control at all — the approve endpoint existed in
+   * the API but no UI called it, so draft → approved was unreachable
+   * from the panel). Visible only while the version is a draft.
+   * Self-approval is allowed (D-26 removed at the backend); the real
+   * backend still requires a successful dry run first, and its error
+   * surfaces here in the popup — the popup's own dry-run button runs
+   * it. On success the popup shows the approved status and the table
+   * refreshes. */
+  async function approveEdit() {
+    if (!editing) return
+    setEditApproveError(null)
+    try {
+      await apiPost(`/command-templates/${editing.id}/versions/${editing.version}/approve`, {})
+      const approved = { ...editing, status: 'approved', enabled: true }
+      setEditing(approved)
+      setSelectedTemplate(approved)
+      setNotice(t(lang, 'templateApproved'))
+      retry()
+    } catch (err) {
+      setEditApproveError(err instanceof Error ? err.message : String(err))
     }
   }
   /** Security analysis at confirm (2026-12-02): the shell text is
@@ -275,18 +331,15 @@ export function TemplatesPage() {
             onClick={() => { setCreateForm(emptyForm()); setCreateFormError(null); setCreateFlagged([]); setCreateOpen(true) }}
             className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'newTemplate')}</button>
           <button data-testid="template-dry-run" type="button"
-            onClick={async () => {
-              setError(null)
-              try {
-                const response = await apiPost<{ rendered_text: string }>('/command-templates/1/versions/1/dry-run', {})
-                setResult(response.data.rendered_text || 'mock')
-              } catch (err) {
-                setError(err instanceof Error ? err.message : String(err))
-              }
-            }}
+            disabled={!selectedTemplate}
+            title={!selectedTemplate ? t(lang, 'selectTemplateFirst') : undefined}
+            onClick={() => { if (selectedTemplate) void runDryRun(selectedTemplate) }}
             className="btn-ghost">
             {t(lang, 'dryRun')}
           </button>
+          {!selectedTemplate && (
+            <span data-testid="template-dry-run-hint" className="settings-meta">{t(lang, 'selectTemplateFirst')}</span>
+          )}
         </div>
         {notice && <p data-testid="template-notice" className="success-message">{notice}</p>}
         <LoadState loading={loading} error={loadError} onRetry={retry} />
@@ -309,7 +362,7 @@ export function TemplatesPage() {
                 <tbody>
                   {templates.map((template) => (
                     <tr key={template.id}
-                      onClick={() => { setEditForm(formOf(template)); setEditFormError(null); setEditFlagged([]); setEditing(template) }}
+                      onClick={() => openEdit(template)}
                       className="table-row-clickable">
                       <td>{template.name}</td>
                       <td>{template.model}</td>
@@ -323,7 +376,7 @@ export function TemplatesPage() {
                       </td>
                       <td className="actions-cell">
                         <button type="button" data-testid={`template-edit-${template.id}`}
-                          onClick={(event) => { event.stopPropagation(); setEditForm(formOf(template)); setEditFormError(null); setEditFlagged([]); setEditing(template) }}
+                          onClick={(event) => { event.stopPropagation(); openEdit(template) }}
                           className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                         <button type="button" data-testid={`template-toggle-${template.id}`}
                           onClick={(event) => { event.stopPropagation(); toggleTemplate(template) }}
@@ -363,11 +416,27 @@ export function TemplatesPage() {
         <Modal title={`${t(lang, 'editTemplate')}: ${editing.name}`} onClose={() => setEditing(null)} testId="template-edit-modal">
           <form data-testid="template-edit-form"
             onSubmit={(event) => { event.preventDefault(); void saveEdit() }}>
+            <p data-testid="template-edit-version-status" className="settings-meta">
+              {t(lang, 'templateVersionStatus')}: {t(lang, editing.status === 'approved' ? 'templateVersionApproved' : 'templateVersionDraft')} ({t(lang, 'version')} {editing.version})
+            </p>
             {formFields('edit', editForm, setEditForm, editFormError, setEditFormError, editFlagged, setEditFlagged)}
+            {editApproveError && (
+              <p data-testid="template-edit-approve-error" role="alert" className="error-message">{editApproveError}</p>
+            )}
             <div className="modal-actions">
               <button type="button" className="btn-ghost" onClick={() => setEditing(null)}>
                 {t(lang, 'cancel')}
               </button>
+              <button data-testid="template-edit-dry-run" type="button" className="btn-ghost"
+                onClick={() => void runDryRun(editing)}>
+                {t(lang, 'dryRun')}
+              </button>
+              {editing.status === 'draft' && (
+                <button data-testid="template-edit-approve" type="button" className="btn-primary"
+                  onClick={() => void approveEdit()}>
+                  {t(lang, 'templateApprove')}
+                </button>
+              )}
               <button data-testid="template-edit-submit" type="submit" className="btn-primary">
                 {t(lang, 'save')}
               </button>
@@ -384,7 +453,10 @@ export function TemplatesPage() {
           onConfirm={() => {
             setDeleteTarget(null)
             apiDelete(`/command-templates/${deleteTarget.id}/delete`)
-              .then(() => { setNotice(t(lang, 'templateDeleted')); retry() })
+              .then(() => {
+                setSelectedTemplate((current) => (current?.id === deleteTarget.id ? null : current))
+                setNotice(t(lang, 'templateDeleted')); retry()
+              })
               .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
           }}
         />

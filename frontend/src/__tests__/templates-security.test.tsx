@@ -129,8 +129,19 @@ describe('templates redesign: security analysis at confirm, inside the popup', (
     expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-CLEAN')
   })
 
-  it('dry-run button still works from the single-table page', async () => {
+  it('dry-run button still works from the single-table page, on the selected shell', async () => {
     await renderWithTable('templates', 'templates-table')
+    // Nothing selected yet: the button is disabled and hints at it —
+    // it must NOT silently run template 1.
+    expect(screen.getByTestId('template-dry-run')).toBeDisabled()
+    expect(screen.getByTestId('template-dry-run-hint')).toHaveTextContent('اول یک شل را انتخاب کنید')
+    // Select a shell (row click opens its edit popup); closing the
+    // popup keeps the selection, and the toolbar dry-run then runs it.
+    fireEvent.click(screen.getByText('AUTODS-THROTTLE'))
+    expect(screen.getByTestId('template-edit-modal')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('modal-close'))
+    await waitFor(() => expect(screen.queryByTestId('template-edit-modal')).not.toBeInTheDocument())
+    expect(screen.getByTestId('template-dry-run')).not.toBeDisabled()
     fireEvent.click(screen.getByTestId('template-dry-run'))
     await waitFor(() => expect(screen.getByTestId('dry-run-result')).toBeInTheDocument())
     expect(screen.getByTestId('dry-run-result')).toHaveTextContent('AUTODS-THROTTLE')
