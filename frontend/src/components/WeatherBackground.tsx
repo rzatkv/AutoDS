@@ -187,6 +187,21 @@ const BROADLEAF_LIGHT: Array<[number, number, number]> = [
 const BROADLEAF_ACCENT: Array<[number, number, number]> = [
   [22, -88, 0.55], [-44, -78, 0.5],
 ]
+// Foliage speckles (round 8 realism): tiny dots that break up the
+// flat fill so the canopy reads as textured foliage, not one flat
+// blob. Dark speckles = shadowed leaf clusters, light speckles =
+// sunlit leaf tips. They inherit the variant fill and get darkened /
+// lightened by the canopy-back / canopy-light brightness filters,
+// so they stay in-season automatically. Positions sit inside the
+// canopy silhouette (x -50..45, y -118..-65).
+const BROADLEAF_SPECKLE_DARK: Array<[number, number, number]> = [
+  [-40, -95, 3], [-10, -110, 2.5], [20, -100, 3], [40, -80, 2.5],
+  [-25, -70, 3], [5, -75, 2.5], [-50, -70, 2], [30, -115, 2],
+]
+const BROADLEAF_SPECKLE_LIGHT: Array<[number, number, number]> = [
+  [-30, -105, 2.5], [0, -118, 2], [25, -92, 2.5], [-15, -85, 2],
+  [45, -68, 2], [-45, -82, 2], [10, -65, 2.5],
+]
 const BROADLEAF_BRANCHES = [
   'M 0,-60 Q -16,-84 -34,-100',
   'M 0,-60 Q 3,-90 10,-114',
@@ -257,13 +272,19 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
           even where the canopy is only a wash. The ground shadow
           rides inside the sway group so the trunk never slides off
           it. The canopy keeps its own lean on top (so the total
-          canopy travel is whole-tree ±28 plus canopy ±26). */}
+          canopy travel is whole-tree ±28 plus canopy ±26).
+          ROUND 8 — TRUNK VISIBILITY: the sway moves, but the trunks
+          were still behind the widgets. The front-row trees are now
+          repositioned (see Scene) so their trunks + lower canopies
+          sit in the clear bottom band below the widget grid instead
+          of behind it, and the trunks are THICKER (wider path, so
+          the vertical reads unmistakably even at a glance). */}
       <g className={`tree-sway tree-sway-${variant}`}>
         {/* Soft ground shadow so the tree sits on the ground. */}
         <ellipse cx={0} cy={1} rx={26} ry={5} fill="#000000" opacity={0.16} />
         {variant === 'b' ? (
           <>
-            <path className="tree-trunk" d="M -6,2 L -4,-20 L -2,-30 L 2,-30 L 4,-20 L 6,2 Q 0,6 -6,2 Z" />
+            <path className="tree-trunk" d="M -8,2 L -6,-20 L -3,-30 L 3,-30 L 6,-20 L 8,2 Q 0,7 -8,2 Z" />
             <g className="tree-canopy tree-canopy-b">
             {/* Dark conical underlay: fills the gaps between tiers
                 so the pine reads as one continuous tree. */}
@@ -302,7 +323,7 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
         </>
       ) : (
         <>
-          <path className="tree-trunk" d="M -9,2 Q -7,-28 -4,-52 L -1,-68 L 2,-52 L 4,-68 L 7,-50 L 10,2 Q 0,7 -9,2 Z" />
+          <path className="tree-trunk" d="M -12,2 Q -10,-28 -6,-52 L -2,-68 L 2,-52 L 6,-68 L 10,-50 L 13,2 Q 0,8 -12,2 Z" />
           {/* The canopy group sways (weather-motion.css, transform
               only); the seasonal dressing lives INSIDE it so snow /
               fruit / blossom move with the canopy instead of
@@ -319,6 +340,17 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
                 <Cluster blobs={BROADLEAF_MAIN} className="canopy-main" />
                 <Cluster blobs={BROADLEAF_ACCENT} className={accent} />
                 <Cluster blobs={BROADLEAF_LIGHT} className="canopy-light" />
+                {/* Foliage speckles: texture on top of the flat fill. */}
+                <g className="canopy-back">
+                  {BROADLEAF_SPECKLE_DARK.map(([cx, cy, r], i) => (
+                    <circle key={i} cx={cx} cy={cy} r={r} />
+                  ))}
+                </g>
+                <g className="canopy-light">
+                  {BROADLEAF_SPECKLE_LIGHT.map(([cx, cy, r], i) => (
+                    <circle key={i} cx={cx} cy={cy} r={r} />
+                  ))}
+                </g>
                 <path d={FOLIAGE_BLOB_D} transform="translate(0 -82) scale(1.45)" fill="url(#canopyShade)" opacity={0.7} />
                 <g className="tree-snow" fill="#ffffff">
                   <ellipse cx={-25} cy={-120} rx={22} ry={8} />
@@ -457,24 +489,30 @@ function Scene({ season }: { season: Season }) {
           (weather-motion.css). Snow-capped peaks in winter only
           (.mountain-snow, weather-motion.css). The ridges extend past
           both edges (-20/1460) so the slow drift never opens a gap.
-          Colors per season live in weather-motion.css. */}
+          Colors per season live in weather-motion.css.
+          REALISM (round 8): the ridges are JAGGED mountain skylines
+          now — many narrow, varied peaks (every ~50-90 units) instead
+          of a few wide flat triangles — so the range reads as real
+          mountains, not cardboard cutouts. The snow caps sit on the
+          four tallest far-ridge peaks and the four tallest near-ridge
+          peaks (updated to match these paths). */}
       <path
         className="mountain-far"
-        d="M -20,205 L 70,150 L 130,175 L 210,95 L 280,160 L 350,120 L 430,175 L 520,80 L 600,150 L 680,110 L 770,170 L 860,65 L 940,140 L 1020,100 L 1110,165 L 1200,85 L 1280,145 L 1360,105 L 1460,155 L 1460,300 L -20,300 Z"
+        d="M -20,208 L 60,160 L 110,175 L 170,130 L 220,95 L 270,150 L 320,125 L 370,160 L 420,175 L 470,120 L 520,82 L 570,140 L 620,150 L 670,115 L 720,145 L 770,168 L 820,105 L 860,68 L 910,130 L 960,140 L 1010,102 L 1060,140 L 1110,162 L 1160,115 L 1200,88 L 1250,130 L 1300,142 L 1350,108 L 1400,130 L 1460,150 L 1460,300 L -20,300 Z"
       />
       <path
         className="mountain-near"
-        d="M -20,215 L 90,165 L 180,190 L 290,120 L 380,175 L 480,140 L 580,190 L 700,125 L 800,180 L 920,135 L 1030,185 L 1140,130 L 1250,180 L 1350,140 L 1460,175 L 1460,300 L -20,300 Z"
+        d="M -20,218 L 40,190 L 90,165 L 140,182 L 190,145 L 240,168 L 290,122 L 340,155 L 390,172 L 440,145 L 490,140 L 540,165 L 590,188 L 640,150 L 690,128 L 740,155 L 790,172 L 840,140 L 890,135 L 940,160 L 990,175 L 1040,145 L 1090,138 L 1140,132 L 1190,158 L 1240,172 L 1290,148 L 1340,142 L 1390,162 L 1440,168 L 1460,175 L 1460,300 L -20,300 Z"
       />
       <g className="mountain-snow" fill="#ffffff">
-        <path d="M 176,121 L 210,95 L 244,121 L 227,111 L 215,117 L 206,111 L 191,118 Z" />
-        <path d="M 484,108 L 520,80 L 556,108 L 538,97 L 526,102 L 514,96 L 501,105 Z" />
-        <path d="M 822,95 L 860,65 L 898,95 L 879,83 L 866,89 L 854,82 L 840,91 Z" />
-        <path d="M 1166,111 L 1200,85 L 1234,111 L 1217,101 L 1205,107 L 1193,100 L 1181,108 Z" />
-        <path d="M 260,140 L 290,120 L 320,140 L 305,132 L 295,137 L 284,131 L 273,137 Z" />
-        <path d="M 668,147 L 700,125 L 732,147 L 716,138 L 705,143 L 694,137 L 682,143 Z" />
-        <path d="M 890,155 L 920,135 L 950,155 L 935,147 L 925,152 L 914,146 L 903,152 Z" />
-        <path d="M 1110,150 L 1140,130 L 1170,150 L 1155,142 L 1145,147 L 1134,141 L 1123,147 Z" />
+        <path d="M 186,121 L 220,95 L 254,121 L 237,111 L 225,117 L 216,111 L 201,118 Z" />
+        <path d="M 486,108 L 520,82 L 554,108 L 537,97 L 525,102 L 514,96 L 501,105 Z" />
+        <path d="M 826,95 L 860,68 L 894,95 L 877,83 L 865,89 L 853,82 L 840,91 Z" />
+        <path d="M 1166,111 L 1200,88 L 1234,111 L 1217,101 L 1205,107 L 1193,100 L 1181,108 Z" />
+        <path d="M 258,142 L 290,122 L 322,142 L 306,132 L 296,137 L 285,131 L 274,137 Z" />
+        <path d="M 658,148 L 690,128 L 722,148 L 706,138 L 696,143 L 685,137 L 673,143 Z" />
+        <path d="M 860,155 L 890,135 L 920,155 L 905,147 L 895,152 L 884,146 L 873,152 Z" />
+        <path d="M 1110,152 L 1140,132 L 1170,152 L 1155,142 L 1145,147 L 1134,141 L 1123,147 Z" />
       </g>
       {/* Soft sky clouds drifting slowly across the scene (weather-
           motion.css, transform only). Each cloud is a cluster of
@@ -545,13 +583,27 @@ function Scene({ season }: { season: Season }) {
       <Tree x={760} y={210} s={0.6} variant="c" />
       <Tree x={1060} y={204} s={0.55} variant="b" />
       <Tree x={1300} y={212} s={0.62} variant="a" />
-      {/* Front row of trees — broadleaf, pine, round shrub, broadleaf,
-          pine, at varied sizes. */}
-      <Tree x={90} y={272} s={1.05} variant="a" />
-      <Tree x={330} y={280} s={0.85} variant="b" />
-      <Tree x={590} y={276} s={1.15} variant="c" />
-      <Tree x={880} y={282} s={0.9} variant="a" />
-      <Tree x={1230} y={278} s={1.05} variant="b" />
+      {/* Front row of trees — ROUND 8 REPOSITIONING: the trunks +
+          lower canopies must sit in the CLEAR bottom band below the
+          widget grid, not behind it. Measured on the deployed demo
+          (1919x1000, default layout): the widget grid's row 1 ends
+          at y~914 and row 2 leaves its two left cells EMPTY, so the
+          band y~914-1000 is clear for x~20-812 (SVG x~15-609) while
+          the right side only has a 16px inter-row gap. So the front
+          row is a treeline clustered in SVG x~70-530 (the clear
+          band), with trunk bases at y~296-297 (the very bottom of
+          the scene) so the trunk + lower canopy — the part that
+          sways visibly — is in the clear band. The back row (above)
+          keeps the full-width spread for depth. At 1280px the grid
+          is 2 columns and row 2 covers the bottom, so these trees
+          read through the widget glass there (thicker trunks +
+          saturated canopy help); the 1919px bottom band is where
+          they are fully, sharply visible. */}
+      <Tree x={70} y={296} s={1.0} variant="a" />
+      <Tree x={185} y={297} s={0.9} variant="b" />
+      <Tree x={300} y={296} s={1.1} variant="c" />
+      <Tree x={415} y={297} s={0.95} variant="a" />
+      <Tree x={530} y={296} s={1.05} variant="b" />
       {/* Winter snowmen, tucked between the front trees. */}
       <Snowman x={1010} y={288} s={0.9} />
       <Snowman x={1400} y={290} s={0.7} />
