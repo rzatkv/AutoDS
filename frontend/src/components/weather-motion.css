@@ -113,21 +113,27 @@
 }
 
 @keyframes weather-tree-sway {
-  /* ±9° + a ±6px whole-canopy shift (was ±6° rotation only). The
-     rotation alone was real — the canopy transforms flipped
-     -5.7° → +5.7° over 5s — but the VISIBLE part of the canopy on
-     the dashboard is the lower strip below the widget cards, right
-     next to the rotation pivot (trunk top), where rotation moves
-     almost nothing; the part that moves most (the canopy top) is
-     hidden behind the widgets. The added horizontal shift moves the
-     whole canopy — including the visible lower strip — side to
-     side, so the sway is clearly visible even where only a sliver
-     shows. Still a gentle lean; the canopy stays on the trunk. */
+  /* ±16px horizontal + ±3px vertical + ±10° lean (was ±6px / 0 /
+     ±9°). The rotation alone is real — the canopy transforms flip
+     ±9° — but it is INVISIBLE on the dashboard: the widgets cover
+     almost the whole scene, so only a thin sliver of canopy shows
+     at the bottom, right next to the rotation pivot (trunk top),
+     where rotation moves ~nothing, and the canopy tops (which move
+     most) hide behind the glass. The uniform translate is the only
+     motion that reaches the visible sliver, and ±6px (±8 CSS px)
+     is too subtle to see. ±16px (±21 CSS px) slides the visible
+     sliver clearly side to side, and the ±3px vertical bob moves
+     its top edge up/down so the outline shift is measurable at a
+     fixed column. The canopy stays on the trunk: the trunk top
+     extends ~32 units into the canopy and the canopy is ~134
+     units wide, so a ±16 shift keeps the trunk well covered — the
+     canopy leans, it never detaches. Still a gentle sway; the
+     canopy stays on the trunk. */
   from {
-    transform: translateX(-6px) rotate(-9deg);
+    transform: translate(-16px, 3px) rotate(-10deg);
   }
   to {
-    transform: translateX(6px) rotate(9deg);
+    transform: translate(16px, -3px) rotate(10deg);
   }
 }
 
