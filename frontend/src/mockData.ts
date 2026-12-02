@@ -1107,6 +1107,18 @@ export function normalizeDashboardLayout(
   for (const [key, value] of Object.entries(raw.collapsed ?? {})) {
     if (typeof value === 'boolean') collapsed[key] = value
   }
+  // The service-status widget is the primary status widget (first in
+  // order) and must ALWAYS load expanded: a stale persisted
+  // collapsed=true (e.g. left by an old session in a shared browser)
+  // left it an empty white card reading «باز کردن ویجت» on fresh loads
+  // while every other widget showed its content — the data was present,
+  // only the default state was wrong. Dropping it here self-heals any
+  // stored layout on the next read (readStoredLayout writes the
+  // normalized form back, and the GET/PUT handlers normalize too).
+  // In-session collapse still works: the layout override wins until
+  // reload, so the collapse button is not broken — it just does not
+  // persist across loads for this one widget.
+  delete collapsed['service-status']
   return { order: order.length ? order : [...DEFAULT_DASHBOARD_ORDER], sizes, collapsed }
 }
 function readStoredLayout(): DashboardLayout | null {

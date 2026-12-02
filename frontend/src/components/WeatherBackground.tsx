@@ -462,12 +462,18 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
             : `rgba(100,130,190,${base.alpha.toFixed(2)})`
           break
         case 'cloud':
-          base.size = rand(170, 320)
+          // Big, clearly visible, drifting: larger, more opaque and
+          // ~2x faster than the old faint slow clouds (alpha
+          // 0.12–0.22, 6–16 px/s — nearly invisible against the
+          // seasonal sky wash, which is why the live check saw "no
+          // clouds at all" on the dashboard). The live demo is
+          // overcast, so these are the clouds the user actually sees.
+          base.size = rand(200, 360)
           base.y = rand(0, height * 0.7)
-          base.vx = rand(6, 16) * (wind.x >= 0 ? 1 : -1) + wind.x * 0.25
+          base.vx = rand(14, 28) * (wind.x >= 0 ? 1 : -1) + wind.x * 0.25
           base.vy = 0
           // Storm clouds are darker and heavier.
-          base.alpha = storm ? rand(0.22, 0.32) : rand(0.12, 0.22)
+          base.alpha = storm ? rand(0.28, 0.38) : rand(0.22, 0.34)
           break
         case 'fogbank':
           base.size = rand(280, 520)
@@ -529,6 +535,20 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       const push = (k: ParticleKind, n: number) => {
         for (let i = 0; i < n; i++) particles.push(spawn(k))
       }
+      // Seasonal ambience — ALWAYS, live or season-only. The season
+      // is felt regardless of the live weather kind: autumn leaves
+      // fall whether Open-Meteo says clear or cloudy. (Previously this
+      // only ran in season-only mode, so a live demo with real weather
+      // — e.g. Tehran overcast — showed NO leaves at all, and the only
+      // orange dots on screen were the static CSS accent leaves on
+      // nav items, which the live check rightly read as "sparse and
+      // static". The previous round's local probes aborted the
+      // Open-Meteo fetch, forcing season-only, so they saw leaves the
+      // live demo never renders.)
+      if (season === 'autumn') push('leaf', budget(2500, 150, 400))
+      else if (season === 'spring') push('petal', budget(3000, 120, 320))
+      else if (season === 'summer') push('mote', budget(22000, 30, 48))
+      else push('mote', budget(26000, 24, 40))
       if (live) {
         // Snow: ~2.2x the old count (114 → ~256 on a 1280x800
         // desktop) on top of the bigger/brighter flakes above.
@@ -537,26 +557,19 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           // Storm: ~60% more drops, falling faster (see spawn).
           push('drop', storm ? budget(4500, 110, 220) : budget(7000, 70, 140))
         }
-        if (kind === 'cloudy') push('cloud', 6)
+        // Cloudy: 8 soft drifting clouds (was 6) — the live demo is
+        // overcast, so these are the clouds the user actually sees.
+        if (kind === 'cloudy') push('cloud', 8)
         // Storm: a bank of dark clouds rolls over the scene.
         if (storm) push('cloud', 5)
         if (kind === 'fog') push('fogbank', 7)
-        if (kind === 'clear') push('mote', budget(22000, 30, 48))
+        // 'clear' needs no extra motes: the seasonal ambience above
+        // already provides them in summer/winter, and autumn/spring
+        // have leaves/petals instead (the season, not dust, is the
+        // ambience).
         if (weather.windSpeedKmh >= WIND_STREAK_THRESHOLD_KMH) {
           push('streak', budget(60000, 8, 14))
         }
-      } else {
-        // Season-only: gentle seasonal ambience only — never fake
-        // precipitation, wind streaks or a storm. DENSE and clearly
-        // visible so the ambience is actually felt: the old leaf/petal
-        // budget (~85 on a 1280x800 desktop) showed only a handful of
-        // small specks through the dashboard content; the new budget
-        // (~400 leaves) puts an order of magnitude more visible
-        // leaves across the viewport.
-        if (season === 'autumn') push('leaf', budget(2500, 150, 400))
-        else if (season === 'spring') push('petal', budget(3000, 120, 320))
-        else if (season === 'summer') push('mote', budget(22000, 30, 48))
-        else push('mote', budget(26000, 24, 40))
       }
     }
 

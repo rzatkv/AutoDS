@@ -67,23 +67,32 @@ function pointerResize(dx: number, dy: number) {
 }
 
 describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () => {
-  it('collapse toggles the body and persists across remount', async () => {
-    const { unmount } = await renderDashboard()
+  it('collapse toggles the body; service-status heals to expanded on remount, other widgets persist', async () => {
+    const { unmount: unmount1 } = await renderDashboard()
     expect(screen.getByTestId('service-status-group-active')).toBeInTheDocument()
+    // In-session collapse works for service-status.
     fireEvent.click(screen.getByTestId('widget-collapse-service-status'))
     expect(screen.queryByTestId('service-status-group-active')).not.toBeInTheDocument()
     expect(screen.getByTestId('widget-collapse-service-status')).toHaveAttribute('aria-expanded', 'false')
-    // Persisted through the mock PUT + localStorage.
-    expect(mockGet('/dashboard/layout')).toMatchObject({ collapsed: { 'service-status': true } })
+    // But service-status collapse does NOT persist: the normalizer
+    // drops it, so a stale collapsed state self-heals to expanded on
+    // the next load (live defect 2026-12-02: the widget showed an
+    // empty card reading «باز کردن ویجت» on fresh loads).
+    expect(mockGet('/dashboard/layout')).toMatchObject({ collapsed: {} })
     expect(JSON.parse(window.localStorage.getItem('autods.dashboard.layout') ?? '{}').collapsed)
-      .toEqual({ 'service-status': true })
-    unmount()
-    await renderDashboard()
-    expect(screen.queryByTestId('service-status-group-active')).not.toBeInTheDocument()
-    expect(screen.getByTestId('widget-collapse-service-status')).toHaveAttribute('aria-expanded', 'false')
-    // Expand again and the body comes back.
-    fireEvent.click(screen.getByTestId('widget-collapse-service-status'))
+      .toEqual({})
+    unmount1()
+    const { unmount: unmount2 } = await renderDashboard()
+    // Healed: service-status is expanded again on remount.
     expect(screen.getByTestId('service-status-group-active')).toBeInTheDocument()
+    expect(screen.getByTestId('widget-collapse-service-status')).toHaveAttribute('aria-expanded', 'true')
+    // Collapse persistence still works for other widgets.
+    fireEvent.click(screen.getByTestId('widget-collapse-recent-customers'))
+    expect(screen.getByTestId('widget-collapse-recent-customers')).toHaveAttribute('aria-expanded', 'false')
+    expect(mockGet('/dashboard/layout')).toMatchObject({ collapsed: { 'recent-customers': true } })
+    unmount2()
+    await renderDashboard()
+    expect(screen.getByTestId('widget-collapse-recent-customers')).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('pointer drag reorders and the order persists across remount', async () => {
@@ -165,6 +174,9 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     // persisted pixel width pw clamps to 280..900 and a non-number pw
     // is dropped (live defect 2026-12-02: pw is what makes a narrower
     // drag stick instead of snapping back to the column width).
+    // service-status is dropped from collapsed: the primary widget
+    // always loads expanded (live defect 2026-12-02: a stale
+    // collapsed=true left it an empty card on fresh loads).
     expect(normalizeDashboardLayout({
       order: ['service-status'],
       sizes: { 'service-status': { w: 472, h: 456, pw: 1200 }, 'hourly-traffic': { w: 520, h: 900, pw: 'wide' as unknown as number } },
@@ -172,7 +184,7 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     })).toEqual({
       order: ['service-status', 'recent-customers', 'high-usage', 'active-devices', 'last-packages', 'hourly-traffic'],
       sizes: { 'service-status': { w: 1, h: 456, pw: 900 }, 'hourly-traffic': { w: 1, h: 800 } },
-      collapsed: { 'service-status': true },
+      collapsed: {},
     })
     // End-to-end through module init: a stale stored layout self-heals
     // on load — the stored value itself is rewritten normalized.
