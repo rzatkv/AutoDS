@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import {
   getSeason,
+  getTimeOfDay,
   searchCities,
   TEHRAN_LOCATION,
   fetchCurrentWeather,
@@ -78,6 +79,86 @@ describe('getSeason', () => {
 
   it('defaults to today without throwing', () => {
     expect(['spring', 'summer', 'autumn', 'winter']).toContain(getSeason(35.6892))
+  })
+})
+
+describe('getTimeOfDay', () => {
+  // Tehran local time as a Date, independent of the runner's timezone
+  // (Tehran = UTC+3:30, no DST) — the phase must not depend on where
+  // the test runner sits.
+  const tehranTime = (month: number, day: number, h: number, m = 0) =>
+    new Date(Date.UTC(2026, month, day, h, m) - 210 * 60000)
+  // Tehran, Dec 2 (Azar 11): solar calc gives sunrise ~06:58 and
+  // sunset ~16:42; actual civil times are ~06:53 / ~16:53, so the
+  // bounds below allow ±30 min around the computed values.
+  it('Tehran in December: short day, night at 03:00, day at noon', () => {
+    const dec2 = new Date(2026, 11, 2)
+    const { sunriseMinutes, sunsetMinutes } = getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, dec2)
+    expect(sunriseMinutes).toBeGreaterThan(6 * 60 + 25)
+    expect(sunriseMinutes).toBeLessThan(7 * 60 + 30)
+    expect(sunsetMinutes).toBeGreaterThan(16 * 60 + 10)
+    expect(sunsetMinutes).toBeLessThan(17 * 60 + 15)
+    expect(sunsetMinutes - sunriseMinutes).toBeGreaterThan(9 * 60)
+    expect(sunsetMinutes - sunriseMinutes).toBeLessThan(10.5 * 60)
+    expect(getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 3, 0)).phase).toBe('night')
+    expect(getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 12, 0)).phase).toBe('day')
+    expect(getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 23, 30)).phase).toBe('night')
+  })
+
+  it('dawn and dusk windows: sunrise ~07:00, sunset ~17:00 in December', () => {
+    expect(getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 7, 0)).phase).toBe('sunrise')
+    expect(getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 17, 0)).phase).toBe('sunset')
+    // Just outside the windows the phase has moved on.
+    expect(getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 6, 0)).phase).toBe('night')
+    expect(getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 8, 30)).phase).toBe('day')
+    expect(getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 15, 0)).phase).toBe('day')
+    expect(getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 18, 0)).phase).toBe('night')
+  })
+
+  it('sun/moon progress ride their arcs: noon ~0.5, midnight mid-night', () => {
+    const noon = getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 11, 50))
+    expect(noon.phase).toBe('day')
+    expect(noon.sunProgress).not.toBeNull()
+    expect(noon.sunProgress as number).toBeGreaterThan(0.4)
+    expect(noon.sunProgress as number).toBeLessThan(0.6)
+    expect(noon.moonProgress).toBeNull()
+    const dawn = getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 7, 10))
+    expect(dawn.phase).toBe('sunrise')
+    expect(dawn.sunProgress as number).toBeGreaterThan(0)
+    expect(dawn.sunProgress as number).toBeLessThan(0.1)
+    const night = getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, tehranTime(11, 2, 3, 0))
+    expect(night.sunProgress).toBeNull()
+    expect(night.moonProgress as number).toBeGreaterThan(0)
+    expect(night.moonProgress as number).toBeLessThan(1)
+  })
+
+  it('June day is longer than December day in Tehran; Sydney December is longer still', () => {
+    const tehranDec = getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, new Date(2026, 11, 2))
+    const tehranJun = getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude, new Date(2026, 5, 21))
+    const sydneyDec = getTimeOfDay(SYDNEY.latitude, SYDNEY.longitude, new Date(2026, 11, 2))
+    const decLen = tehranDec.sunsetMinutes - tehranDec.sunriseMinutes
+    const junLen = tehranJun.sunsetMinutes - tehranJun.sunriseMinutes
+    const sydLen = sydneyDec.sunsetMinutes - sydneyDec.sunriseMinutes
+    expect(junLen).toBeGreaterThan(decLen + 3 * 60)
+    expect(sydLen).toBeGreaterThan(decLen + 3 * 60)
+    expect(tehranJun.sunriseMinutes).toBeLessThan(5 * 60 + 30)
+    expect(tehranJun.sunsetMinutes).toBeGreaterThan(18 * 60 + 30)
+  })
+
+  it('polar night is night all day; polar day is day all day', () => {
+    const polarNight = getTimeOfDay(78, 16, new Date(2026, 11, 15, 12, 0))
+    expect(polarNight.phase).toBe('night')
+    expect(polarNight.sunProgress).toBeNull()
+    expect(Number.isNaN(polarNight.sunriseMinutes)).toBe(true)
+    const polarDay = getTimeOfDay(78, 16, new Date(2026, 5, 15, 0, 30))
+    expect(polarDay.phase).toBe('day')
+    expect(polarDay.moonProgress).toBeNull()
+    expect(Number.isNaN(polarDay.sunsetMinutes)).toBe(true)
+  })
+
+  it('defaults to now without throwing', () => {
+    const tod = getTimeOfDay(TEHRAN.latitude, TEHRAN.longitude)
+    expect(['night', 'sunrise', 'day', 'sunset']).toContain(tod.phase)
   })
 })
 

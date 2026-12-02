@@ -75,4 +75,38 @@ describe('WeatherBackground', () => {
       unmount()
     }
   })
+
+  it('publishes the time of day on <html> and on the canvas', () => {
+    const { unmount } = render(<WeatherBackground season="autumn" weather={baseWeather} />)
+    const phase = document.documentElement.dataset.timeofday
+    expect(['night', 'sunrise', 'day', 'sunset']).toContain(phase)
+    expect(screen.getByTestId('weather-canvas').getAttribute('data-timeofday')).toBe(phase)
+    unmount()
+    delete document.documentElement.dataset.timeofday
+  })
+
+  it('?tod=night forces the night phase (debug override for verification)', () => {
+    window.history.replaceState(null, '', '/?tod=night')
+    try {
+      const { unmount } = render(<WeatherBackground season="autumn" weather={baseWeather} />)
+      expect(document.documentElement.dataset.timeofday).toBe('night')
+      expect(screen.getByTestId('weather-canvas').getAttribute('data-timeofday')).toBe('night')
+      unmount()
+    } finally {
+      window.history.replaceState(null, '', '/')
+      delete document.documentElement.dataset.timeofday
+    }
+  })
+
+  it('?tod=sunrise forces the sunrise phase', () => {
+    window.history.replaceState(null, '', '/?tod=sunrise')
+    try {
+      const { unmount } = render(<WeatherBackground season="autumn" weather={baseWeather} />)
+      expect(document.documentElement.dataset.timeofday).toBe('sunrise')
+      unmount()
+    } finally {
+      window.history.replaceState(null, '', '/')
+      delete document.documentElement.dataset.timeofday
+    }
+  })
 })

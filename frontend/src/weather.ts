@@ -39,6 +39,87 @@ export function getSeason(latitude: number, date: Date = new Date()): Season {
     : 'spring'
 }
 
+export type TimeOfDayPhase = 'night' | 'sunrise' | 'day' | 'sunset'
+
+export interface TimeOfDay {
+  phase: TimeOfDayPhase
+  /** Sunrise / sunset in minutes after local midnight. NaN when the
+   * sun never rises / sets that day (polar night / polar day). */
+  sunriseMinutes: number
+  sunsetMinutes: number
+  /** 0–1 progress of the sun along its day arc (null at night, or
+   * in polar night). 0 = horizon at sunrise, 1 = horizon at sunset. */
+  sunProgress: number | null
+  /** 0–1 progress of the moon along its night arc (null during the
+   * day, or in polar day). 0 = horizon at dusk, 1 = horizon at dawn. */
+  moonProgress: number | null
+}
+
+const DAWN_BEFORE_MIN = 45 // sunrise window opens this long before sunrise
+const DAWN_AFTER_MIN = 60 // ... and closes this long after it
+const DUSK_BEFORE_MIN = 60 // sunset window opens this long before sunset
+const DUSK_AFTER_MIN = 45 // ... and closes this long after it
+
+/**
+ * Time of day for a latitude + longitude on a date (user, 2026-12-02):
+ * the scene must respect day and night — moon + stars at night, sun
+ * high by day, the sun low on the horizon with a warm sky at sunrise
+ * (dawn) and sunset (dusk) — in EVERY season. Sunrise/sunset come
+ * from a standard solar calculation (Cooper declination + equation of
+ * time + hour angle), in the location's MEAN local time — the clock
+ * that would be correct if the timezone followed the meridian exactly
+ * (tz = longitude/15). That is within ~10 min of civil time for
+ * Tehran (Dec 2: sunrise ~06:58, sunset ~16:42, vs actual ~06:53 /
+ * ~16:53) and within ~30 min almost everywhere, which is plenty for
+ * a decorative sky. The browser's clock reading is converted to the
+ * location's mean local time (via getTimezoneOffset + longitude), so
+ * the phases stay right even when the browser sits in a different
+ * timezone than the admin's city.
+ */
+export function getTimeOfDay(latitude: number, longitude: number, date: Date = new Date()): TimeOfDay {
+  const toRad = (d: number) => (d * Math.PI) / 180
+  const start = new Date(date.getFullYear(), 0, 0)
+  const dayOfYear = Math.floor((date.getTime() - start.getTime()) / 86400000)
+  // Solar declination (Cooper's approximation) and equation of time.
+  const decl = -23.44 * Math.cos(toRad((360 / 365) * (dayOfYear + 10)))
+  const b = toRad((360 / 365) * (dayOfYear - 81))
+  const eot = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b)
+  // Solar noon in mean local time (minutes after midnight).
+  const solarNoon = 720 - eot
+  const cosH = -Math.tan(toRad(latitude)) * Math.tan(toRad(decl))
+  if (cosH > 1) {
+    // Polar night: the sun never rises today.
+    return { phase: 'night', sunriseMinutes: NaN, sunsetMinutes: NaN, sunProgress: null, moonProgress: 0.5 }
+  }
+  if (cosH < -1) {
+    // Polar day (midnight sun): the sun never sets today.
+    return { phase: 'day', sunriseMinutes: NaN, sunsetMinutes: NaN, sunProgress: 0.5, moonProgress: null }
+  }
+  const halfDayMin = (Math.acos(cosH) * 180) / Math.PI / 15 * 60
+  const sunrise = solarNoon - halfDayMin
+  const sunset = solarNoon + halfDayMin
+  const dayLength = sunset - sunrise
+  const nightLength = 1440 - dayLength
+  // "Now" in the location's mean local time: the browser clock → UTC
+  // (via getTimezoneOffset) → mean local time (UTC + longitude/15h).
+  // This stays right even when the browser sits in a different
+  // timezone than the admin's city.
+  const clockMin = date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60
+  const nowMin = (((clockMin + date.getTimezoneOffset() + longitude * 4) % 1440) + 1440) % 1440
+  if (nowMin >= sunrise - DAWN_BEFORE_MIN && nowMin < sunrise + DAWN_AFTER_MIN) {
+    return { phase: 'sunrise', sunriseMinutes: sunrise, sunsetMinutes: sunset, sunProgress: Math.min(1, Math.max(0, (nowMin - sunrise) / dayLength)), moonProgress: null }
+  }
+  if (nowMin >= sunset - DUSK_BEFORE_MIN && nowMin < sunset + DUSK_AFTER_MIN) {
+    return { phase: 'sunset', sunriseMinutes: sunrise, sunsetMinutes: sunset, sunProgress: Math.min(1, Math.max(0, (nowMin - sunrise) / dayLength)), moonProgress: null }
+  }
+  if (nowMin > sunrise + DAWN_AFTER_MIN && nowMin < sunset - DUSK_BEFORE_MIN) {
+    return { phase: 'day', sunriseMinutes: sunrise, sunsetMinutes: sunset, sunProgress: (nowMin - sunrise) / dayLength, moonProgress: null }
+  }
+  // Night: progress along the night arc (sunset → next sunrise).
+  const elapsed = nowMin >= sunset ? nowMin - sunset : nowMin + 1440 - sunset
+  return { phase: 'night', sunriseMinutes: sunrise, sunsetMinutes: sunset, sunProgress: null, moonProgress: Math.min(1, Math.max(0, elapsed / nightLength)) }
+}
+
 export type WeatherKind = 'clear' | 'cloudy' | 'rain' | 'snow' | 'thunder' | 'fog'
 
 const RAIN_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82])

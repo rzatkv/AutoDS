@@ -1967,6 +1967,35 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 .app-bg[data-weather='storm'] { background: linear-gradient(180deg, rgba(15, 23, 42, 0.28), rgba(15, 23, 42, 0.12) 60%, transparent); }
 .app-bg[data-weather='storm'] .weather-scene { filter: brightness(0.55) saturate(0.7); }
 
+/* ------------------------------------------------------------------ day & night sky
+ * (user, 2026-12-02): the sky follows the actual time of day at the
+ * admin's city — published as data-timeofday on <html> by
+ * WeatherBackground (weather.ts getTimeOfDay) — NOT the UI theme.
+ * Night: dark navy sky. Day: blue sky. Sunrise: warm orange/pink
+ * dawn. Sunset: orange/red dusk. The wash is strongest at the top
+ * (the sky band) and fades to transparent below ~70% so the content
+ * area keeps its normal base and text stays readable in both themes.
+ * These rules outrank the faint seasonal wash above (specificity
+ * 0,2,1 vs 0,2,0) so the sky colour is always the time of day's.
+ * The SVG scene dims at night so the trees read as a night
+ * landscape, and warms slightly at dawn/dusk. */
+html[data-timeofday='day'] .app-bg { background: linear-gradient(180deg, rgba(56, 189, 248, 0.20), rgba(125, 211, 252, 0.08) 55%, transparent 75%); }
+html[data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(8, 12, 30, 0.62), rgba(15, 23, 42, 0.38) 50%, transparent 72%); }
+html[data-timeofday='sunrise'] .app-bg { background: linear-gradient(180deg, rgba(249, 115, 22, 0.22), rgba(236, 72, 153, 0.13) 45%, transparent 70%); }
+html[data-timeofday='sunset'] .app-bg { background: linear-gradient(180deg, rgba(234, 88, 12, 0.24), rgba(220, 38, 38, 0.13) 45%, transparent 70%); }
+/* Dark theme: same washes, dimmer — and note the selectors MUST put
+   both attributes on the same <html> element
+   (html[data-theme='dark'][data-timeofday=...]); a descendant
+   selector like [data-theme='dark'] html[...] can never match,
+   because <html> has no element ancestor. */
+html[data-theme='dark'][data-timeofday='day'] .app-bg { background: linear-gradient(180deg, rgba(56, 189, 248, 0.14), rgba(125, 211, 252, 0.05) 55%, transparent 75%); }
+html[data-theme='dark'][data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(2, 6, 23, 0.5), rgba(15, 23, 42, 0.28) 50%, transparent 72%); }
+html[data-theme='dark'][data-timeofday='sunrise'] .app-bg { background: linear-gradient(180deg, rgba(249, 115, 22, 0.16), rgba(236, 72, 153, 0.09) 45%, transparent 70%); }
+html[data-theme='dark'][data-timeofday='sunset'] .app-bg { background: linear-gradient(180deg, rgba(234, 88, 12, 0.18), rgba(220, 38, 38, 0.09) 45%, transparent 70%); }
+html[data-timeofday='night'] .weather-scene { filter: brightness(0.5) saturate(0.65); }
+html[data-timeofday='sunrise'] .weather-scene,
+html[data-timeofday='sunset'] .weather-scene { filter: brightness(0.88) saturate(1.05); }
+
 /* ------------------------------------------------------------------ seasonal scene
  * SVG landscape (WeatherBackground.tsx): rolling hills + trees along
  * the bottom of the viewport, behind all content. Seasonal dressing
@@ -2072,7 +2101,11 @@ html[data-season='winter'] {
   --season-accent-w: 22px;
 }
 html[data-season='autumn'] {
-  --season-accent-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='14' viewBox='0 0 16 14'%3E%3Cpath d='M8 1 C12 4 13 7 8 13 C3 7 4 4 8 1Z' fill='%23ea580c'/%3E%3Cpath d='M8 3 L8 12' stroke='%237c2d12' stroke-width='0.8'/%3E%3C/svg%3E");
+  /* FALLEN LEAF 🍂 (user, 2026-12-02): the accent mark is the same
+     lobed maple-like leaf as the falling leaves — pointed terminal
+     lobe, two lateral lobe pairs, small basal lobes, palmate veins,
+     short stem — not a smooth oval. */
+  --season-accent-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='14' viewBox='0 0 16 14'%3E%3Cpath d='M8 1.4 L10.2 3.7 L14.1 4.6 L10.9 6.5 L14.7 8.2 L10.7 9.3 L11.8 10.4 L8 11.6 L4.2 10.4 L5.3 9.3 L1.3 8.2 L5.1 6.5 L1.9 4.6 L5.8 3.7 Z' fill='%23ea580c'/%3E%3Cpath d='M8 2.2 L8 11.2 M8 10.6 L13.8 5 M8 10.6 L2.2 5 M8 10.9 L14.3 8.3 M8 10.9 L1.7 8.3' stroke='%237c2d12' stroke-width='0.6' fill='none'/%3E%3Cpath d='M8 11.6 L8.8 13.5' stroke='%237c2d12' stroke-width='0.9' fill='none'/%3E%3C/svg%3E");
   --season-accent-w: 16px;
 }
 html[data-season='summer'] {

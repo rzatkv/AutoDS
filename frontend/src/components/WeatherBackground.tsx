@@ -69,9 +69,10 @@
 // is hidden. Particle counts are capped by viewport area with a smaller
 // phone budget. The CSS scene motion (tree sway, cloud drift) has its
 // own kill-switch in weather-motion.css (prefers-reduced-motion).
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { Season, WeatherKind, WeatherState } from '../weather'
+import type { Season, WeatherKind, WeatherLocation, WeatherState } from '../weather'
+import { getTimeOfDay, type TimeOfDay } from '../weather'
 import './weather-motion.css'
 
 export interface WeatherBackgroundProps {
@@ -81,6 +82,29 @@ export interface WeatherBackgroundProps {
 
 /** Display weather for CSS/canvas: 'storm' is derived, never stored. */
 export type WeatherDisplayKind = WeatherKind | 'storm' | 'season-only'
+
+/**
+ * Time of day for a location, with a debug override for verification:
+ * `?tod=night|sunrise|day|sunset` forces the phase (and puts the
+ * sun/moon at the matching point of its arc) so the sky can be
+ * checked at every time of day without waiting for the clock. The
+ * override is never set in normal use — the phase then comes from
+ * getTimeOfDay (latitude + longitude + date).
+ */
+export function resolveTimeOfDay(location: WeatherLocation): TimeOfDay {
+  const forced = new URLSearchParams(window.location.search).get('tod')
+  if (forced === 'night' || forced === 'sunrise' || forced === 'day' || forced === 'sunset') {
+    const base = getTimeOfDay(location.latitude, location.longitude)
+    return {
+      ...base,
+      phase: forced,
+      sunProgress:
+        forced === 'day' ? 0.5 : forced === 'sunrise' ? 0.02 : forced === 'sunset' ? 0.98 : null,
+      moonProgress: forced === 'night' ? 0.5 : null,
+    }
+  }
+  return getTimeOfDay(location.latitude, location.longitude)
+}
 
 export function isStormWeather(weather: WeatherState): boolean {
   if (weather.source !== 'live') return false
@@ -636,6 +660,29 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
     }
   }, [season])
 
+  // DAY & NIGHT (user, 2026-12-02): the sky follows the actual time
+  // of day at the admin's city — recomputed every minute (the phase
+  // only changes at dawn/dusk boundaries, so a 60s tick is plenty)
+  // and published on <html> as data-timeofday for the sky-wash CSS
+  // (styles.css `html[data-timeofday=...] .app-bg`). The canvas loop
+  // reads the same value from todRef, so the sun/moon/stars always
+  // match the sky colour.
+  const [tod, setTod] = useState<TimeOfDay>(() => resolveTimeOfDay(weather.location))
+  const todRef = useRef(tod)
+  todRef.current = tod
+  useEffect(() => {
+    const tick = () => setTod(resolveTimeOfDay(weather.location))
+    tick()
+    const id = window.setInterval(tick, 60_000)
+    return () => window.clearInterval(id)
+  }, [weather.location])
+  useEffect(() => {
+    document.documentElement.dataset.timeofday = tod.phase
+    return () => {
+      delete document.documentElement.dataset.timeofday
+    }
+  }, [tod.phase])
+
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -659,6 +706,10 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
     let flashAt = 0
     let flashUntil = 0
     let particles: Particle[] = []
+    // Night stars: fixed positions in the sky band (top half of the
+    // viewport), rebuilt on resize so they always cover the sky.
+    // Each star twinkles on its own slow cycle (drawn in step()).
+    let stars: Array<{ x: number; y: number; r: number; phase: number; speed: number }> = []
     let dark = document.documentElement.dataset.theme === 'dark'
 
     const resize = () => {
@@ -672,6 +723,13 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       canvas.height = Math.round(height * dpr)
       canvas.style.width = `${width}px`
       canvas.style.height = `${height}px`
+      stars = Array.from({ length: 90 }, () => ({
+        x: rand(0, 1),
+        y: rand(0.02, 0.48),
+        r: rand(0.6, 1.7),
+        phase: rand(0, Math.PI * 2),
+        speed: rand(0.4, 1.2),
+      }))
       build()
     }
 
@@ -772,22 +830,32 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           }
           break
         case 'leaf':
-          // Big, dense, clearly falling: large saturated leaves (9–16px,
+          // Big, dense, clearly falling: large saturated leaves (10–17px,
           // ~2x the old 5–9px) so the autumn leaf-fall reads across the
           // viewport instead of a few specks. Count is raised in build()
           // (~400 on desktop, ~10x the visible leaves the old budget
           // produced) so the weather is FELT, not faint.
-          // REALISM (user, 2026-12-02): a real leaf, not a flat oval —
-          // the blade (drawn in draw()) has a pointed tip, a stem and
-          // veins, and every leaf gets its own lightness so the shower
-          // has natural colour variation instead of one flat orange.
-          base.size = rand(9, 16)
+          // FALLEN LEAF 🍂 (user, 2026-12-02): a lobed maple-like leaf
+          // (drawn in draw()), in orange / amber / red / gold / brown
+          // — the brown variant is darker (lightness 30–42) like a
+          // real fallen leaf — and every leaf gets its own lightness
+          // so the shower has natural colour variation instead of
+          // one flat orange.
+          base.size = rand(10, 17)
           base.vy = rand(30, 60)
           base.vx = wind.x * 0.5
           base.alpha = rand(0.75, 1)
-          base.hue = [14, 28, 0, 38][Math.floor(rand(0, 4))] // orange/amber/red
           {
-            const light = rand(36, 56)
+            const palette: Array<[number, number, number]> = [
+              [14, 36, 56], // orange
+              [28, 36, 56], // amber
+              [0, 36, 54], // red
+              [38, 38, 56], // gold
+              [24, 30, 42], // brown
+            ]
+            const [hue, lo, hi] = palette[Math.floor(rand(0, palette.length))]
+            base.hue = hue
+            const light = rand(lo, hi)
             base.style = `hsla(${base.hue}, 85%, ${light.toFixed(0)}%, ${base.alpha.toFixed(2)})`
             base.vein = `hsla(${base.hue}, 75%, ${Math.max(16, light - 20).toFixed(0)}%, ${(base.alpha * 0.85).toFixed(2)})`
           }
@@ -933,43 +1001,84 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         ctx.fillStyle = p.style
         ctx.fill()
       } else if (p.kind === 'leaf') {
-        // REAL LEAF (user, 2026-12-02): a pointed-tip blade with a
-        // stem and veins — not a flat cartoon oval. The blade is a
-        // bezier leaf (pointed tip, wider mid, narrow base), the
-        // midrib + side veins are drawn in the precomputed darker
-        // shade, and a short stem trails from the base. At 9–16px
-        // the outline + stem + midrib read clearly in a screenshot;
-        // the side veins show on the larger leaves.
+        // FALLEN LEAF 🍂 (user, 2026-12-02): a LOBED leaf like the
+        // 🍂 emoji — a maple-like blade with a pointed terminal lobe,
+        // two lateral lobe pairs and small basal lobes, deep sinuses
+        // between them, NOT a smooth oval outline. Palmate veins
+        // radiate from the petiole base to every lobe tip (as on a
+        // real maple leaf), and a short stem trails from the base.
+        // The outline is drawn from an ordered vertex list with
+        // quadratic segments bowed slightly outward, so every lobe
+        // tip stays sharp and every sinus stays indented — the
+        // silhouette reads as 🍂 even at 10–17px.
         ctx.save()
         ctx.translate(p.x + swayX, p.y)
         ctx.rotate(p.rot)
         const ls = p.size
+        // Vertices in ls units, clockwise from the terminal tip:
+        // tip, sinus, lobe tip, sinus, lobe tip, sinus, basal tip,
+        // base, then mirrored up the left side.
+        const V: Array<[number, number]> = [
+          [0, -1.0],
+          [0.24, -0.58],
+          [0.68, -0.4],
+          [0.32, -0.06],
+          [0.74, 0.26],
+          [0.3, 0.46],
+          [0.42, 0.66],
+          [0, 0.88],
+          [-0.42, 0.66],
+          [-0.3, 0.46],
+          [-0.74, 0.26],
+          [-0.32, -0.06],
+          [-0.68, -0.4],
+          [-0.24, -0.58],
+        ]
         ctx.beginPath()
-        ctx.moveTo(0, -ls)
-        ctx.bezierCurveTo(ls * 0.62, -ls * 0.55, ls * 0.72, ls * 0.25, ls * 0.12, ls * 0.92)
-        ctx.quadraticCurveTo(0, ls * 1.02, -ls * 0.12, ls * 0.92)
-        ctx.bezierCurveTo(-ls * 0.72, ls * 0.25, -ls * 0.62, -ls * 0.55, 0, -ls)
+        ctx.moveTo(V[0][0] * ls, V[0][1] * ls)
+        for (let i = 1; i <= V.length; i++) {
+          const p0 = V[i - 1]
+          const p1 = V[i % V.length]
+          // Control point: edge midpoint bowed slightly outward
+          // (away from the central axis) so each lobe edge is
+          // gently convex instead of a straight chord.
+          const mx = (p0[0] + p1[0]) / 2
+          const my = (p0[1] + p1[1]) / 2
+          let nx = -(p1[1] - p0[1])
+          let ny = p1[0] - p0[0]
+          const nl = Math.hypot(nx, ny) || 1
+          nx /= nl
+          ny /= nl
+          if (nx * (mx >= 0 ? 1 : -1) < 0) {
+            nx = -nx
+            ny = -ny
+          }
+          ctx.quadraticCurveTo((mx + nx * 0.07) * ls, (my + ny * 0.07) * ls, p1[0] * ls, p1[1] * ls)
+        }
         ctx.closePath()
         ctx.fillStyle = p.style
         ctx.fill()
+        // Palmate veins: from the petiole base to the terminal tip
+        // and to every lobe tip, in the precomputed darker shade.
         ctx.strokeStyle = p.vein
-        ctx.lineWidth = Math.max(1, ls * 0.09)
+        ctx.lineWidth = Math.max(0.8, ls * 0.07)
         ctx.beginPath()
-        ctx.moveTo(0, -ls * 0.92)
-        ctx.lineTo(0, ls * 0.95)
-        ctx.stroke()
-        ctx.lineWidth = Math.max(0.7, ls * 0.06)
-        ctx.beginPath()
-        for (const [vy, vx] of [[-0.45, 0.42], [-0.1, 0.5], [0.25, 0.45]] as Array<[number, number]>) {
-          ctx.moveTo(0, vy * ls)
-          ctx.lineTo(vx * ls, (vy + 0.28) * ls)
-          ctx.moveTo(0, vy * ls)
-          ctx.lineTo(-vx * ls, (vy + 0.28) * ls)
+        const bx = 0
+        const by = 0.82 * ls
+        ctx.moveTo(bx, by)
+        ctx.lineTo(0, -0.94 * ls)
+        for (const [tx, ty] of [[0.68, -0.4], [0.74, 0.26], [0.42, 0.66]] as Array<[number, number]>) {
+          ctx.moveTo(bx, by)
+          ctx.lineTo(tx * ls, ty * ls)
+          ctx.moveTo(bx, by)
+          ctx.lineTo(-tx * ls, ty * ls)
         }
         ctx.stroke()
+        // Stem trailing from the base.
+        ctx.lineWidth = Math.max(0.8, ls * 0.08)
         ctx.beginPath()
-        ctx.moveTo(0, ls * 0.95)
-        ctx.lineTo(ls * 0.08, ls * 1.25)
+        ctx.moveTo(0, 0.86 * ls)
+        ctx.lineTo(0.09 * ls, 1.28 * ls)
         ctx.stroke()
         ctx.restore()
       } else if (p.kind === 'petal') {
@@ -1018,25 +1127,52 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
 
-      // Sunny: a realistic sun disc (light theme) or moon disc (dark
-      // theme) with a soft halo, plus slow light rays from it.
-      // REALISM (user, 2026-12-02): the sun/moon must be a real disc
-      // with shading, not just a glow. In overcast/rain/snow the disc
-      // is (correctly) hidden by the clouds — it only shows on a
-      // clear sky.
-      if (weather.source === 'live' && weather.kind === 'clear') {
-        const gx = width * 0.82
-        const gy = height * 0.12
-        const glow = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(width, height) * 0.55)
-        glow.addColorStop(0, dark ? 'rgba(253,224,71,0.16)' : 'rgba(253,224,71,0.22)')
-        glow.addColorStop(1, 'rgba(253,224,71,0)')
-        ctx.fillStyle = glow
-        ctx.fillRect(0, 0, width, height)
-        if (dark) {
-          // Moon: pale disc, soft halo, subtle craters.
+      // DAY & NIGHT (user, 2026-12-02): the sky follows the ACTUAL
+      // time of day at the admin's city (todRef — latitude +
+      // longitude + date, weather.ts getTimeOfDay), NOT the UI theme.
+      // Night: moon + twinkling stars, dark sky, NO sun. Day: sun
+      // high, blue sky, NO moon. Sunrise: the sun sits LOW on the
+      // horizon (east) with a warm orange/pink dawn glow. Sunset:
+      // the sun sits LOW (west) with an orange/red dusk glow. The
+      // sun/moon ride an arc — low at the horizon at rise/set, high
+      // at mid-day / mid-night. The disc hides under heavy weather
+      // (rain/snow/thunder/fog) and shows softened through cloud;
+      // in season-only mode the kind is 'clear', so the disc still
+      // follows the clock. REALISM: the sun/moon are real discs with
+      // shading, not just a glow.
+      const tod = todRef.current
+      const heavy =
+        weather.kind === 'rain' || weather.kind === 'snow' || weather.kind === 'thunder' || weather.kind === 'fog'
+      const dimmed = weather.kind === 'cloudy'
+      if (!heavy) {
+        // The horizon sits just above the hill line (~0.68 of the
+        // viewport height); the arc rises from it to ~0.16 at
+        // mid-day / mid-night.
+        const horizonY = height * 0.68
+        const discAlpha = dimmed ? 0.55 : 1
+        if (tod.phase === 'night') {
+          // Stars in the sky band (top half), each twinkling on its
+          // own slow cycle; fewer and dimmer through cloud.
+          const starBase = dimmed ? 0.3 : 0.85
+          for (const s of stars) {
+            const tw = 0.55 + 0.45 * Math.sin((now / 1000) * s.speed + s.phase)
+            ctx.fillStyle = `rgba(226,232,255,${(starBase * tw).toFixed(3)})`
+            ctx.beginPath()
+            ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          // Moon on its night arc, with a cool glow.
+          const q = tod.moonProgress ?? 0.5
+          const gx = width * (0.18 + 0.64 * q)
+          const gy = horizonY - Math.sin(q * Math.PI) * height * 0.52
           const moonR = Math.max(18, Math.min(30, width * 0.016))
+          const mglow = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(width, height) * 0.4)
+          mglow.addColorStop(0, `rgba(226,232,255,${(0.12 * discAlpha).toFixed(3)})`)
+          mglow.addColorStop(1, 'rgba(226,232,255,0)')
+          ctx.fillStyle = mglow
+          ctx.fillRect(0, 0, width, height)
           const mhalo = ctx.createRadialGradient(gx, gy, moonR * 0.5, gx, gy, moonR * 3)
-          mhalo.addColorStop(0, 'rgba(226,232,255,0.28)')
+          mhalo.addColorStop(0, `rgba(226,232,255,${(0.28 * discAlpha).toFixed(3)})`)
           mhalo.addColorStop(1, 'rgba(226,232,255,0)')
           ctx.fillStyle = mhalo
           ctx.beginPath()
@@ -1047,6 +1183,7 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           mcore.addColorStop(0.7, '#e2e8f0')
           mcore.addColorStop(1, '#cbd5e1')
           ctx.fillStyle = mcore
+          ctx.globalAlpha = discAlpha
           ctx.beginPath()
           ctx.arc(gx, gy, moonR, 0, Math.PI * 2)
           ctx.fill()
@@ -1059,40 +1196,65 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
             ctx.arc(gx + cx * moonR, gy + cy * moonR, cr * moonR, 0, Math.PI * 2)
             ctx.fill()
           }
+          ctx.globalAlpha = 1
         } else {
-          // Sun: bright core, warm halo.
+          // Sun on its day arc — high at noon, low at the horizon
+          // at sunrise (east, left) and sunset (west, right).
+          const p = tod.sunProgress ?? 0.5
+          const gx = width * (0.15 + 0.7 * p)
+          const gy = horizonY - Math.sin(p * Math.PI) * height * 0.52
+          const dawnDusk = tod.phase === 'sunrise' || tod.phase === 'sunset'
+          // Warm glow: yellow by day, orange at dawn, orange-red at dusk.
+          const glowCol =
+            tod.phase === 'sunrise' ? '251,146,60' : tod.phase === 'sunset' ? '249,115,22' : '253,224,71'
+          const glow = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(width, height) * 0.55)
+          glow.addColorStop(0, `rgba(${glowCol},${(0.22 * discAlpha).toFixed(3)})`)
+          glow.addColorStop(1, `rgba(${glowCol},0)`)
+          ctx.fillStyle = glow
+          ctx.fillRect(0, 0, width, height)
           const sunR = Math.max(20, Math.min(36, width * 0.019))
           const halo = ctx.createRadialGradient(gx, gy, sunR * 0.4, gx, gy, sunR * 3.2)
-          halo.addColorStop(0, 'rgba(253,224,71,0.5)')
-          halo.addColorStop(0.4, 'rgba(253,224,71,0.18)')
-          halo.addColorStop(1, 'rgba(253,224,71,0)')
+          halo.addColorStop(0, `rgba(${glowCol},${(0.5 * discAlpha).toFixed(3)})`)
+          halo.addColorStop(0.4, `rgba(${glowCol},${(0.18 * discAlpha).toFixed(3)})`)
+          halo.addColorStop(1, `rgba(${glowCol},0)`)
           ctx.fillStyle = halo
           ctx.beginPath()
           ctx.arc(gx, gy, sunR * 3.2, 0, Math.PI * 2)
           ctx.fill()
           const core = ctx.createRadialGradient(gx - sunR * 0.25, gy - sunR * 0.25, 0, gx, gy, sunR)
-          core.addColorStop(0, '#fffde7')
-          core.addColorStop(0.6, '#fef08a')
-          core.addColorStop(1, '#fbbf24')
+          if (dawnDusk) {
+            core.addColorStop(0, '#fff7ed')
+            core.addColorStop(0.6, '#fdba74')
+            core.addColorStop(1, '#f97316')
+          } else {
+            core.addColorStop(0, '#fffde7')
+            core.addColorStop(0.6, '#fef08a')
+            core.addColorStop(1, '#fbbf24')
+          }
           ctx.fillStyle = core
+          ctx.globalAlpha = discAlpha
           ctx.beginPath()
           ctx.arc(gx, gy, sunR, 0, Math.PI * 2)
           ctx.fill()
+          ctx.globalAlpha = 1
+          // Slow light rays, by day only (not at dawn/dusk).
+          if (!dawnDusk) {
+            ctx.save()
+            ctx.translate(gx, gy)
+            ctx.rotate(Math.sin(now / 9000) * 0.12)
+            ctx.fillStyle = `rgba(253,224,71,${(0.07 * discAlpha).toFixed(3)})`
+            for (let i = 0; i < 5; i++) {
+              ctx.rotate((Math.PI * 2) / 5)
+              ctx.beginPath()
+              ctx.moveTo(0, 0)
+              ctx.lineTo(Math.max(width, height), -26)
+              ctx.lineTo(Math.max(width, height), 26)
+              ctx.closePath()
+              ctx.fill()
+            }
+            ctx.restore()
+          }
         }
-        ctx.save()
-        ctx.translate(gx, gy)
-        ctx.rotate(Math.sin(now / 9000) * 0.12)
-        ctx.fillStyle = dark ? 'rgba(253,224,71,0.05)' : 'rgba(253,224,71,0.07)'
-        for (let i = 0; i < 5; i++) {
-          ctx.rotate((Math.PI * 2) / 5)
-          ctx.beginPath()
-          ctx.moveTo(0, 0)
-          ctx.lineTo(Math.max(width, height), -26)
-          ctx.lineTo(Math.max(width, height), 26)
-          ctx.closePath()
-          ctx.fill()
-        }
-        ctx.restore()
       }
 
       // Thunder: an occasional brief lightning flash.
@@ -1184,6 +1346,7 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         data-testid="weather-canvas"
         data-season={season}
         data-weather={getWeatherDisplayKind(weather)}
+        data-timeofday={tod.phase}
         aria-hidden="true"
       />
     </>
