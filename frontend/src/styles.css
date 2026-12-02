@@ -1897,7 +1897,6 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 /* Reduced motion: still frame, no drift. */
 @media (prefers-reduced-motion: reduce) {
   .app-bg-blob { animation: none; }
-  .weather-canvas { display: none; }
 }
 
 /* Weather canvas: fills .app-bg above the blobs, below all content.
@@ -1908,6 +1907,15 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
   inset: 0;
   display: block;
   pointer-events: none;
+}
+
+/* Reduced motion: hide the (blank, loop-off) canvas too. This rule
+   must come AFTER the .weather-canvas base rule above, or the base
+   `display: block` wins at equal specificity and the canvas stays
+   displayed (harmless — the loop is off so it is blank — but the
+   kill-switch should actually hide it). */
+@media (prefers-reduced-motion: reduce) {
+  .weather-canvas { display: none; }
 }
 
 /* ------------------------------------------------------------------ seasonal palettes

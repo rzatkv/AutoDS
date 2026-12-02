@@ -489,18 +489,23 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           }
           break
         case 'leaf':
-          base.size = rand(5, 9)
-          base.vy = rand(28, 55)
+          // Big, dense, clearly falling: large saturated leaves (9–16px,
+          // ~2x the old 5–9px) so the autumn leaf-fall reads across the
+          // viewport instead of a few specks. Count is raised in build()
+          // (~400 on desktop, ~10x the visible leaves the old budget
+          // produced) so the weather is FELT, not faint.
+          base.size = rand(9, 16)
+          base.vy = rand(30, 60)
           base.vx = wind.x * 0.5
-          base.alpha = rand(0.7, 1)
+          base.alpha = rand(0.75, 1)
           base.hue = [14, 28, 0, 38][Math.floor(rand(0, 4))] // orange/amber/red
           base.style = `hsla(${base.hue}, 85%, 45%, ${base.alpha.toFixed(2)})`
           break
         case 'petal':
-          base.size = rand(4, 7)
-          base.vy = rand(18, 38)
+          base.size = rand(7, 12)
+          base.vy = rand(20, 42)
           base.vx = wind.x * 0.4
-          base.alpha = rand(0.65, 0.95)
+          base.alpha = rand(0.7, 0.95)
           base.style = `rgba(249,168,212,${base.alpha.toFixed(2)})`
           break
         case 'streak':
@@ -542,11 +547,14 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         }
       } else {
         // Season-only: gentle seasonal ambience only — never fake
-        // precipitation, wind streaks or a storm. Denser and more
-        // visible than before (~3x the old counts, bigger and more
-        // opaque) so the ambience is actually felt.
-        if (season === 'autumn') push('leaf', budget(12000, 40, 90))
-        else if (season === 'spring') push('petal', budget(12000, 40, 90))
+        // precipitation, wind streaks or a storm. DENSE and clearly
+        // visible so the ambience is actually felt: the old leaf/petal
+        // budget (~85 on a 1280x800 desktop) showed only a handful of
+        // small specks through the dashboard content; the new budget
+        // (~400 leaves) puts an order of magnitude more visible
+        // leaves across the viewport.
+        if (season === 'autumn') push('leaf', budget(2500, 150, 400))
+        else if (season === 'spring') push('petal', budget(3000, 120, 320))
         else if (season === 'summer') push('mote', budget(22000, 30, 48))
         else push('mote', budget(26000, 24, 40))
       }
