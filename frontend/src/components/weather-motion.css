@@ -113,15 +113,21 @@
 }
 
 @keyframes weather-tree-sway {
-  /* ±6° (was ±3.5°): the old sway only moved edge pixels of the solid
-     canopy, so a 5s screenshot comparison read as "pixel-identical"
-     and the trees looked frozen. At ±6° the canopy top travels ~14px
-     on a desktop viewport — clearly visible, still a gentle lean. */
+  /* ±9° + a ±6px whole-canopy shift (was ±6° rotation only). The
+     rotation alone was real — the canopy transforms flipped
+     -5.7° → +5.7° over 5s — but the VISIBLE part of the canopy on
+     the dashboard is the lower strip below the widget cards, right
+     next to the rotation pivot (trunk top), where rotation moves
+     almost nothing; the part that moves most (the canopy top) is
+     hidden behind the widgets. The added horizontal shift moves the
+     whole canopy — including the visible lower strip — side to
+     side, so the sway is clearly visible even where only a sliver
+     shows. Still a gentle lean; the canopy stays on the trunk. */
   from {
-    transform: rotate(-6deg);
+    transform: translateX(-6px) rotate(-9deg);
   }
   to {
-    transform: rotate(6deg);
+    transform: translateX(6px) rotate(9deg);
   }
 }
 

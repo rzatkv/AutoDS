@@ -462,18 +462,22 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
             : `rgba(100,130,190,${base.alpha.toFixed(2)})`
           break
         case 'cloud':
-          // Big, clearly visible, drifting: larger, more opaque and
-          // ~2x faster than the old faint slow clouds (alpha
-          // 0.12–0.22, 6–16 px/s — nearly invisible against the
-          // seasonal sky wash, which is why the live check saw "no
-          // clouds at all" on the dashboard). The live demo is
-          // overcast, so these are the clouds the user actually sees.
-          base.size = rand(200, 360)
-          base.y = rand(0, height * 0.7)
-          base.vx = rand(14, 28) * (wind.x >= 0 ? 1 : -1) + wind.x * 0.25
+          // Big, clearly visible, drifting clouds in the OPEN SKY
+          // (top ~38% of the viewport, where the dashboard leaves
+          // sky gaps). The old clouds (soft radial wash, alpha
+          // 0.22–0.34, anywhere in the top 70%) read as nothing
+          // against the light seasonal sky — the live check saw "no
+          // clouds at all" even though 40k white canvas pixels were
+          // present. These are larger, far more opaque (0.55–0.70)
+          // and drawn as a puffy multi-lobe shape (see draw), so
+          // they read as clouds. The live demo is overcast, so
+          // these are the clouds the user actually sees.
+          base.size = rand(260, 420)
+          base.y = rand(0, height * 0.38)
+          base.vx = rand(18, 32) * (wind.x >= 0 ? 1 : -1) + wind.x * 0.25
           base.vy = 0
           // Storm clouds are darker and heavier.
-          base.alpha = storm ? rand(0.28, 0.38) : rand(0.22, 0.34)
+          base.alpha = storm ? rand(0.6, 0.75) : rand(0.55, 0.7)
           break
         case 'fogbank':
           base.size = rand(280, 520)
@@ -535,6 +539,18 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       const push = (k: ParticleKind, n: number) => {
         for (let i = 0; i < n; i++) particles.push(spawn(k))
       }
+      // Clouds + fog FIRST (far background, behind the seasonal
+      // ambience) so leaves/petals fall IN FRONT of them instead of
+      // being dimmed by a cloud drawn over them.
+      if (live) {
+        // Cloudy: 7 large drifting clouds (was 8 smaller, fainter
+        // ones) — the live demo is overcast, so these are the clouds
+        // the user actually sees.
+        if (kind === 'cloudy') push('cloud', 7)
+        // Storm: a bank of dark clouds rolls over the scene.
+        if (storm) push('cloud', 4)
+        if (kind === 'fog') push('fogbank', 7)
+      }
       // Seasonal ambience — ALWAYS, live or season-only. The season
       // is felt regardless of the live weather kind: autumn leaves
       // fall whether Open-Meteo says clear or cloudy. (Previously this
@@ -557,12 +573,6 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           // Storm: ~60% more drops, falling faster (see spawn).
           push('drop', storm ? budget(4500, 110, 220) : budget(7000, 70, 140))
         }
-        // Cloudy: 8 soft drifting clouds (was 6) — the live demo is
-        // overcast, so these are the clouds the user actually sees.
-        if (kind === 'cloudy') push('cloud', 8)
-        // Storm: a bank of dark clouds rolls over the scene.
-        if (storm) push('cloud', 5)
-        if (kind === 'fog') push('fogbank', 7)
         // 'clear' needs no extra motes: the seasonal ambience above
         // already provides them in summer/winter, and autumn/spring
         // have leaves/petals instead (the season, not dust, is the
@@ -597,12 +607,35 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         ctx.strokeStyle = p.style
         ctx.lineWidth = 1.2
         ctx.stroke()
-      } else if (p.kind === 'cloud' || p.kind === 'fogbank') {
+      } else if (p.kind === 'cloud') {
+        // Puffy, clearly visible cloud: several overlapping lobes
+        // with a solid core (NOT a faint radial wash) so it reads
+        // as a cloud against the light seasonal sky. The lobes
+        // share one fill, so the silhouette is a single puffy
+        // shape with a flat-ish base. Storm clouds are slate-grey;
+        // ordinary clouds are white (cool white in dark theme).
+        const col = storm ? '71,85,105' : dark ? '226,232,255' : '255,255,255'
+        const s = p.size
+        ctx.fillStyle = `rgba(${col},${p.alpha})`
+        ctx.beginPath()
+        ctx.ellipse(p.x, p.y, s * 0.5, s * 0.2, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(p.x - s * 0.26, p.y - s * 0.06, s * 0.17, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(p.x, p.y - s * 0.12, s * 0.21, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(p.x + s * 0.26, p.y - s * 0.06, s * 0.15, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(p.x + s * 0.1, p.y - s * 0.16, s * 0.12, 0, Math.PI * 2)
+        ctx.fill()
+      } else if (p.kind === 'fogbank') {
         const r = p.size / 2
         const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r)
-        // Storm clouds are slate-grey; ordinary clouds are white.
-        const col =
-          p.kind === 'cloud' && storm ? '71,85,105' : dark ? '226,232,255' : '255,255,255'
+        const col = dark ? '226,232,255' : '255,255,255'
         g.addColorStop(0, `rgba(${col},${p.alpha})`)
         g.addColorStop(1, `rgba(${col},0)`)
         ctx.fillStyle = g
