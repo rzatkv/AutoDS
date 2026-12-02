@@ -322,8 +322,14 @@ export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSiz
     style.width = `${dragSize.w}px`
     style.height = `${dragSize.h}px`
   } else {
-    if (size?.w) style.gridColumn = `span ${size.w}`
-    if (size?.h) style.height = `${size.h}px`
+    // Defensive clamp: a stale pixel width (e.g. w: 472 stored by the
+    // pre-round-3 build) must never reach the grid as `span 472` — it
+    // blew widgets 7–9k px wide and pushed their resize handles
+    // thousands of px off-screen (user report 2026-12-02). The mock
+    // and backend normalize on read/write too; this is the last line
+    // of defence at the point of application.
+    if (size?.w) style.gridColumn = `span ${size.w === 2 ? 2 : 1}`
+    if (size?.h) style.height = `${Math.min(800, Math.max(180, Math.round(size.h)))}px`
   }
   if (layout.draggedId === id) style.opacity = 0.55
   if (layout.dropTargetId === id) style.outline = '2px dashed currentColor'

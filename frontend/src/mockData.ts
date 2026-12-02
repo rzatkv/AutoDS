@@ -986,17 +986,58 @@ export type DashboardLayout = {
   sizes: Record<string, { w?: number; h?: number }>
   collapsed: Record<string, boolean>
 }
+/** Normalize a dashboard layout to the backend contract (w: span 1|2,
+ * h: pixels clamped 180..800; order filtered to known ids, gaps
+ * filled; collapsed kept only for boolean values). A legacy pixel
+ * width stored by the pre-round-3 build (e.g. w: 472) becomes span 1
+ * instead of wedging the grid as `grid-column: span 472` — which blew
+ * widgets 7–9k px wide and pushed their resize handles thousands of
+ * px off-screen (user report 2026-12-02: widgets sticking out of the
+ * page, resize control gone). Applied on EVERY read, not just PUT, so
+ * a stale stored layout self-heals on the next load. `prevSizes`
+ * keeps a previous height when the new one is missing/invalid, same
+ * as the PUT handler used to. */
+export function normalizeDashboardLayout(
+  raw: Partial<DashboardLayout>,
+  prevSizes?: DashboardLayout['sizes'],
+): DashboardLayout {
+  const known = DEFAULT_DASHBOARD_ORDER as readonly string[]
+  const order = (Array.isArray(raw.order) ? raw.order : [])
+    .filter((id): id is string => typeof id === 'string')
+    .filter((id) => known.includes(id))
+  for (const id of DEFAULT_DASHBOARD_ORDER) {
+    if (!order.includes(id)) order.push(id)
+  }
+  const sizes: DashboardLayout['sizes'] = {}
+  const rawSizes = (raw.sizes ?? {}) as Record<string, { w?: unknown; h?: unknown }>
+  for (const [widgetId, size] of Object.entries(rawSizes)) {
+    if (!size || typeof size !== 'object') continue
+    if (!known.includes(widgetId)) continue
+    const prevH = prevSizes?.[widgetId]?.h
+    sizes[widgetId] = {
+      w: size.w === 2 ? 2 : 1,
+      h: typeof size.h === 'number' && Number.isFinite(size.h)
+        ? Math.min(800, Math.max(180, Math.round(size.h)))
+        : prevH,
+    }
+  }
+  const collapsed: Record<string, boolean> = {}
+  for (const [key, value] of Object.entries(raw.collapsed ?? {})) {
+    if (typeof value === 'boolean') collapsed[key] = value
+  }
+  return { order: order.length ? order : [...DEFAULT_DASHBOARD_ORDER], sizes, collapsed }
+}
 function readStoredLayout(): DashboardLayout | null {
   try {
     const raw = window.localStorage.getItem('autods.dashboard.layout')
     if (!raw) return null
-    const parsed = JSON.parse(raw) as DashboardLayout
+    const parsed = JSON.parse(raw) as Partial<DashboardLayout>
     if (!Array.isArray(parsed.order) || parsed.order.length === 0) return null
-    return {
-      order: parsed.order,
-      sizes: parsed.sizes ?? {},
-      collapsed: parsed.collapsed ?? {},
-    }
+    const layout = normalizeDashboardLayout(parsed)
+    // Self-heal: write the normalized form back so the stale value
+    // (e.g. pixel widths) is gone for good, not just masked in memory.
+    try { window.localStorage.setItem('autods.dashboard.layout', JSON.stringify(layout)) } catch { /* non-browser */ }
+    return layout
   } catch { return null }
 }
 let mockDashboardLayout: DashboardLayout = readStoredLayout() ?? {
@@ -1172,39 +1213,27 @@ export function mockGet(path: string, body?: unknown): unknown {
   const [clean, queryString] = path.split('?')
   const query = new URLSearchParams(queryString || '')
   // ---------- widgets + menus + WHMCS round (2026-11-30) ----------
-  // Dashboard layout: GET returns the stored layout; PUT replaces it.
+  // Dashboard layout: GET returns the stored layout (normalized, so a
+  // stale pixel-width layout can never wedge the grid); PUT replaces it.
   if (clean === '/dashboard/layout') {
     if (body) {
       const b = body as Partial<DashboardLayout>
-      // Normalize sizes to the backend contract (w: span 1|2, h:
-      // pixels, clamped): a legacy pixel width stored by the broken
-      // build (e.g. w: 472) becomes span 1 instead of wedging the
-      // grid, and a missing/invalid height keeps the previous one.
-      const rawSizes = (b.sizes ?? mockDashboardLayout.sizes) as Record<string, { w?: unknown; h?: unknown }>
-      const sizes: DashboardLayout['sizes'] = {}
-      for (const [widgetId, size] of Object.entries(rawSizes)) {
-        if (!size || typeof size !== 'object') continue
-        const prevH = mockDashboardLayout.sizes[widgetId]?.h
-        sizes[widgetId] = {
-          w: size.w === 2 ? 2 : 1,
-          h: typeof size.h === 'number' && Number.isFinite(size.h)
-            ? Math.min(800, Math.max(180, Math.round(size.h)))
-            : prevH,
-        }
-      }
-      const layout: DashboardLayout = {
-        order: Array.isArray(b.order) && b.order.length ? b.order.filter((id) => (DEFAULT_DASHBOARD_ORDER as readonly string[]).includes(id)) : [...DEFAULT_DASHBOARD_ORDER],
-        sizes,
-        collapsed: b.collapsed ?? mockDashboardLayout.collapsed,
-      }
-      // Keep any unknown-but-valid widget ids out; defaults fill gaps.
-      for (const id of DEFAULT_DASHBOARD_ORDER) {
-        if (!layout.order.includes(id)) layout.order.push(id)
-      }
+      // Normalize sizes to the backend contract via the shared helper:
+      // a legacy pixel width stored by the broken build (e.g. w: 472)
+      // becomes span 1 instead of wedging the grid, and a
+      // missing/invalid height keeps the previous one.
+      const layout = normalizeDashboardLayout(
+        {
+          ...b,
+          sizes: (b.sizes ?? mockDashboardLayout.sizes) as DashboardLayout['sizes'],
+          collapsed: (b.collapsed ?? mockDashboardLayout.collapsed) as Record<string, boolean>,
+        },
+        mockDashboardLayout.sizes,
+      )
       persistLayout(layout)
       return { ...layout }
     }
-    return { ...mockDashboardLayout }
+    return { ...normalizeDashboardLayout(mockDashboardLayout) }
   }
   if (clean === '/dashboard/stats') {
     const active = services.filter((s) => s.status === 'active')

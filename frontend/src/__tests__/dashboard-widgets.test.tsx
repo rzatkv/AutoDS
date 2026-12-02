@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound, resetMockWidgetsRound } from '../mockData'
+import { mockGet, normalizeDashboardLayout, resetMockRound, resetMockWidgetsRound } from '../mockData'
 
 // Dashboard widget collapse / reorder / resize (round 3 item 6,
 // user 2026-12-01): pointer-based drag + resize, persisted per admin
@@ -149,6 +149,33 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     expect(mockGet('/dashboard/layout')).toMatchObject({
       sizes: { 'service-status': { w: 1, h: 456 } },
     })
+  })
+
+  it('read path normalizes a legacy pixel-width layout (user report 2026-12-02)', async () => {
+    // Direct: the shared normalizer turns pixel widths into span 1,
+    // clamps heights, filters unknown ids and fills order gaps.
+    expect(normalizeDashboardLayout({
+      order: ['service-status'],
+      sizes: { 'service-status': { w: 472, h: 456 }, 'hourly-traffic': { w: 520, h: 900 } },
+      collapsed: { 'service-status': true },
+    })).toEqual({
+      order: ['service-status', 'recent-customers', 'high-usage', 'active-devices', 'last-packages', 'hourly-traffic'],
+      sizes: { 'service-status': { w: 1, h: 456 }, 'hourly-traffic': { w: 1, h: 800 } },
+      collapsed: { 'service-status': true },
+    })
+    // End-to-end through module init: a stale stored layout self-heals
+    // on load — the stored value itself is rewritten normalized.
+    window.localStorage.setItem('autods.dashboard.layout', JSON.stringify({
+      order: ['service-status', 'recent-customers', 'high-usage', 'active-devices', 'last-packages', 'hourly-traffic'],
+      sizes: { 'service-status': { w: 472, h: 300 } },
+      collapsed: {},
+    }))
+    vi.resetModules()
+    const fresh = await import('../mockData')
+    expect(fresh.mockGet('/dashboard/layout')).toMatchObject({
+      sizes: { 'service-status': { w: 1, h: 300 } },
+    })
+    expect(JSON.parse(window.localStorage.getItem('autods.dashboard.layout') ?? '{}').sizes['service-status'].w).toBe(1)
   })
 
   it('collapse + reorder + resize combine in one persisted layout', async () => {
