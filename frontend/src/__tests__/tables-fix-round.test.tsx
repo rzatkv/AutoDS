@@ -103,9 +103,9 @@ describe('tables fix round: localized times in log tables', () => {
     expect(table.querySelector('thead')).toHaveTextContent('آستانه')
   })
 
-  it('template executions table shows Persian labels and localized time', async () => {
-    await renderWithTable('templates', 'shell-executions-table')
-    const table = screen.getByTestId('shell-executions-table')
+  it('executions table on the action-logs page shows Persian labels and localized time', async () => {
+    await renderWithTable('action-logs', 'command-executions-table')
+    const table = screen.getByTestId('command-executions-table')
     expect(table).toHaveTextContent('rtr-edge-01')
     expect(table).not.toHaveTextContent('created_at')
     expect(table).not.toHaveTextContent('2026-11-26T09:44:00Z')

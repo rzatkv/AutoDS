@@ -131,7 +131,7 @@ Full definitions are in `database/migrations/0001_initial_schema.sql`, the autho
 | `traffic_period_usage` | One row per `(service_id, period_start)`. `used_bytes`, `adjust_bytes`, `closed_at`. Quota reset history (docs/05 §8). |
 | `traffic_adjustments` | Manual corrections. CHECK reason ≥ 10 chars and delta ≠ 0. Raw data is never edited. |
 | `traffic_alerts` | Unique `(service_id, period_start, threshold_percent)` ⇒ one alert per threshold per period. CHECK threshold ∈ {50, 80, 90, 95, 100}. |
-| `command_template_versions` | Unique `(template_id, version)`. CHECK: approved ⇒ approved_by and approved_at set; **no self-approval** (`approved_by <> created_by`). |
+| `command_template_versions` | Unique `(template_id, version)`. CHECK: approved ⇒ approved_by and approved_at set. Self-approval is allowed (D-26 reversed 2026-12-02): the creator may approve their own version. |
 | `command_executions` | `mode` ∈ {dry_run, sandbox, execute}. CHECK: dry_run ⇒ `sent_to_device = 0`; execute ⇒ approved_by set. Unique `idempotency_key`. |
 | `approvals` | `variables_sha256` binds the approval to exact variables. CHECK approver ≠ requester. |
 | `outbox_events` | Unique `idempotency_key`; status pending/running/sent/failed/dead; `lease_until` for crash recovery; payload JSON checked. |
@@ -200,7 +200,7 @@ Behavioural tests (`database/tests/behaviour_tests.sql`), 17 of 17 as expected:
 | T09 duplicate alert | reject | rejected: `uq_traffic_alert_once` |
 | T10 duplicate raw bucket | reject | rejected: `uq_traffic_raw_bucket` |
 | T11 second active public ID | reject | rejected: `uq_service_identifiers_one_active` |
-| T12 self-approval | reject | rejected: `ck_ctv_no_self_approval` |
+| T12 self-approval | accept | accepted (D-26 reversed 2026-12-02; `ck_ctv_no_self_approval` removed) |
 | T13 approval by another admin | accept | accepted |
 | T14 dry_run with sent_to_device = 1 | reject | rejected: `ck_cex_dry_run_no_send` |
 | T15 execute without approver | reject | rejected: `ck_cex_execute_needs_approval` |

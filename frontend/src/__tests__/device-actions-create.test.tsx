@@ -81,33 +81,25 @@ describe('round 3 item 8 — command templates tabbed by action', () => {
     expect(screen.getByTestId('device-actions-templates')).not.toHaveTextContent('AUTODS-NOTIFY')
   })
 
-  it('templates page groups templates by action with counts and switching', async () => {
+  it('templates page lists every shell in one table, with no action tabs', async () => {
     await renderWithTable('templates', 'templates-table')
-    expect(screen.getByTestId('template-action-tab-all')).toHaveTextContent('· 4')
-    expect(screen.getByTestId('template-action-tab-throttle')).toHaveTextContent('· 1')
-    expect(screen.getByTestId('template-action-tab-notify')).toHaveTextContent('· 1')
+    // Templates redesign (2026-12-02): one table, no filters, no tabs.
+    expect(screen.queryByTestId('template-action-tab-all')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('template-action-filter')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('template-model-filter')).not.toBeInTheDocument()
     expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-THROTTLE')
-    fireEvent.click(screen.getByTestId('template-action-tab-throttle'))
-    await waitFor(() => expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-THROTTLE'))
-    expect(screen.getByTestId('templates-table')).not.toHaveTextContent('AUTODS-SUSPEND')
-    expect(screen.getByTestId('templates-table')).not.toHaveTextContent('AUTODS-NOTIFY')
-    // The action filter select drives the same tab state.
-    fireEvent.change(screen.getByTestId('template-action-filter'), { target: { value: 'resume' } })
-    await waitFor(() => expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-RESUME'))
-    expect(screen.getByTestId('templates-table')).not.toHaveTextContent('AUTODS-THROTTLE')
-    expect(screen.getByTestId('template-action-tab-resume')).toHaveClass('active')
+    expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-SUSPEND')
+    expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-RESUME')
+    expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-NOTIFY')
   })
 
-  it('creating a template on the templates page shows it in the all tab', async () => {
+  it('creating a template on the templates page shows it in the table', async () => {
     await renderWithTable('templates', 'templates-table')
     fireEvent.click(screen.getByTestId('template-create'))
     fireEvent.change(screen.getByTestId('template-create-name'), { target: { value: 'AUTODS-RESUME2' } })
     fireEvent.change(screen.getByTestId('template-create-content'), { target: { value: 'tc resume' } })
-    fireEvent.change(screen.getByTestId('template-create-action'), { target: { value: 'resume' } })
     fireEvent.click(screen.getByTestId('template-create-submit'))
     await waitFor(() => expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-RESUME2'))
-    // Creation lands back on the all tab so the new row is visible at once.
-    expect(screen.getByTestId('template-action-tab-all')).toHaveClass('active')
-    expect(screen.getByTestId('template-action-tab-resume')).toHaveTextContent('· 2')
+    expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-THROTTLE')
   })
 })

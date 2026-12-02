@@ -61,6 +61,7 @@ from core.ssh_executor import (  # noqa: E402
     build_service_context,
     execute_shell_on_device,
     resolve_percent_variables,
+    run_shell_session,
     split_interface,
 )
 
@@ -149,6 +150,36 @@ class FakeSSHClient:
 
     def close(self):
         pass
+
+
+class ProvingChannel(FakeChannel):
+    """Fake channel that records every send/recv event in order, plus
+    how many CommandExecutions rows exist at each of those moments.
+
+    Used to prove spec point 6: (a) each line is sent only after the
+    previous line's output was drained, and (b) no execution-log row
+    exists while the shell is still running."""
+
+    def __init__(self):
+        super().__init__()
+        self.events = []
+        self.counts_seen = []
+
+    def _note(self):
+        self.counts_seen.append(CommandExecutions.objects.count())
+
+    def send(self, data):
+        self._note()
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        self.events.append(("send", data))
+        return super().send(data)
+
+    def recv(self, size):
+        chunk = super().recv(size)
+        self._note()
+        self.events.append(("recv", chunk))
+        return chunk
 
 
 def _store_creds(device, username, password):
@@ -310,6 +341,70 @@ class SshExecutorTests(CoreSpecBase):
         self.assertEqual(sent[-1], "exit")  # clean exit, last send
         self.assertTrue(client.channel.closed)
         self.assertEqual(client.connected[0], "10.200.0.11")
+
+    def test_shell_session_sends_line_by_line_after_drain(self):
+        """Spec point 6 (a): the shell is driven line-by-line over ONE
+        session — each line sent with its Enter, and the next line only
+        after the previous line's output was drained."""
+        client = FakeSSHClient()
+        channel = ProvingChannel()
+        client.channel = channel
+        commands = ["show run interface GigabitEthernet 0/1", "conf t", "exit"]
+        transcript = run_shell_session(client, commands)
+        # Every line followed by its newline (Enter), in order, then
+        # the clean "exit" — nothing batched, nothing reordered.
+        self.assertEqual(
+            channel.sent,
+            [c.encode("utf-8") + b"\n" for c in commands] + [b"exit\n"])
+        # Between one send and the next there is a recv carrying the
+        # previous command's reply: drain-before-next-send, not
+        # fire-all-lines-then-read.
+        sends = [i for i, (kind, _) in enumerate(channel.events)
+                 if kind == "send"]
+        self.assertEqual(len(sends), len(commands) + 1)
+        for n, command in enumerate(commands):
+            between = channel.events[sends[n] + 1:sends[n + 1]]
+            replies = [data for kind, data in between if kind == "recv"]
+            self.assertTrue(
+                replies, "line %d sent before previous line drained" % n)
+            self.assertIn(command.encode("utf-8"), b"".join(replies))
+        for command in commands:
+            self.assertIn(command, transcript)
+        self.assertTrue(channel.closed)
+
+    def test_execution_log_written_only_after_run_completes(self):
+        """Spec point 6 (b): the CommandExecutions + CommandExecutionLogs
+        rows are written only AFTER the shell run completes — no log row
+        exists at any moment while the shell is still running, and the
+        row written afterwards holds the full run."""
+        from core.models_generated import CommandExecutionLogs
+        from core.phase3_services import template_execute
+
+        _, version = _make_template(
+            "CORE-SPEC-LOG-AFTER-RUN",
+            "conf t\ninterface GigabitEthernet0/1\nend\nwrite memory")
+        client = FakeSSHClient()
+        channel = ProvingChannel()
+        client.channel = channel
+        with mock.patch("core.ssh_executor._default_client_factory",
+                        return_value=client):
+            execution, _, _ = template_execute(
+                version, {}, self.router, admin=self.admin, real=True)
+        self.assertTrue(channel.counts_seen, "channel saw no traffic")
+        self.assertEqual(
+            channel.counts_seen, [0] * len(channel.counts_seen),
+            "execution-log row existed mid-run")
+        self.assertEqual(CommandExecutions.objects.count(), 1)
+        self.assertEqual(execution.status, "succeeded")
+        self.assertTrue(execution.sent_to_device)
+        for command in ("conf t", "interface GigabitEthernet0/1", "end",
+                        "write memory"):
+            self.assertIn(command, execution.device_output)
+            self.assertIn(command, execution.rendered_text)
+        logs = CommandExecutionLogs.objects.filter(execution_id=execution)
+        self.assertTrue(logs.exists())
+        self.assertIn(
+            "conf t", "".join(log.output or "" for log in logs))
 
     def test_shell_no_credentials_is_honest_failure(self):
         bare = Devices.objects.create(

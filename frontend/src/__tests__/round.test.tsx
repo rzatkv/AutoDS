@@ -124,12 +124,16 @@ describe('round: exhaustion actions (policy steps)', () => {
 })
 
 describe('round: shells library', () => {
-  it('shows templates with target device and the execution log', async () => {
+  it('shows templates with target device on one table, no execution log', async () => {
     await renderWithTable('templates', 'templates-table')
     expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-THROTTLE')
     expect(screen.getByTestId('templates-table')).toHaveTextContent('cisco_ios')
-    expect(screen.getByTestId('shell-executions-table')).toBeInTheDocument()
-    expect(screen.getByTestId('shell-executions-table')).toHaveTextContent('rtr-edge-01')
+    // Templates redesign (2026-12-02): one table, no filters/tabs, and
+    // the execution log moved to the action-logs page.
+    expect(screen.queryByTestId('shell-executions-table')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('template-model-filter')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('template-action-filter')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('template-action-tab-all')).not.toBeInTheDocument()
   })
 })
 

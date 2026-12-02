@@ -84,7 +84,7 @@ Test reports go to `docs/test-reports/` (one file per run, dated).
 - Render: every template in 06 with valid variables gives exact expected text (golden files).
 - Validation: each variable with invalid value (see 06 §3) → rejected, nothing rendered.
 - Forbidden keywords: body with `reload` → rejected at save time.
-- Approval: self-approval → 403; approval reused after variable change → 403.
+- Approval: self-approval → accepted (D-26 reversed 2026-12-02: creator may approve their own version); approval reused after variable change → 403.
 - Dry run: `sent_to_device` false; no SSH connection opened (mock asserts zero connections).
 - Idempotency: T-01 applied twice → second run `no_change`.
 - Rollback: T-01 then T-02 → router-mock config returns to original (diff empty).

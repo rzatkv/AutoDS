@@ -310,7 +310,7 @@ describe('dedup-ux §8: NfSen servers table (no connection-type column, no sourc
 })
 
 describe('dedup-ux §9: templates per model + action', () => {
-  it('creates a template, toggles it and filters by action', async () => {
+  it('creates a template and toggles it; one table lists every shell', async () => {
     await renderWithTable('templates', 'templates-table')
     fireEvent.click(screen.getByTestId('template-create'))
     fireEvent.change(screen.getByTestId('template-create-name'), { target: { value: 'AUTODS-TEST' } })
@@ -321,10 +321,13 @@ describe('dedup-ux §9: templates per model + action', () => {
     // Toggle the throttle template off: its button flips to enable.
     fireEvent.click(screen.getByTestId('template-toggle-1'))
     await waitFor(() => expect(screen.getByTestId('template-toggle-1')).toHaveTextContent('فعال‌سازی'))
-    // Filter by action: only the suspend template remains.
-    fireEvent.change(screen.getByTestId('template-action-filter'), { target: { value: 'suspend' } })
-    await waitFor(() => expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-SUSPEND'))
-    expect(screen.getByTestId('templates-table')).not.toHaveTextContent('AUTODS-THROTTLE')
+    // Templates redesign (2026-12-02): a single table lists all
+    // shells — no model/action filters and no action tabs.
+    expect(screen.queryByTestId('template-action-filter')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('template-model-filter')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('template-action-tab-all')).not.toBeInTheDocument()
+    expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-SUSPEND')
+    expect(screen.getByTestId('templates-table')).toHaveTextContent('AUTODS-THROTTLE')
   })
 })
 

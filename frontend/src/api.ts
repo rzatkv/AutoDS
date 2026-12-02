@@ -17,6 +17,29 @@ export function clearToken() {
 const baseUrl = (): string =>
   (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1'
 
+/** Non-OK response → Error carrying the backend's own detail, so a
+ * 400 like {"detail": "forbidden keyword in template body: reload"}
+ * reaches the UI naming the flagged keyword instead of a bare
+ * "API 400". Falls back to the status when no detail is readable. */
+async function errorFromResponse(response: Response): Promise<Error> {
+  let detail = ''
+  try {
+    const text = await response.text()
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as Record<string, unknown>
+        const value = parsed.detail ?? parsed.message ?? parsed.error
+        if (typeof value === 'string') detail = value
+      } catch {
+        detail = text
+      }
+    }
+  } catch {
+    // Unreadable body — the status alone is the error.
+  }
+  return new Error(detail ? `API ${response.status}: ${detail}` : `API ${response.status}`)
+}
+
 const useMock = (): boolean =>
   (import.meta.env.VITE_USE_MOCK as string | undefined) !== 'false'
 
@@ -35,7 +58,7 @@ export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   })
   if (!response.ok) {
-    throw new Error(`API ${response.status}`)
+    throw await errorFromResponse(response)
   }
   return { data: (await response.json()) as T, source: 'api' }
 }
@@ -54,7 +77,7 @@ export async function apiPut<T>(path: string, body: unknown): Promise<ApiRespons
     body: JSON.stringify(body),
   })
   if (!response.ok) {
-    throw new Error(`API ${response.status}`)
+    throw await errorFromResponse(response)
   }
   return { data: (await response.json()) as T, source: 'api' }
 }
@@ -73,7 +96,7 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<ApiRespo
     body: JSON.stringify(body),
   })
   if (!response.ok) {
-    throw new Error(`API ${response.status}`)
+    throw await errorFromResponse(response)
   }
   return { data: (await response.json()) as T, source: 'api' }
 }
@@ -88,7 +111,7 @@ export async function apiDelete<T>(path: string): Promise<ApiResponse<T>> {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   })
   if (!response.ok) {
-    throw new Error(`API ${response.status}`)
+    throw await errorFromResponse(response)
   }
   return { data: (await response.json()) as T, source: 'api' }
 }
@@ -107,7 +130,7 @@ export async function apiPost<T>(path: string, body: unknown): Promise<ApiRespon
     body: JSON.stringify(body),
   })
   if (!response.ok) {
-    throw new Error(`API ${response.status}`)
+    throw await errorFromResponse(response)
   }
   return { data: (await response.json()) as T, source: 'api' }
 }

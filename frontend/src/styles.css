@@ -418,6 +418,22 @@ input, button, select, textarea {
 .form-group input::placeholder { color: var(--muted-2); }
 
 .error-message { color: var(--danger); text-align: center; margin-bottom: 10px; font-size: 14px; }
+
+/* Command-template security analysis (2026-12-02): a textarea cannot
+ * show coloured spans, so a rejected shell is re-rendered below it
+ * with the flagged commands in red. */
+.template-flagged-preview {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  background: rgba(239, 68, 68, 0.06);
+  border: 1px solid var(--danger);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 0;
+}
+.template-flagged-word { color: #dc2626; font-weight: 700; background: rgba(220, 38, 38, 0.12); }
 .success-message { color: var(--success); font-size: 14px; }
 .error-state {
   border: 1px solid var(--danger);

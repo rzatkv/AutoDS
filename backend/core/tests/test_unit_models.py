@@ -2,7 +2,7 @@
 
 Covers: valid inserts, CHECK constraint rejection, unique keys, FK on_delete,
 soft-delete columns, HMAC blind index format, customer types/profiles, service
-identifier active-key uniqueness, command template self-approval data shape and
+identifier active-key uniqueness, command template approval-request data shape and
 outbox idempotency. All writes happen inside TestCase transactions and roll back.
 """
 import hashlib
@@ -373,9 +373,10 @@ class CommandTemplateShapeTests(BaseDataTestCase):
             variables_json={}, status="draft", created_by=self.admin,
         )
         self.assertEqual(ver.status, "draft")
-        # self-approval guard is enforced at application layer (phase 2); here we
-        # assert the data shape exists: same admin cannot be both requested_by and
-        # approved_by in approvals (db has no CHECK for it; service layer rule).
+        # Self-approval is ALLOWED (spec point 1): the creator may approve
+        # their own version, so no rule forbids the same admin being both
+        # requested_by and approved_by. Here we assert only the data shape:
+        # approved_by starts unset (NULL) when the approval is requested.
         Approvals = dj_apps.get_model("core", "Approvals")
         a = Approvals.objects.create(
             uuid=uuid.uuid4().bytes, template_version_id=ver,

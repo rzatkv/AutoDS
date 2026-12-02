@@ -162,7 +162,7 @@ Not a separate action in the UI; part of T-03R.
 | T-05 NO_SHUTDOWN | no | yes | yes | yes |
 | T-06 REMOVE_POLICY | no | yes | yes | yes |
 
-Rule: approval is recorded with the approver id and timestamp. Approver cannot be the requester.
+Rule: approval is recorded with the approver id and timestamp. The creator may approve their own version — no second approver is required (single-admin setups).
 
 ## 8. Execution log (mandatory fields)
 `execution_id`, `template_id`, `template_version`, `device_id`, `service_id`, `variables` (validated values), `rendered_text`, `pre_snapshot`, `post_snapshot`, `commands_sent` (in order), `device_output` (truncated to 64 KB, secrets masked), `result` (`succeeded|failed|no_change|rolled_back`), `error`, `requested_by`, `approved_by`, `started_at`, `finished_at`, `duration_ms`, `idempotency_key`.

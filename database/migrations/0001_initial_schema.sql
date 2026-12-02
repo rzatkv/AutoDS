@@ -550,8 +550,7 @@ CREATE TABLE command_template_versions (
   CONSTRAINT fk_ctv_approved_by FOREIGN KEY (approved_by) REFERENCES admins (id) ON DELETE RESTRICT,
   CONSTRAINT ck_ctv_version CHECK (version >= 1),
   CONSTRAINT ck_ctv_vars CHECK (JSON_VALID(variables_json)),
-  CONSTRAINT ck_ctv_approval CHECK (status <> 'approved' OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)),
-  CONSTRAINT ck_ctv_no_self_approval CHECK (approved_by IS NULL OR created_by IS NULL OR approved_by <> created_by)
+  CONSTRAINT ck_ctv_approval CHECK (status <> 'approved' OR (approved_by IS NOT NULL AND approved_at IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE command_executions (

@@ -17,6 +17,7 @@
 // threshold). No contradictory numbers anywhere: change a service here
 // and the summary, top consumers and alerts follow.
 import { formatBytes, strings } from './i18n'
+import { findForbiddenKeywords } from './templateSecurity'
 
 export { formatBytes }
 
@@ -1638,6 +1639,22 @@ export function mockGet(path: string, body?: unknown): unknown {
   // Toggle first tries POST .../toggle; the frontend falls back to
   // PUT {enabled} when the toggle endpoint does not exist — both are
   // handled here so the demo works either way.
+  // Template approve (2026-12-02): self-approval is ALLOWED — the
+  // backend D-26 "approver must differ from creator" rule is being
+  // lifted, so the mock approves unconditionally and never rejects
+  // with a different-admin error.
+  if (clean.match(/\/command-templates\/\d+\/versions\/\d+\/approve/)) {
+    const parts = clean.split('/')
+    const id = Number(parts[2])
+    const version = Number(parts[4])
+    const template = templates.find((t) => t.id === id)
+    if (template) {
+      template.status = 'approved'
+      template.enabled = true
+      if (version) template.version = version
+    }
+    return template ? { status: 'approved', template } : {}
+  }
   if (clean.match(/\/command-templates\/\d+\/toggle/)) {
     const id = Number(clean.split('/')[2])
     const template = templates.find((t) => t.id === id)
@@ -1651,6 +1668,15 @@ export function mockGet(path: string, body?: unknown): unknown {
   }
   if (clean.includes('/command-templates/create')) {
     const b = body as { name?: string; model?: string; device_model?: string; action?: string; content?: string; body?: string; purpose?: string; device_type?: string; variables?: string | string[] } | undefined
+    // Security analysis (2026-12-02): mirror the backend's
+    // validate_body keyword rule — a forbidden keyword in the body is
+    // a 400 naming the flagged keyword. (Only the keyword rule is
+    // mirrored: the seeded demo shells do not satisfy the backend's
+    // {{placeholder}} / end+write-memory footer rules.)
+    const forbidden = findForbiddenKeywords(b?.content ?? b?.body ?? '')
+    if (forbidden.length > 0) {
+      throw new Error(`API 400: forbidden keyword in template body: ${forbidden[0]}`)
+    }
     const template: CommandTemplate = {
       id: nextTemplateId, name: b?.name || `AUTODS-TEMPLATE-${nextTemplateId}`,
       purpose: b?.purpose || b?.action || 'custom', version: 1,
@@ -1673,6 +1699,12 @@ export function mockGet(path: string, body?: unknown): unknown {
     const template = templates.find((t) => t.id === id)
     if (body && template) {
       const b = body as Partial<CommandTemplate> & { device_model?: string; body?: string; is_active?: boolean; variables?: string | string[] }
+      if (b.content !== undefined || b.body !== undefined) {
+        const forbidden = findForbiddenKeywords(b.content ?? b.body ?? '')
+        if (forbidden.length > 0) {
+          throw new Error(`API 400: forbidden keyword in template body: ${forbidden[0]}`)
+        }
+      }
       if (b.name !== undefined) template.name = b.name
       if (b.model !== undefined || b.device_model !== undefined) {
         template.model = b.model ?? b.device_model ?? template.model
@@ -1704,6 +1736,12 @@ export function mockGet(path: string, body?: unknown): unknown {
     }
     if (body && template) {
       const b = body as Partial<CommandTemplate>
+      if (b.content !== undefined) {
+        const forbidden = findForbiddenKeywords(b.content)
+        if (forbidden.length > 0) {
+          throw new Error(`API 400: forbidden keyword in template body: ${forbidden[0]}`)
+        }
+      }
       if (b.name !== undefined) template.name = b.name
       if (b.model !== undefined) { template.model = b.model; template.device_type = b.model }
       if (b.device_type !== undefined) { template.device_type = b.device_type; template.model = b.device_type }

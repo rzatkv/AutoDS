@@ -343,8 +343,6 @@ def template_approve(version, admin):
         raise Phase3Error("a successful dry run is required before approval")
     if admin is None or not getattr(admin, "id", None):
         raise Phase3Error("approval requires an admin")
-    if version.created_by_id and version.created_by_id == admin.id:
-        raise Phase3Error("approver must differ from creator (D-26)")
     version.status = "approved"
     version.approved_by = admin
     version.approved_at = _now()

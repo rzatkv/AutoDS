@@ -467,14 +467,17 @@ class TemplateTests(BasePhase3):
         response = self.approve(template_id)
         self.assertEqual(response.status_code, 400, response.content)
 
-    def test_no_self_approval(self):
+    def test_self_approval_allowed(self):
+        # Spec point 1: the creator may approve their own version
+        # (single-admin setups need no second approver).
         template_id = self.create_template("P3_SELF")
         self.assertEqual(self.dry_run(template_id).status_code, 200)
         response = Client().post(
             "/api/v1/command-templates/%d/versions/1/approve" % template_id,
             {}, content_type="application/json", **self.headers(self.creator),
         )
-        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["status"], "approved")
 
     def test_approve_success(self):
         template_id = self.create_template("P3_APPROVE")

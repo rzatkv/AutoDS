@@ -2,24 +2,37 @@ import { apiDelete, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTime, t } from '../i18n'
+import { t } from '../i18n'
 import { type CommandTemplate } from '../mockData'
-import { type Row } from './shared'
+import {
+  extractForbiddenKeywords,
+  findForbiddenKeywords,
+  flaggedLines,
+  renderFlaggedLine,
+  type FlaggedLine,
+} from '../templateSecurity'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 
-type TemplateForm = { name: string; purpose: string; model: string; action: string; content: string; variables: string }
+/** Popup form, four fields in exactly this order (2026-12-02 redesign):
+ * (a) shell name, (b) shell purpose, (c) the variables this shell may
+ * use — declared explicitly by the admin, never auto-detected-only —
+ * (d) the shell text as one large textarea, commands line by line.
+ * Device model / action are NOT form fields any more: create defaults
+ * them (cisco_ios / notify) and edit keeps the shell's own values. */
+type TemplateForm = { name: string; purpose: string; content: string; variables: string }
 
 function emptyForm(): TemplateForm {
-  return { name: '', purpose: '', model: 'cisco_ios', action: 'notify', content: '', variables: '' }
+  return { name: '', purpose: '', content: '', variables: '' }
 }
 
 function formOf(template: CommandTemplate): TemplateForm {
   return {
-    name: template.name, purpose: template.purpose, model: template.model,
-    action: template.action, content: template.content,
+    name: template.name,
+    purpose: template.purpose,
+    content: template.content,
     variables: Array.isArray(template.variables) ? template.variables.join(', ') : template.variables,
   }
 }
@@ -66,36 +79,25 @@ export function TemplatesPage() {
   const [result, setResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [modelFilter, setModelFilter] = useState('')
-  // Round 3 item 8: templates are tabbed by action (throttle / suspend /
-  // resume / notify), one table per tab, with counts. The action filter
-  // select below stays as a second control for the same state, so
-  // existing callers of `template-action-filter` keep working.
-  const [actionTab, setActionTab] = useState('all')
-  const params = new URLSearchParams()
-  if (modelFilter) params.set('model', modelFilter)
-  const query = params.toString()
   const { data, loading, error: loadError, retry } = useLiveQuery<{ templates: Array<CommandTemplate | BackendTemplateRow> }>(
-    `/command-templates${query ? `?${query}` : ''}`, { templates: [] },
+    '/command-templates', { templates: [] },
   )
-  const allTemplates = data.templates.map(normalizeTemplate)
-  const actions = [...new Set(allTemplates.map((t) => t.action))]
-  const orderedActions = ['throttle', 'suspend', 'resume', 'notify'].filter((value) => actions.includes(value))
-    .concat(actions.filter((value) => !['throttle', 'suspend', 'resume', 'notify'].includes(value)).sort())
-  const templates = actionTab === 'all' ? allTemplates : allTemplates.filter((t) => t.action === actionTab)
+  const templates = data.templates.map(normalizeTemplate)
   // Shell library (2026-11-29): command templates ARE the shell library —
   // each template names its target device type and its variables, runs a
   // dry-run, and leaves an execution log. No real SSH is ever built:
   // AutoDS is Mock for all network access.
-  const executions = useLiveQuery<{ executions: Row[] }>('/command-executions', { executions: [] })
   // Templates are separate per device model + per action (dedup-ux §9):
   // each is addable/editable/deletable with its own enable toggle.
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState<TemplateForm>(emptyForm())
+  const [createFormError, setCreateFormError] = useState<string | null>(null)
+  const [createFlagged, setCreateFlagged] = useState<string[]>([])
   const [editing, setEditing] = useState<CommandTemplate | null>(null)
   const [editForm, setEditForm] = useState<TemplateForm>(emptyForm())
+  const [editFormError, setEditFormError] = useState<string | null>(null)
+  const [editFlagged, setEditFlagged] = useState<string[]>([])
   const [deleteTarget, setDeleteTarget] = useState<CommandTemplate | null>(null)
-  const models = [...new Set(allTemplates.map((t) => t.model))]
   async function toggleTemplate(template: CommandTemplate) {
     setError(null)
     try {
@@ -112,54 +114,186 @@ export function TemplatesPage() {
       }
     }
   }
+  /** Security analysis at confirm (2026-12-02): the shell text is
+   * checked when the user saves. A rejection NEVER closes the popup
+   * and NEVER saves: the error (naming the flagged commands) and the
+   * flagged lines in red are shown INSIDE the popup, under the
+   * textarea. The backend still enforces the full rule (forbidden
+   * keywords, unknown/undeclared placeholders, end/write-memory
+   * footer); the client-side keyword pre-check only surfaces the
+   * common case without a round trip. */
+  function rejectSave(
+    setFormError: (message: string | null) => void,
+    setFlagged: (keywords: string[]) => void,
+    message: string,
+    content: string,
+  ) {
+    const named = extractForbiddenKeywords(message)
+    const keywords = named.length > 0 ? named : findForbiddenKeywords(content)
+    setFormError(message)
+    setFlagged(keywords)
+  }
+  /** Live re-analysis while the user fixes a rejected shell: once the
+   * flagged words are gone the error clears; while any remain, the
+   * red preview follows the edited text. */
+  function onContentChange(
+    form: TemplateForm,
+    setForm: (form: TemplateForm) => void,
+    formError: string | null,
+    setFormError: (message: string | null) => void,
+    setFlagged: (keywords: string[]) => void,
+    value: string,
+  ) {
+    setForm({ ...form, content: value })
+    if (formError) {
+      const remaining = findForbiddenKeywords(value)
+      if (remaining.length === 0) {
+        setFormError(null)
+        setFlagged([])
+      } else {
+        setFlagged(remaining)
+      }
+    }
+  }
+  async function saveCreate() {
+    const keywords = findForbiddenKeywords(createForm.content)
+    if (keywords.length > 0) {
+      rejectSave(setCreateFormError, setCreateFlagged,
+        `forbidden keyword in template body: ${keywords.join(', ')}`, createForm.content)
+      return
+    }
+    setCreateFormError(null)
+    setCreateFlagged([])
+    try {
+      await apiPost('/command-templates/create', {
+        name: createForm.name, purpose: createForm.purpose || 'notify',
+        device_model: 'cisco_ios', action: 'notify', body: createForm.content,
+        variables: parseVariables(createForm.variables),
+      })
+      setNotice(t(lang, 'templateCreated'))
+      setCreateOpen(false)
+      retry()
+    } catch (err) {
+      rejectSave(setCreateFormError, setCreateFlagged,
+        err instanceof Error ? err.message : String(err), createForm.content)
+    }
+  }
+  async function saveEdit() {
+    if (!editing) return
+    const keywords = findForbiddenKeywords(editForm.content)
+    if (keywords.length > 0) {
+      rejectSave(setEditFormError, setEditFlagged,
+        `forbidden keyword in template body: ${keywords.join(', ')}`, editForm.content)
+      return
+    }
+    setEditFormError(null)
+    setEditFlagged([])
+    try {
+      await apiPatch(`/command-templates/${editing.id}/update`, {
+        name: editForm.name, purpose: editForm.purpose || editing.action,
+        device_model: editing.model, action: editing.action, body: editForm.content,
+        // The backend requires body and variables together on
+        // update — the old form sent body alone and the real
+        // backend rejected it with 400.
+        variables: parseVariables(editForm.variables),
+      })
+      setNotice(t(lang, 'templateUpdated'))
+      setEditing(null)
+      retry()
+    } catch (err) {
+      rejectSave(setEditFormError, setEditFlagged,
+        err instanceof Error ? err.message : String(err), editForm.content)
+    }
+  }
+  /** The four popup fields, in the confirmed order. `prefix` is
+   * 'create' or 'edit' so the two popups keep their own testids. */
+  function formFields(
+    prefix: 'create' | 'edit',
+    form: TemplateForm,
+    setForm: (form: TemplateForm) => void,
+    formError: string | null,
+    setFormError: (message: string | null) => void,
+    flaggedKeywords: string[],
+    setFlagged: (keywords: string[]) => void,
+  ) {
+    const flagged: FlaggedLine[] = flaggedLines(form.content, flaggedKeywords)
+    return (
+      <>
+        <div className="form-group">
+          <label htmlFor={`template-${prefix}-name`}>{t(lang, 'name')}</label>
+          <input id={`template-${prefix}-name`} data-testid={`template-${prefix}-name`}
+            value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+        </div>
+        <div className="form-group">
+          <label htmlFor={`template-${prefix}-purpose`}>{t(lang, 'purpose')}</label>
+          <input id={`template-${prefix}-purpose`} data-testid={`template-${prefix}-purpose`}
+            value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} />
+        </div>
+        <div className="form-group">
+          <label htmlFor={`template-${prefix}-variables`}>{t(lang, 'templateVariables')}</label>
+          <input id={`template-${prefix}-variables`} data-testid={`template-${prefix}-variables`}
+            value={form.variables} onChange={(event) => setForm({ ...form, variables: event.target.value })} />
+          <span className="settings-meta">{t(lang, 'templateVariablesHint')}</span>
+        </div>
+        <div className="form-group">
+          <label htmlFor={`template-${prefix}-content`}>{t(lang, 'templateContent')}</label>
+          <textarea id={`template-${prefix}-content`} data-testid={`template-${prefix}-content`}
+            rows={12} value={form.content}
+            onChange={(event) => onContentChange(form, setForm, formError, setFormError, setFlagged, event.target.value)} required />
+        </div>
+        {formError && (
+          <>
+            <p data-testid={`template-${prefix}-security-error`} role="alert" className="error-message">
+              {formError}
+              <br />
+              {t(lang, 'templateSecurityError')}
+            </p>
+            {flagged.length > 0 && (
+              <div className="form-group">
+                <label>{t(lang, 'templateFlaggedCommands')}</label>
+                <pre data-testid={`template-${prefix}-flagged-preview`} className="template-flagged-preview">
+                  {flagged.map((entry, index) => (
+                    <span key={index}>
+                      {renderFlaggedLine(entry.line, entry.keywords)}
+                      {'\n'}
+                    </span>
+                  ))}
+                </pre>
+              </div>
+            )}
+          </>
+        )}
+      </>
+    )
+  }
   return (
     <>
       <PageIntro title={t(lang, 'commandTemplates')} note={t(lang, 'mockOnly')} />
       <div className="col-span-full">
         <div className="toolbar">
-          <label className="settings-meta" htmlFor="template-model-filter">{t(lang, 'templateModel')}</label>
-          <select id="template-model-filter" data-testid="template-model-filter" value={modelFilter}
-            onChange={(event) => setModelFilter(event.target.value)}>
-            <option value="">{t(lang, 'all')}</option>
-            {models.map((model) => <option key={model} value={model}>{model}</option>)}
-          </select>
-          <label className="settings-meta" htmlFor="template-action-filter">{t(lang, 'action')}</label>
-          <select id="template-action-filter" data-testid="template-action-filter"
-            value={actionTab === 'all' ? '' : actionTab}
-            onChange={(event) => setActionTab(event.target.value || 'all')}>
-            <option value="">{t(lang, 'all')}</option>
-            {orderedActions.map((action) => <option key={action} value={action}>{action}</option>)}
-          </select>
           <button data-testid="template-create" type="button"
-            onClick={() => { setCreateForm(emptyForm()); setCreateOpen(true) }}
+            onClick={() => { setCreateForm(emptyForm()); setCreateFormError(null); setCreateFlagged([]); setCreateOpen(true) }}
             className="btn-primary"><Plus size={16} aria-hidden="true" />{t(lang, 'newTemplate')}</button>
+          <button data-testid="template-dry-run" type="button"
+            onClick={async () => {
+              setError(null)
+              try {
+                const response = await apiPost<{ rendered_text: string }>('/command-templates/1/versions/1/dry-run', {})
+                setResult(response.data.rendered_text || 'mock')
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err))
+              }
+            }}
+            className="btn-ghost">
+            {t(lang, 'dryRun')}
+          </button>
         </div>
         {notice && <p data-testid="template-notice" className="success-message">{notice}</p>}
         <LoadState loading={loading} error={loadError} onRetry={retry} />
         {!loading && !loadError && (
-          allTemplates.length === 0 ? (
+          templates.length === 0 ? (
             <EmptyState testId="templates-table-empty" />
           ) : (
-            <>
-              <div className="docs-tabs" role="tablist" aria-label={t(lang, 'commandTemplates')}>
-                <button type="button" role="tab" aria-selected={actionTab === 'all'}
-                  data-testid="template-action-tab-all"
-                  className={`docs-tab${actionTab === 'all' ? ' active' : ''}`}
-                  onClick={() => setActionTab('all')}>
-                  {t(lang, 'all')} · {allTemplates.length}
-                </button>
-                {orderedActions.map((value) => (
-                  <button key={value} type="button" role="tab" aria-selected={actionTab === value}
-                    data-testid={`template-action-tab-${value}`}
-                    className={`docs-tab${actionTab === value ? ' active' : ''}`}
-                    onClick={() => setActionTab(value)}>
-                    {value} · {allTemplates.filter((t) => t.action === value).length}
-                  </button>
-                ))}
-              </div>
-              {templates.length === 0 ? (
-                <EmptyState testId="templates-table-empty" />
-              ) : (
             <div className="table-wrap">
               <table data-testid="templates-table">
                 <thead>
@@ -175,7 +309,7 @@ export function TemplatesPage() {
                 <tbody>
                   {templates.map((template) => (
                     <tr key={template.id}
-                      onClick={() => { setEditForm(formOf(template)); setEditing(template) }}
+                      onClick={() => { setEditForm(formOf(template)); setEditFormError(null); setEditFlagged([]); setEditing(template) }}
                       className="table-row-clickable">
                       <td>{template.name}</td>
                       <td>{template.model}</td>
@@ -189,7 +323,7 @@ export function TemplatesPage() {
                       </td>
                       <td className="actions-cell">
                         <button type="button" data-testid={`template-edit-${template.id}`}
-                          onClick={(event) => { event.stopPropagation(); setEditForm(formOf(template)); setEditing(template) }}
+                          onClick={(event) => { event.stopPropagation(); setEditForm(formOf(template)); setEditFormError(null); setEditFlagged([]); setEditing(template) }}
                           className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
                         <button type="button" data-testid={`template-toggle-${template.id}`}
                           onClick={(event) => { event.stopPropagation(); toggleTemplate(template) }}
@@ -205,118 +339,15 @@ export function TemplatesPage() {
                 </tbody>
               </table>
             </div>
-              )}
-            </>
           )
         )}
-        <button data-testid="template-dry-run" type="button"
-          onClick={async () => {
-            setError(null)
-            try {
-              const response = await apiPost<{ rendered_text: string }>('/command-templates/1/versions/1/dry-run', {})
-              setResult(response.data.rendered_text || 'mock')
-            } catch (err) {
-              setError(err instanceof Error ? err.message : String(err))
-            }
-          }}
-          className="btn-ghost mt-3">
-          {t(lang, 'dryRun')}
-        </button>
         {error && <p data-testid="template-error" role="alert" className="error-message">{t(lang, 'loadError')}: {error}</p>}
-      </div>
-      <div className="col-span-full">
-        <h3 className="chart-title">{t(lang, 'executions')}</h3>
-        <LoadState loading={executions.loading} error={executions.error} onRetry={executions.retry} />
-        {!executions.loading && !executions.error && (
-          executions.data.executions.length === 0 ? (
-            <EmptyState testId="shell-executions-table-empty" />
-          ) : (
-            // Explicit columns with Persian labels: the shared DataTable
-            // rendered the raw API keys (created_at, status, mode, ...)
-            // and a raw ISO timestamp as the headers and values.
-            <div className="table-wrap">
-              <table data-testid="shell-executions-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t(lang, 'name')}</th>
-                    <th scope="col">{t(lang, 'device')}</th>
-                    <th scope="col">{t(lang, 'service')}</th>
-                    <th scope="col">{t(lang, 'mode')}</th>
-                    <th scope="col">{t(lang, 'status')}</th>
-                    <th scope="col">{t(lang, 'time')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {executions.data.executions.map((row, index) => (
-                    <tr key={String(row.id ?? index)}>
-                      <td>{String(row.template ?? '—')}</td>
-                      <td className="key-cell">{String(row.device ?? '—')}</td>
-                      <td className="key-cell">{String(row.service ?? '—')}</td>
-                      <td>{row.mode === 'dry_run' ? t(lang, 'dryRun') : row.mode === 'execute' ? t(lang, 'modeExecute') : String(row.mode ?? '—')}</td>
-                      <td>
-                        <StatusPill
-                          status={row.status === 'ok' ? 'active' : 'failed'}
-                          label={t(lang, row.status === 'ok' ? 'statusOk' : 'failed')}
-                        />
-                      </td>
-                      <td>{formatDateTime(String(row.created_at ?? ''), lang)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        )}
       </div>
       {createOpen && (
         <Modal title={t(lang, 'newTemplate')} onClose={() => setCreateOpen(false)} testId="template-create-modal">
           <form data-testid="template-create-form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              setError(null)
-              apiPost('/command-templates/create', {
-                name: createForm.name, purpose: createForm.purpose || createForm.action,
-                device_model: createForm.model, action: createForm.action, body: createForm.content,
-                variables: parseVariables(createForm.variables),
-              })
-                .then(() => { setNotice(t(lang, 'templateCreated')); setCreateOpen(false); setActionTab('all'); retry() })
-                .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-            }}>
-            <div className="form-group">
-              <label htmlFor="template-create-name">{t(lang, 'name')}</label>
-              <input id="template-create-name" data-testid="template-create-name"
-                value={createForm.name} onChange={(event) => setCreateForm({ ...createForm, name: event.target.value })} required />
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-create-purpose">{t(lang, 'purpose')}</label>
-              <input id="template-create-purpose" data-testid="template-create-purpose"
-                value={createForm.purpose} onChange={(event) => setCreateForm({ ...createForm, purpose: event.target.value })} />
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-create-model">{t(lang, 'templateModel')}</label>
-              <input id="template-create-model" data-testid="template-create-model"
-                value={createForm.model} onChange={(event) => setCreateForm({ ...createForm, model: event.target.value })} required />
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-create-action">{t(lang, 'action')}</label>
-              <select id="template-create-action" data-testid="template-create-action"
-                value={createForm.action} onChange={(event) => setCreateForm({ ...createForm, action: event.target.value })}>
-                <option value="notify">notify</option>
-                <option value="throttle">throttle</option>
-                <option value="suspend">suspend</option>
-                <option value="resume">resume</option>
-              </select>
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-create-content">{t(lang, 'templateContent')}</label>
-              <input id="template-create-content" data-testid="template-create-content"
-                value={createForm.content} onChange={(event) => setCreateForm({ ...createForm, content: event.target.value })} required />
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-create-variables">{t(lang, 'templateVariables')}</label>
-              <input id="template-create-variables" data-testid="template-create-variables"
-                value={createForm.variables} onChange={(event) => setCreateForm({ ...createForm, variables: event.target.value })} />
-            </div>
+            onSubmit={(event) => { event.preventDefault(); void saveCreate() }}>
+            {formFields('create', createForm, setCreateForm, createFormError, setCreateFormError, createFlagged, setCreateFlagged)}
             <div className="modal-actions">
               <button type="button" className="btn-ghost" onClick={() => setCreateOpen(false)}>
                 {t(lang, 'cancel')}
@@ -331,55 +362,8 @@ export function TemplatesPage() {
       {editing && (
         <Modal title={`${t(lang, 'editTemplate')}: ${editing.name}`} onClose={() => setEditing(null)} testId="template-edit-modal">
           <form data-testid="template-edit-form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              setError(null)
-              apiPatch(`/command-templates/${editing.id}/update`, {
-                name: editForm.name, purpose: editForm.purpose || editForm.action,
-                device_model: editForm.model, action: editForm.action, body: editForm.content,
-                // The backend requires body and variables together on
-                // update — the old form sent body alone and the real
-                // backend rejected it with 400.
-                variables: parseVariables(editForm.variables),
-              })
-                .then(() => { setNotice(t(lang, 'templateUpdated')); setEditing(null); retry() })
-                .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-            }}>
-            <div className="form-group">
-              <label htmlFor="template-edit-name">{t(lang, 'name')}</label>
-              <input id="template-edit-name" data-testid="template-edit-name"
-                value={editForm.name} onChange={(event) => setEditForm({ ...editForm, name: event.target.value })} required />
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-edit-purpose">{t(lang, 'purpose')}</label>
-              <input id="template-edit-purpose" data-testid="template-edit-purpose"
-                value={editForm.purpose} onChange={(event) => setEditForm({ ...editForm, purpose: event.target.value })} />
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-edit-model">{t(lang, 'templateModel')}</label>
-              <input id="template-edit-model" data-testid="template-edit-model"
-                value={editForm.model} onChange={(event) => setEditForm({ ...editForm, model: event.target.value })} required />
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-edit-action">{t(lang, 'action')}</label>
-              <select id="template-edit-action" data-testid="template-edit-action"
-                value={editForm.action} onChange={(event) => setEditForm({ ...editForm, action: event.target.value })}>
-                <option value="notify">notify</option>
-                <option value="throttle">throttle</option>
-                <option value="suspend">suspend</option>
-                <option value="resume">resume</option>
-              </select>
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-edit-content">{t(lang, 'templateContent')}</label>
-              <input id="template-edit-content" data-testid="template-edit-content"
-                value={editForm.content} onChange={(event) => setEditForm({ ...editForm, content: event.target.value })} required />
-            </div>
-            <div className="form-group">
-              <label htmlFor="template-edit-variables">{t(lang, 'templateVariables')}</label>
-              <input id="template-edit-variables" data-testid="template-edit-variables"
-                value={editForm.variables} onChange={(event) => setEditForm({ ...editForm, variables: event.target.value })} />
-            </div>
+            onSubmit={(event) => { event.preventDefault(); void saveEdit() }}>
+            {formFields('edit', editForm, setEditForm, editFormError, setEditFormError, editFlagged, setEditFlagged)}
             <div className="modal-actions">
               <button type="button" className="btn-ghost" onClick={() => setEditing(null)}>
                 {t(lang, 'cancel')}
