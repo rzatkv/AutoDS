@@ -2,12 +2,34 @@ import { apiDelete, apiGet, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { t, type Lang, type TranslationKey } from '../i18n'
 import { type ServiceItem } from '../mockData'
 import { type Row } from './shared'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
+
+/** User-facing labels for action codes and channels: the stored
+ * code is never shown raw. Unknown codes fall back to the code
+ * itself so a new backend value still renders. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  notify: 'actionNotify', throttle: 'actionThrottle', suspend: 'actionSuspend',
+  resume: 'actionResume', shell: 'actionShell', block_internet: 'actionBlockInternet',
+  shutdown_interface: 'actionShutdownInterface', custom: 'actionCustom',
+}
+function actionLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = ACTION_LABEL[value]
+  return key ? t(lang, key) : value
+}
+const CHANNEL_LABEL: Record<string, TranslationKey> = {
+  email: 'channelEmail', sms: 'channelSms', telegram: 'channelTelegram', webhook: 'channelWebhook',
+}
+function channelLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = CHANNEL_LABEL[value]
+  return key ? t(lang, key) : value
+}
 
 /** Policy actions the backend accepts (POLICY_ACTIONS in
  * api_serializers_phase3.py). */
@@ -260,9 +282,9 @@ export function PoliciesPage() {
     }
     // user_group: no list endpoint yet — the demo roles are the groups.
     return [
-      { value: 'super_admin', label: 'super_admin' },
-      { value: 'operator', label: 'operator' },
-      { value: 'viewer', label: 'viewer' },
+      { value: 'super_admin', label: t(lang, 'roleSuperAdmin') },
+      { value: 'operator', label: t(lang, 'roleOperator') },
+      { value: 'viewer', label: t(lang, 'roleViewer') },
     ]
   }
   const scopeLabel: Record<ScopeKind, 'scopeProductGroup' | 'scopeService' | 'scopeUserGroup' | 'scopeUser'> = {
@@ -297,7 +319,7 @@ export function PoliciesPage() {
                   {data.policies.map((row) => (
                     <tr key={String(row.id)} onClick={() => setSelected(row)} className="table-row-clickable">
                       <td>{String(row.name ?? '—')}</td>
-                      <td>{String(row.action ?? '—')}</td>
+                      <td>{actionLabel(row.action, lang)}</td>
                       <td>{row.quota_percent_trigger !== undefined ? `${String(row.quota_percent_trigger)}%` : '—'}</td>
                       <td>
                         <StatusPill
@@ -349,7 +371,7 @@ export function PoliciesPage() {
             </div>
             <div className="stat-row">
               <dt>{t(lang, 'action')}</dt>
-              <dd>{String(selected.action ?? '—')}</dd>
+              <dd>{actionLabel(selected.action, lang)}</dd>
             </div>
             <div className="stat-row">
               <dt>{t(lang, 'threshold')}</dt>
@@ -385,8 +407,8 @@ export function PoliciesPage() {
                     {steps.data.steps.map((step) => (
                       <tr key={step.id}>
                         <td>{step.step_order}</td>
-                        <td>{step.kind}</td>
-                        <td>{step.channel ?? '—'}</td>
+                        <td>{actionLabel(step.kind, lang)}</td>
+                        <td>{channelLabel(step.channel, lang)}</td>
                         <td>
                           <button type="button" data-testid={`step-delete-${step.id}`}
                             onClick={() => deleteStep(step.id)}
@@ -403,25 +425,23 @@ export function PoliciesPage() {
             <select data-testid="step-kind" value={stepKind}
               onChange={(event) => setStepKind(event.target.value)}
               aria-label={t(lang, 'stepKind')}>
-              <option value="notify">notify</option>
-              <option value="throttle">throttle</option>
-              <option value="shell">shell</option>
-              <option value="suspend">suspend</option>
+              {(['notify', 'throttle', 'shell', 'suspend'] as const).map((value) => (
+                <option key={value} value={value}>{actionLabel(value, lang)}</option>
+              ))}
             </select>
             {stepKind === 'notify' && (
               <select data-testid="step-channel" value={stepChannel}
                 onChange={(event) => setStepChannel(event.target.value)}
                 aria-label={t(lang, 'stepChannel')}>
-                <option value="email">email</option>
-                <option value="sms">sms</option>
-                <option value="telegram">telegram</option>
-                <option value="webhook">webhook</option>
+                {(['email', 'sms', 'telegram', 'webhook'] as const).map((value) => (
+                  <option key={value} value={value}>{channelLabel(value, lang)}</option>
+                ))}
               </select>
             )}
             {stepKind === 'shell' && (
               <input data-testid="step-template" value={stepTemplate}
                 onChange={(event) => setStepTemplate(event.target.value)}
-                inputMode="numeric" placeholder="template version id"
+                inputMode="numeric" placeholder={t(lang, 'templateVersionIdPlaceholder')}
                 aria-label={t(lang, 'version')} />
             )}
             <button data-testid="step-add" type="button" onClick={addStep}
@@ -448,7 +468,7 @@ export function PoliciesPage() {
                       <tr key={assignment.id}>
                         <td>{t(lang, scopeLabel[DISPLAY_SCOPE[assignment.scope] ?? 'service'])}</td>
                         <td>{assignment.scope_id}</td>
-                        <td>{assignment.action ?? String(selected.action ?? '—')}</td>
+                        <td>{actionLabel(assignment.action ?? selected.action, lang)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -493,8 +513,8 @@ export function PoliciesPage() {
             <p data-testid="policy-effective-action" className="settings-meta">
               {t(lang, 'effectiveAction')}: {t(lang, levelKey[effective.level] ?? 'levelNone')}
               {effective.policy ? ` — ${effective.policy.name}` : ''}
-              {effective.action ? ` (${effective.action})` : ''}
-              {effective.steps.length > 0 ? ` (${effective.steps.map((s) => s.kind).join(' → ')})` : ''}
+              {effective.action ? ` (${actionLabel(effective.action, lang)})` : ''}
+              {effective.steps.length > 0 ? ` (${effective.steps.map((s) => actionLabel(s.kind, lang)).join(' → ')})` : ''}
             </p>
           )}
         </Modal>
@@ -525,7 +545,7 @@ export function PoliciesPage() {
               <label htmlFor="policy-edit-action">{t(lang, 'shellAction')}</label>
               <select id="policy-edit-action" data-testid="policy-edit-action"
                 value={editForm.action} onChange={(event) => setEditForm({ ...editForm, action: event.target.value })}>
-                {POLICY_ACTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+                {POLICY_ACTIONS.map((value) => <option key={value} value={value}>{actionLabel(value, lang)}</option>)}
               </select>
             </div>
             <div className="form-group">

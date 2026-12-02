@@ -205,7 +205,7 @@ describe('dedup-ux §4: notifications sent-log', () => {
     expect(table).toHaveTextContent('customer03@example.test')
     fireEvent.change(screen.getByTestId('sent-filter-channel'), { target: { value: 'sms' } })
     await waitFor(() => expect(screen.getByTestId('notifications-table')).not.toHaveTextContent('email'))
-    expect(screen.getByTestId('notifications-table')).toHaveTextContent('sms')
+    expect(screen.getByTestId('notifications-table')).toHaveTextContent('پیامک')
   })
 })
 
@@ -221,7 +221,7 @@ describe('dedup-ux §5: activity history', () => {
   it('filters by text search', async () => {
     await renderWithTable('audit', 'audit-table')
     fireEvent.change(screen.getByTestId('activity-filter-q'), { target: { value: 'policy_toggle' } })
-    await waitFor(() => expect(screen.getByTestId('audit-table')).toHaveTextContent('policy_toggle'))
+    await waitFor(() => expect(screen.getByTestId('audit-table')).toHaveTextContent('تغییر وضعیت سیاست'))
     expect(screen.getByTestId('audit-table')).not.toHaveTextContent('usage collection finished')
   })
 })
@@ -273,7 +273,7 @@ describe('dedup-ux §7: devices CRUD + shells', () => {
     fireEvent.click(screen.getByTestId('device-create-submit'))
     await waitFor(() => expect(screen.getByTestId('device-notice')).toHaveTextContent('دستگاه ایجاد شد'))
     expect(screen.getByTestId('devices-table')).toHaveTextContent('dev-test-01')
-    expect(screen.getByTestId('device-edit-7').closest('tr')).toHaveTextContent('firewall')
+    expect(screen.getByTestId('device-edit-7').closest('tr')).toHaveTextContent('دیوار آتش')
     fireEvent.click(screen.getByTestId('device-shells-7'))
     await waitFor(() => expect(screen.getByTestId('device-shells-modal')).toBeInTheDocument())
     expect(screen.getByTestId('device-shells-content')).toHaveTextContent('AUTODS-THROTTLE')
@@ -337,7 +337,7 @@ describe('dedup-ux §10: policy scoping', () => {
     clickRowWith('Quota-100')
     await waitFor(() => expect(screen.getByTestId('policy-assignments-table')).toBeInTheDocument())
     // Seeded service-level assignment for service 3.
-    expect(screen.getByTestId('policy-assignments-table')).toHaveTextContent('suspend')
+    expect(screen.getByTestId('policy-assignments-table')).toHaveTextContent('تعلیق')
     fireEvent.click(screen.getByTestId('modal-close'))
     // Popups round: closing the policy modal unmounts the assign form —
     // reopen the same policy to continue the assignment flow.
@@ -350,6 +350,6 @@ describe('dedup-ux §10: policy scoping', () => {
     fireEvent.change(screen.getByTestId('effective-service-id'), { target: { value: '3' } })
     fireEvent.click(screen.getByTestId('effective-check'))
     await waitFor(() => expect(screen.getByTestId('policy-effective-action')).toHaveTextContent('سرویس'))
-    expect(screen.getByTestId('policy-effective-action')).toHaveTextContent('suspend')
+    expect(screen.getByTestId('policy-effective-action')).toHaveTextContent('تعلیق')
   })
 })

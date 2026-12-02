@@ -44,7 +44,9 @@ export function ActionLogsPage() {
                       <td>{row.action}</td>
                       <td>{row.device}</td>
                       <td className="key-cell">{row.service}</td>
-                      <td>{row.status}</td>
+                      <td>
+                        {t(lang, row.status === 'ok' ? 'statusOk' : 'failed')}
+                      </td>
                       <td>{formatDateTime(row.created_at, lang)}</td>
                     </tr>
                   ))}

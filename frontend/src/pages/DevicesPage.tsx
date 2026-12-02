@@ -2,10 +2,34 @@ import { apiDelete, apiPost, apiPut } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { t, type Lang, type TranslationKey } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState, useCallback } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
+
+/** User-facing labels for action codes and device roles: the stored
+ * code is never shown raw. Unknown codes fall back to the code
+ * itself so a new backend value still renders. 'iLO' is a brand
+ * (HPE iLO) and stays as-is in both languages. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  notify: 'actionNotify', throttle: 'actionThrottle', suspend: 'actionSuspend',
+  resume: 'actionResume', shell: 'actionShell', block_internet: 'actionBlockInternet',
+  shutdown_interface: 'actionShutdownInterface', custom: 'actionCustom',
+}
+function actionLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = ACTION_LABEL[value]
+  return key ? t(lang, key) : value
+}
+const ROLE_LABEL: Record<string, TranslationKey> = {
+  router: 'roleRouter', switch: 'roleSwitch', firewall: 'roleFirewall', monitor: 'roleMonitor',
+}
+function roleLabel(value: unknown, lang: Lang): string {
+  if (value === 'ilo') return 'iLO'
+  if (typeof value !== 'string' || !value) return '—'
+  const key = ROLE_LABEL[value]
+  return key ? t(lang, key) : value
+}
 
 
 export type DeviceRow = {
@@ -294,7 +318,7 @@ export function DevicesPage() {
                   {devices.map((device) => (
                     <tr key={device.id} onClick={() => openEdit(device)} className="table-row-clickable">
                       <td>{device.hostname}</td>
-                      <td>{device.role}</td>
+                      <td>{roleLabel(device.role, lang)}</td>
                       <td className="key-cell">{device.address}</td>
                       <td>
                         <StatusPill
@@ -362,7 +386,7 @@ export function DevicesPage() {
               <select id="device-create-role" data-testid="device-create-role"
                 value={createForm.role} onChange={(event) => setCreateForm({ ...createForm, role: event.target.value })} required>
                 {DEVICE_ROLES.map((role) => (
-                  <option key={role} value={role}>{role}</option>
+                  <option key={role} value={role}>{roleLabel(role, lang)}</option>
                 ))}
               </select>
             </div>
@@ -475,7 +499,7 @@ export function DevicesPage() {
                   <option value={editForm.role}>{editForm.role}</option>
                 )}
                 {DEVICE_ROLES.map((role) => (
-                  <option key={role} value={role}>{role}</option>
+                  <option key={role} value={role}>{roleLabel(role, lang)}</option>
                 ))}
               </select>
             </div>
@@ -577,7 +601,7 @@ export function DevicesPage() {
               <ul data-testid="device-shells-list" className="stat-list">
                 {shellsList.map((shell) => (
                   <li key={shell.id} className="stat-row">
-                    <span>{shell.name} · {shell.action}</span>
+                    <span>{shell.name} · {actionLabel(shell.action, lang)}</span>
                     <span className="key-cell">{shell.model}</span>
                   </li>
                 ))}
@@ -598,7 +622,7 @@ export function DevicesPage() {
               <ul data-testid="device-action-shells-list" className="stat-list">
                 {actionShells.data.shells.map((row) => (
                   <li key={row.id} className="stat-row">
-                    <span>{row.name} · {row.action}</span>
+                    <span>{row.name} · {actionLabel(row.action, lang)}</span>
                     <span>
                       <button type="button" data-testid={`action-shell-edit-${row.id}`}
                         onClick={() => { setEditingShell(row); setShellForm({ action: row.action, name: row.name, content: row.content }); setShellFormOpen(true) }}
@@ -625,7 +649,7 @@ export function DevicesPage() {
                 <select id="action-shell-action" data-testid="action-shell-action" value={shellForm.action}
                   onChange={(event) => setShellForm({ ...shellForm, action: event.target.value })}>
                   {(['notify', 'throttle', 'suspend', 'resume'] as const).map((a) => (
-                    <option key={a} value={a}>{a}</option>
+                    <option key={a} value={a}>{actionLabel(a, lang)}</option>
                   ))}
                 </select>
               </div>

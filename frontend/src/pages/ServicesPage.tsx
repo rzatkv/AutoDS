@@ -2,7 +2,7 @@ import { apiDelete, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatBytes, t, type Lang } from '../i18n'
+import { formatBytes, t, type Lang, type TranslationKey } from '../i18n'
 import { type ServiceItem, type TrafficBasisResolved } from '../mockData'
 import { usedPercentOf } from '../mockData'
 import { type CustomerRow } from './CustomersPage'
@@ -140,7 +140,7 @@ function normalizeService(row: ServiceItem | BackendServiceRow): ServiceItem {
 export const ADMIN_SERVICE_STATUSES = ['active', 'suspended', 'inactive', 'seized'] as const
 
 /** List label for any service status, including the system states. */
-function statusLabel(status: string, lang: Lang): string {
+export function statusLabel(status: string, lang: Lang): string {
   if (status === 'active') return t(lang, 'active')
   if (status === 'pending') return t(lang, 'pending')
   if (status === 'suspended') return t(lang, 'suspended')
@@ -148,6 +148,20 @@ function statusLabel(status: string, lang: Lang): string {
   if (status === 'seized') return t(lang, 'seized')
   if (status === 'expired') return t(lang, 'expired')
   return status
+}
+
+/** User-facing label for an action code (notify / throttle / …):
+ * the stored code is never shown raw. Unknown codes fall back to
+ * the code itself so a new backend action still renders. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  notify: 'actionNotify', throttle: 'actionThrottle', suspend: 'actionSuspend',
+  resume: 'actionResume', shell: 'actionShell', block_internet: 'actionBlockInternet',
+  shutdown_interface: 'actionShutdownInterface', custom: 'actionCustom',
+}
+function actionLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = ACTION_LABEL[value]
+  return key ? t(lang, key) : value
 }
 
 export function ServicesPage() {
@@ -694,7 +708,7 @@ export function ServicesPage() {
             <select id="service-assign-action" data-testid="service-assign-action" value={assignAction}
               onChange={(event) => setAssignAction(event.target.value)}>
               {(['notify', 'throttle', 'suspend', 'resume'] as const).map((action) => (
-                <option key={action} value={action}>{action}</option>
+                <option key={action} value={action}>{actionLabel(action, lang)}</option>
               ))}
             </select>
           </div>

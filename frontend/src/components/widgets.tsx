@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Bell, ChevronDown, ChevronUp, FileText, Gauge, GripVertical } from 'lucide-react'
-import { formatBytes, formatDate, t } from '../i18n'
+import { formatBytes, formatDate, t, type TranslationKey } from '../i18n'
 import { useApp } from '../context'
 import { apiPut } from '../api'
 import {
@@ -448,6 +448,23 @@ function severityTone(severity: Alert['severity']): string {
   return 'status-inactive'
 }
 
+/** Alert severity codes rendered as UI text must go through i18n —
+ * never the raw code ('info' / 'warning' / 'critical'). Shared by the
+ * alerts widget, the topbar bell (Layout) and the alert modals. */
+export const SEVERITY_LABEL: Record<Alert['severity'], TranslationKey> = {
+  info: 'severityInfo',
+  warning: 'severityWarning',
+  critical: 'severityCritical',
+}
+
+/** Device-type codes rendered as UI text must go through i18n — never
+ * the raw code ('router' / 'switch'). Unknown types fall back to the
+ * raw value so a new backend type still renders. */
+const DEVICE_TYPE_LABEL: Record<string, TranslationKey> = {
+  router: 'deviceTypeRouter',
+  switch: 'deviceTypeSwitch',
+}
+
 export function UsageWidget() {
   const { lang } = useApp()
   const { data } = useLiveQuery<UsageSummary>('/usage/summary', {
@@ -512,7 +529,7 @@ export function AlertsWidget() {
                 onClick={() => setSelected(alert)}
               >
                 <span>{alert.threshold_percent}% · {alert.service_public_id}</span>
-                <span className={`status-pill ${severityTone(alert.severity)}`}>{alert.severity}</span>
+                <span className={`status-pill ${severityTone(alert.severity)}`}>{t(lang, SEVERITY_LABEL[alert.severity])}</span>
               </button>
             </li>
           ))}
@@ -660,7 +677,7 @@ export function ActiveDevicesWidget() {
                 className="service-status-row service-status-row-btn"
                 onClick={() => navigate('devices')}>
                 <span>{device.name}</span>
-                <span>{device.type}</span>
+                <span>{DEVICE_TYPE_LABEL[device.type] ? t(lang, DEVICE_TYPE_LABEL[device.type]) : device.type}</span>
                 <span className="key-cell">{device.ip}</span>
                 <StatusPill status="active" label={t(lang, 'active')} />
               </button>
@@ -716,6 +733,7 @@ export function HourlyTrafficWidget() {
         type="bar"
         height={150}
         testId="hourly-traffic-chart"
+        lang={lang}
         formatValue={(value) => formatBytes(value, lang)}
       />
     </Card>
@@ -732,6 +750,7 @@ export function UsageChart({ rows, testId }: { rows: ChartRow[]; testId?: string
       data={rows.map((row) => ({ label: row.period, value: row.bytes_total }))}
       type="bar"
       testId={testId || 'usage-chart'}
+      lang={lang}
       formatValue={(value) => formatBytes(value, lang)}
     />
   )

@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { t, type Lang } from '../i18n'
 
 export type ChartPoint = { label: string; value: number }
 export type ChartType = 'line' | 'area' | 'bar'
@@ -9,13 +10,22 @@ export type ChartType = 'line' | 'area' | 'bar'
  * tooltip via <title>, gradient area fill (accent 0.35 -> 0.02).
  * Every plotted point carries data-testid="chart-point".
  */
-export function Chart({ data, type = 'line', height = 200, testId, formatValue }: {
+export function Chart({ data, type = 'line', height = 200, testId, formatValue, lang }: {
   data: ChartPoint[]
   type?: ChartType
   height?: number
   testId?: string
   formatValue?: (value: number) => string
+  // Language for the svg aria-label. Callers inside the app pass the
+  // AppProvider lang; standalone renders (tests) fall back to the
+  // stored language, then fa — the chart must never call useApp()
+  // because it is also rendered outside AppProvider.
+  lang?: Lang
 }) {
+  const resolvedLang: Lang = lang
+    ?? (typeof window !== 'undefined'
+      ? ((window.localStorage.getItem('autods.lang') as Lang | null) ?? 'fa')
+      : 'fa')
   const gradientId = useId()
   const width = 560
   // Margins sized for full axis labels in every theme/locale:
@@ -84,7 +94,7 @@ export function Chart({ data, type = 'line', height = 200, testId, formatValue }
         viewBox={`0 0 ${width} ${height}`}
         className="chart-svg"
         preserveAspectRatio="none"
-        aria-label="chart"
+        aria-label={t(resolvedLang, 'chartAriaLabel')}
         // Force LTR text layout inside the chart regardless of the
         // page direction: text-anchor start/end resolve against the
         // inline direction, and in RTL "end" flips to the left side,

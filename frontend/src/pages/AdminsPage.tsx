@@ -131,7 +131,7 @@ function AdminFormModal({ lang, admin, roles, onClose, onSaved }: {
                   className={`chip${active ? ' active' : ''}`}
                   onClick={() => toggleRole(role.code)}
                 >
-                  {role.name_en}
+                  {lang === 'fa' ? (role.name_fa || role.name_en) : (role.name_en || role.name_fa)}
                 </button>
               )
             })}
@@ -158,6 +158,18 @@ export function AdminsPage() {
   const [formAdmin, setFormAdmin] = useState<AdminRow | null | undefined>(undefined)
   const [deleteTarget, setDeleteTarget] = useState<AdminRow | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  // Role codes (e.g. 'super_admin') shown as the role's localized
+  // name from /roles; unknown codes fall back to the raw code.
+  function roleLabel(value: string): string {
+    const roles = rolesQuery.data.roles ?? []
+    return value.split(',').map((part) => {
+      const code = part.trim()
+      const found = roles.find((role) => role.code === code)
+      if (!found) return code
+      return lang === 'fa' ? (found.name_fa || found.name_en) : (found.name_en || found.name_fa)
+    }).join(', ')
+  }
 
   async function remove(admin: AdminRow) {
     try {
@@ -211,12 +223,12 @@ export function AdminsPage() {
                       onClick={() => setSelected({
                         id: row.id, username: row.username,
                         email: row.email ?? '', full_name: row.full_name ?? '',
-                        role: roleOf(row), is_active: row.is_active ?? true,
+                        role: roleLabel(roleOf(row)), is_active: row.is_active ?? true,
                       })}
                       className="table-row-clickable"
                     >
                       <td>{row.username}</td>
-                      <td>{roleOf(row)}</td>
+                      <td>{roleLabel(roleOf(row))}</td>
                       <td>{row.is_active === false ? t(lang, 'inactive') : t(lang, 'active')}</td>
                       <td>
                         <button

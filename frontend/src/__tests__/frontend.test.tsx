@@ -536,13 +536,13 @@ describe('new wireframe pages', () => {
 
   it('renders the audit log page', async () => {
     await renderWithTable('audit', 'audit-table')
-    expect(screen.getByText('policy_toggle')).toBeInTheDocument()
+    expect(screen.getByText('تغییر وضعیت سیاست')).toBeInTheDocument()
   })
 
   it('renders the merged activity history page (audit + system log)', async () => {
     await renderWithTable('audit', 'audit-table')
     expect(screen.getByText('usage collection finished')).toBeInTheDocument()
-    expect(screen.getByText('policy_toggle')).toBeInTheDocument()
+    expect(screen.getByText('تغییر وضعیت سیاست')).toBeInTheDocument()
   })
 
   it('shows the new pages in the main navigation', () => {
@@ -607,7 +607,7 @@ describe('demo mode', () => {
     fireEvent.click(screen.getByTestId('profile-menu-profile'))
     expect(screen.getByTestId('profile-card')).toHaveTextContent('demo')
     expect(screen.getByTestId('profile-card')).toHaveTextContent('demo@autods.local')
-    expect(screen.getByTestId('profile-card')).toHaveTextContent('super_admin')
+    expect(screen.getByTestId('profile-card')).toHaveTextContent('مدیر ارشد')
   })
 
   it('non-demo login has no demo button, hint or badge', () => {

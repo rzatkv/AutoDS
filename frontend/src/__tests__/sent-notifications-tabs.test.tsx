@@ -24,8 +24,8 @@ describe('sent-notifications tabs round (user, 2026-12-01)', () => {
   it('shows one tab per channel with its own table, email first', async () => {
     await renderWithTable('sent-notifications', 'sent-notifications-list')
     await waitFor(() => expect(screen.getByTestId('sent-tab-email')).toBeInTheDocument())
-    expect(screen.getByTestId('sent-tab-email')).toHaveTextContent('email · 5')
-    expect(screen.getByTestId('sent-tab-sms')).toHaveTextContent('sms · 3')
+    expect(screen.getByTestId('sent-tab-email')).toHaveTextContent('رایانامه · 5')
+    expect(screen.getByTestId('sent-tab-sms')).toHaveTextContent('پیامک · 3')
     // Only the active tab's table is rendered — no stacked tables.
     expect(screen.getByTestId('sent-notifications-table-email')).toBeInTheDocument()
     expect(screen.queryByTestId('sent-notifications-table-sms')).not.toBeInTheDocument()

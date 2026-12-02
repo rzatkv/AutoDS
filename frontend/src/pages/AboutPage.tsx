@@ -121,11 +121,7 @@ export function AboutPage() {
           <section className="about-card glass-card">
             <h2>{t(lang, 'aboutCredits')}</h2>
             <p className="about-credit" data-testid="about-credit">
-              {lang === 'fa' ? (
-                <>ساخته شده با <Heart size={14} aria-hidden="true" fill="currentColor" /> توسط <a href={AUTHOR_URL} target="_blank" rel="noopener noreferrer">Reza Karimi</a></>
-              ) : (
-                <>Built with <Heart size={14} aria-hidden="true" fill="currentColor" /> by <a href={AUTHOR_URL} target="_blank" rel="noopener noreferrer">Reza Karimi</a></>
-              )}
+              {t(lang, 'aboutBuiltWith')} <Heart size={14} aria-hidden="true" fill="currentColor" /> {t(lang, 'aboutBuiltBy')} <a href={AUTHOR_URL} target="_blank" rel="noopener noreferrer">Reza Karimi</a>
             </p>
             <p>{t(lang, 'aboutCreditsNote')}</p>
           </section>

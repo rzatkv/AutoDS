@@ -95,7 +95,7 @@ describe('LMP parity: profile page (LMP Profile.js)', () => {
     // Same data as the old stat-list, now as profile-form fields.
     const username = screen.getByDisplayValue('demo')
     const email = screen.getByDisplayValue('demo@autods.local')
-    const role = screen.getByDisplayValue('super_admin')
+    const role = screen.getByDisplayValue('مدیر ارشد')
     const language = screen.getByDisplayValue('FA')
     for (const input of [username, email, role, language]) {
       expect(input).toHaveAttribute('readOnly')

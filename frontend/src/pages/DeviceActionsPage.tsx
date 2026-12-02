@@ -2,10 +2,24 @@ import { apiDelete, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { t, type Lang, type TranslationKey } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
+
+/** User-facing label for an action code (notify / throttle / …):
+ * the stored code is never shown raw. Unknown codes fall back to
+ * the code itself so a new backend action still renders. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  notify: 'actionNotify', throttle: 'actionThrottle', suspend: 'actionSuspend',
+  resume: 'actionResume', shell: 'actionShell', block_internet: 'actionBlockInternet',
+  shutdown_interface: 'actionShutdownInterface', custom: 'actionCustom',
+}
+function actionLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = ACTION_LABEL[value]
+  return key ? t(lang, key) : value
+}
 
 type PolicyRow = {
   id: number; name: string; action: string; quota_percent_trigger: number
@@ -167,7 +181,7 @@ export function DeviceActionsPage() {
   const q = search.trim().toLowerCase()
   function visible(rows: ActionListRow[]): ActionListRow[] {
     return rows.filter((row) => {
-      const haystack = [row.name, row.action, row.model, row.threshold, t(lang, row.active ? 'active' : 'inactive')].join(' ').toLowerCase()
+      const haystack = [row.name, row.action, actionLabel(row.action, lang), row.model, row.threshold, t(lang, row.active ? 'active' : 'inactive')].join(' ').toLowerCase()
       return (!q || haystack.includes(q))
         && (!action || row.action === action)
         && (!status || (status === 'active') === row.active)
@@ -272,7 +286,7 @@ export function DeviceActionsPage() {
             aria-label={t(lang, 'shellAction')}>
             <option value="">{t(lang, 'all')}</option>
             {actions.map((value) => (
-              <option key={value} value={value}>{value}</option>
+              <option key={value} value={value}>{actionLabel(value, lang)}</option>
             ))}
           </select>
           <select data-testid="device-actions-filter-status" value={status}
@@ -318,7 +332,7 @@ export function DeviceActionsPage() {
                       data-testid={`template-action-tab-${value}`}
                       className={`docs-tab${templateActionTab === value ? ' active' : ''}`}
                       onClick={() => setTemplateActionTab(value)}>
-                      {value} · {templateRows.filter((row) => row.action === value).length}
+                      {actionLabel(value, lang)} · {templateRows.filter((row) => row.action === value).length}
                     </button>
                   ))}
                 </div>
@@ -341,7 +355,7 @@ export function DeviceActionsPage() {
                       {rows.map((row) => (
                         <tr key={row.id}>
                           <td>{row.name}</td>
-                          <td>{row.action}</td>
+                          <td>{actionLabel(row.action, lang)}</td>
                           <td>{row.threshold}</td>
                           <td>{t(lang, row.active ? 'active' : 'inactive')}</td>
                           <td>
@@ -371,7 +385,7 @@ export function DeviceActionsPage() {
                         <tr key={row.id}>
                           <td>{row.name}</td>
                           <td>{row.model}</td>
-                          <td>{row.action}</td>
+                          <td>{actionLabel(row.action, lang)}</td>
                           <td>{t(lang, row.active ? 'active' : 'inactive')}</td>
                           <td>
                             <button type="button" data-testid={`device-actions-template-manage-${row.id}`}
@@ -415,7 +429,7 @@ export function DeviceActionsPage() {
               <label htmlFor="device-actions-policy-create-action">{t(lang, 'shellAction')}</label>
               <select id="device-actions-policy-create-action" data-testid="device-actions-policy-create-action"
                 value={policyForm.action} onChange={(event) => setPolicyForm({ ...policyForm, action: event.target.value })}>
-                {POLICY_ACTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+                {POLICY_ACTIONS.map((value) => <option key={value} value={value}>{actionLabel(value, lang)}</option>)}
               </select>
             </div>
             <div className="form-group">
@@ -485,7 +499,7 @@ export function DeviceActionsPage() {
               <label htmlFor="device-actions-template-create-action">{t(lang, 'action')}</label>
               <select id="device-actions-template-create-action" data-testid="device-actions-template-create-action"
                 value={templateForm.action} onChange={(event) => setTemplateForm({ ...templateForm, action: event.target.value })}>
-                {TEMPLATE_ACTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+                {TEMPLATE_ACTIONS.map((value) => <option key={value} value={value}>{actionLabel(value, lang)}</option>)}
               </select>
             </div>
             <div className="form-group">
@@ -544,7 +558,7 @@ export function DeviceActionsPage() {
               <label htmlFor="device-actions-policy-manage-action">{t(lang, 'shellAction')}</label>
               <select id="device-actions-policy-manage-action" data-testid="device-actions-policy-manage-action"
                 value={managePolicyForm.action} onChange={(event) => setManagePolicyForm({ ...managePolicyForm, action: event.target.value })}>
-                {POLICY_ACTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+                {POLICY_ACTIONS.map((value) => <option key={value} value={value}>{actionLabel(value, lang)}</option>)}
               </select>
             </div>
             <div className="form-group">
@@ -634,7 +648,7 @@ export function DeviceActionsPage() {
               <label htmlFor="device-actions-template-manage-action">{t(lang, 'action')}</label>
               <select id="device-actions-template-manage-action" data-testid="device-actions-template-manage-action"
                 value={manageTemplateForm.action} onChange={(event) => setManageTemplateForm({ ...manageTemplateForm, action: event.target.value })}>
-                {TEMPLATE_ACTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+                {TEMPLATE_ACTIONS.map((value) => <option key={value} value={value}>{actionLabel(value, lang)}</option>)}
               </select>
             </div>
             <div className="form-group">

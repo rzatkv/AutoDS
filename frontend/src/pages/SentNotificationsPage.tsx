@@ -1,8 +1,20 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTime, t } from '../i18n'
+import { formatDateTime, t, type Lang, type TranslationKey } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
+
+/** User-facing label for a channel code (email / sms / …): the
+ * stored code is never shown raw. Unknown codes fall back to the
+ * code itself so a new backend channel still renders. */
+const CHANNEL_LABEL: Record<string, TranslationKey> = {
+  email: 'channelEmail', sms: 'channelSms', telegram: 'channelTelegram', webhook: 'channelWebhook',
+}
+function channelLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = CHANNEL_LABEL[value]
+  return key ? t(lang, key) : value
+}
 
 type SentRow = {
   id: number; server: string; owner: string; channel: string; time: string; status: string
@@ -41,7 +53,7 @@ export function SentNotificationsPage() {
   // service/owner/status/date, plus a date range on the sent date.
   const q = search.trim().toLowerCase()
   const rows = (byChannel.get(channel) ?? []).filter((row) => {
-    const haystack = [row.server, row.owner, row.channel, row.status, formatDateTime(row.time, lang)].join(' ').toLowerCase()
+    const haystack = [row.server, row.owner, row.channel, channelLabel(row.channel, lang), row.status, formatDateTime(row.time, lang)].join(' ').toLowerCase()
     const day = row.time.slice(0, 10)
     return (!q || haystack.includes(q))
       && (!from || day >= from)
@@ -85,7 +97,7 @@ export function SentNotificationsPage() {
                     data-testid={`sent-tab-${ch}`}
                     className={`docs-tab${channel === ch ? ' active' : ''}`}
                     onClick={() => setActiveChannel(ch)}>
-                    {ch} · {(byChannel.get(ch) ?? []).length}
+                    {channelLabel(ch, lang)} · {(byChannel.get(ch) ?? []).length}
                   </button>
                 ))}
               </div>
@@ -108,7 +120,7 @@ export function SentNotificationsPage() {
                         <tr key={row.id}>
                           <td className="key-cell">{row.server}</td>
                           <td className="key-cell">{row.owner}</td>
-                          <td>{row.channel}</td>
+                          <td>{channelLabel(row.channel, lang)}</td>
                           <td>{formatDateTime(row.time, lang)}</td>
                           <td>{t(lang, row.status === 'sent' ? 'sent' : 'failed')}</td>
                         </tr>

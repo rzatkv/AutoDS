@@ -1540,7 +1540,7 @@ function LanguagesSection({ lang }: { lang: Lang }) {
                       <div className="row-title">{language.name} · {language.code}</div>
                       <div className="row-sub">
                         {builtin ? t(lang, 'builtIn') : t(lang, 'customLanguage')}
-                        {' · '}{language.direction}
+                        {' · '}{language.direction === 'rtl' ? t(lang, 'directionRtl') : t(lang, 'directionLtr')}
                       </div>
                     </div>
                     <span data-testid={`language-missing-${language.code}`} className={`missing-keys${missing > 0 ? ' warn' : ''}`}>

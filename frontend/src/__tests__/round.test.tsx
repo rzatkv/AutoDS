@@ -48,7 +48,7 @@ describe('round: NfSen servers (routers live on Devices)', () => {
     window.location.hash = '#/devices'
     await waitFor(() => expect(screen.getByTestId('devices-table')).toBeInTheDocument())
     expect(screen.getByTestId('devices-table')).toHaveTextContent('srv-01')
-    expect(screen.getByTestId('devices-table')).toHaveTextContent('router')
+    expect(screen.getByTestId('devices-table')).toHaveTextContent('روتر')
   })
 
   it('adds a router (device) from the Devices page', async () => {
@@ -110,16 +110,16 @@ describe('round: exhaustion actions (policy steps)', () => {
     fireEvent.click(screen.getByText('Quota-100'))
     await waitFor(() => expect(screen.getByTestId('policy-steps-table')).toBeInTheDocument())
     const table = screen.getByTestId('policy-steps-table')
-    expect(table).toHaveTextContent('notify')
-    expect(table).toHaveTextContent('shell')
-    expect(table).toHaveTextContent('suspend')
+    expect(table).toHaveTextContent('اطلاع‌رسانی')
+    expect(table).toHaveTextContent('شل')
+    expect(table).toHaveTextContent('تعلیق')
     // Add a throttle step at the end.
     fireEvent.change(screen.getByTestId('step-kind'), { target: { value: 'throttle' } })
     fireEvent.click(screen.getByTestId('step-add'))
-    await waitFor(() => expect(screen.getByTestId('policy-steps-table')).toHaveTextContent('throttle'))
+    await waitFor(() => expect(screen.getByTestId('policy-steps-table')).toHaveTextContent('محدودیت'))
     // Delete the suspend step.
     fireEvent.click(screen.getByTestId('step-delete-7'))
-    await waitFor(() => expect(screen.getByTestId('policy-steps-table')).not.toHaveTextContent('suspend'))
+    await waitFor(() => expect(screen.getByTestId('policy-steps-table')).not.toHaveTextContent('تعلیق'))
   })
 })
 

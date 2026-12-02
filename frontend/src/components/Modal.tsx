@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { useApp } from '../context'
 import { formatBytes, t } from '../i18n'
 import { usedPercentOf, type Alert, type ServiceItem } from '../mockData'
-import { StatusPill } from './widgets'
+import { SEVERITY_LABEL, StatusPill } from './widgets'
 
 /**
  * Shared animated glass modal: fade + scale-in panel on a
@@ -158,7 +158,7 @@ export function AlertDetailModal({ alert, onClose }: {
         </div>
         <div className="stat-row">
           <dt>{t(lang, 'severity')}</dt>
-          <dd><span className={`status-pill ${tone}`}>{alert.severity}</span></dd>
+          <dd><span className={`status-pill ${tone}`}>{t(lang, SEVERITY_LABEL[alert.severity])}</span></dd>
         </div>
         {alert.service_public_id && (
           <div className="stat-row">
@@ -282,7 +282,7 @@ export function AlertsListModal({ alerts, onClose, onSelect }: {
                 onClick={() => onSelect(alert)}
               >
                 <span>{alert.threshold_percent}% · {alert.service_public_id}</span>
-                <span className={`status-pill ${alert.severity === 'critical' ? 'status-expired' : alert.severity === 'warning' ? 'status-revoked' : 'status-inactive'}`}>{alert.severity}</span>
+                <span className={`status-pill ${alert.severity === 'critical' ? 'status-expired' : alert.severity === 'warning' ? 'status-revoked' : 'status-inactive'}`}>{t(lang, SEVERITY_LABEL[alert.severity])}</span>
               </button>
             </li>
           ))}

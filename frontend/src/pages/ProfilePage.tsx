@@ -2,8 +2,17 @@ import { ChangePasswordSection } from '../components/ChangePasswordSection'
 import { ConnectedAccountsSection } from '../components/ConnectedAccountsSection'
 import { TwoFactorSection } from '../components/TwoFactorSection'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { t, type TranslationKey } from '../i18n'
 import { PageIntro } from './shared'
+
+/** Role codes (e.g. 'super_admin') shown as translated labels;
+ * genuinely unknown codes fall back to the raw value. */
+const ROLE_LABEL: Record<string, TranslationKey> = {
+  super_admin: 'roleSuperAdmin',
+  operator: 'roleOperator',
+  viewer: 'roleViewer',
+  client: 'roleClient',
+}
 
 
 export function ProfilePage() {
@@ -15,6 +24,8 @@ export function ProfilePage() {
   // data as before, presented the same way. Two-factor authentication
   // (TOTP authenticator app) lives in the section below.
   const name = user?.username || '—'
+  const roleKey = user?.role ? ROLE_LABEL[user.role] : undefined
+  const roleLabel = roleKey ? t(lang, roleKey) : (user?.role ?? '')
   const initials = name
     .split(/[@\s._-]+/)
     .filter(Boolean)
@@ -34,7 +45,7 @@ export function ProfilePage() {
               </span>
               <div className="avatar-name">
                 <span className="avatar-name-text">{name}</span>
-                {user?.role && <span className="badge badge-accent">{user.role}</span>}
+                {user?.role && <span className="badge badge-accent">{roleLabel}</span>}
                 {user?.email && <span className="avatar-email">{user.email}</span>}
               </div>
             </div>
@@ -44,7 +55,7 @@ export function ProfilePage() {
               <label className="field-label" htmlFor="profile-email">{t(lang, 'email')}</label>
               <input id="profile-email" type="email" value={user?.email || ''} readOnly />
               <label className="field-label" htmlFor="profile-role">{t(lang, 'role')}</label>
-              <input id="profile-role" type="text" value={user?.role || ''} readOnly />
+              <input id="profile-role" type="text" value={roleLabel} readOnly />
               <label className="field-label" htmlFor="profile-language">{t(lang, 'language')}</label>
               <input id="profile-language" type="text" value={lang.toUpperCase()} readOnly />
             </form>

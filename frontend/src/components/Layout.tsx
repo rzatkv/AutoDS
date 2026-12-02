@@ -10,7 +10,7 @@ import {
   THEME_CHANGE_EVENT, applyThemeFull, initialCustom, initialMode,
   initialPreset, initialTheme, resolveMode, type Theme, type ThemeMode,
 } from '../theme'
-import { useLiveQuery } from './widgets'
+import { SEVERITY_LABEL, useLiveQuery } from './widgets'
 import { AlertDetailModal } from './Modal'
 import { CalendarButton } from './CalendarPopover'
 import type { Alert, ServiceItem } from '../mockData'
@@ -541,7 +541,7 @@ export function NotificationsBell() {
                       <span className="notif-title">
                         {alert.threshold_percent}% · {alert.service_public_id}
                       </span>
-                      <span className="notif-message">{alert.severity}</span>
+                      <span className="notif-message">{t(lang, SEVERITY_LABEL[alert.severity])}</span>
                       <span className="notif-time">
                         {new Date(alert.triggered_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}
                       </span>

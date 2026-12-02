@@ -1,7 +1,7 @@
 import { RowDetailModal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTime, t } from '../i18n'
+import { formatDateTime, t, type Lang, type TranslationKey } from '../i18n'
 import { type Row } from './shared'
 import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -9,6 +9,20 @@ import { useState } from 'react'
 
 export type SentNotification = {
   id: number; server: string; owner: string; channel: string; time: string; status: string
+}
+
+/** Channel codes (email/sms/telegram/webhook) shown as translated
+ * labels; genuinely unknown codes fall back to the raw value. */
+const CHANNEL_LABEL: Record<string, TranslationKey> = {
+  email: 'channelEmail',
+  sms: 'channelSms',
+  telegram: 'channelTelegram',
+  webhook: 'channelWebhook',
+}
+
+function channelLabel(channel: string, lang: Lang): string {
+  const key = CHANNEL_LABEL[channel]
+  return key ? t(lang, key) : channel
 }
 
 /** Normalize one sent-log row: the demo mock returns
@@ -59,8 +73,7 @@ export function NotificationsPage() {
   const rows: Row[] = items.map((item) => ({
     [t(lang, 'filterServer')]: item.server,
     [t(lang, 'owner')]: item.owner,
-    [t(lang, 'channel')]: item.channel,
-    // Raw ISO time and untranslated status showed up verbatim.
+    [t(lang, 'channel')]: channelLabel(item.channel, lang),
     [t(lang, 'sentAt')]: formatDateTime(item.time, lang),
     [t(lang, 'status')]: t(lang, item.status === 'sent' ? 'sent' : 'failed'),
   }))
@@ -82,8 +95,8 @@ export function NotificationsPage() {
           <select id="sent-channel" data-testid="sent-filter-channel" value={channel}
             onChange={(event) => setChannel(event.target.value)}>
             <option value="">{t(lang, 'all')}</option>
-            <option value="email">email</option>
-            <option value="sms">sms</option>
+            <option value="email">{t(lang, 'channelEmail')}</option>
+            <option value="sms">{t(lang, 'channelSms')}</option>
           </select>
           <label className="settings-meta" htmlFor="sent-status">{t(lang, 'filterStatus')}</label>
           <select id="sent-status" data-testid="sent-filter-status" value={status}

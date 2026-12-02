@@ -1,10 +1,27 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDate, t } from '../i18n'
+import { formatDate, t, type Lang, type TranslationKey } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
 const LOG_CATEGORIES = ['purchases', 'usage', 'shape', 'wallet', 'actions', 'errors', 'webhook'] as const
+
+/** Log category codes shown as translated labels in the filter and
+ * the table; genuinely unknown codes fall back to the raw value. */
+const LOG_CATEGORY_LABEL: Record<string, TranslationKey> = {
+  purchases: 'logCategoryPurchases',
+  usage: 'logCategoryUsage',
+  shape: 'logCategoryShape',
+  wallet: 'logCategoryWallet',
+  actions: 'logCategoryActions',
+  errors: 'logCategoryErrors',
+  webhook: 'logCategoryWebhook',
+}
+
+function logCategoryLabel(category: string, lang: Lang): string {
+  const key = LOG_CATEGORY_LABEL[category]
+  return key ? t(lang, key) : category
+}
 
 /** Downloads page (widgets round): the WHMCS module ZIP, built at
  * build time from ~/workspace/autods/modules/whmcs into
@@ -50,7 +67,7 @@ export function DownloadsPage() {
             aria-label={t(lang, 'logCategory')}>
             <option value="">{t(lang, 'all')}</option>
             {LOG_CATEGORIES.map((category) => (
-              <option key={category} value={category}>{category}</option>
+              <option key={category} value={category}>{logCategoryLabel(category, lang)}</option>
             ))}
           </select>
         </div>
@@ -81,7 +98,7 @@ export function DownloadsPage() {
                           wraps there, and long unbroken tokens
                           (service ids) break inside it instead of
                           forcing the table wider. */}
-                      <td data-testid={`module-log-category-${row.category}`} style={{ whiteSpace: 'nowrap' }}>{row.category}</td>
+                      <td data-testid={`module-log-category-${row.category}`} style={{ whiteSpace: 'nowrap' }}>{logCategoryLabel(row.category, lang)}</td>
                       <td style={{ overflowWrap: 'anywhere' }}>{row.message}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>{formatDate(row.created_at)}</td>
                     </tr>

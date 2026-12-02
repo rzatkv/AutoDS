@@ -2,7 +2,7 @@ import { apiDelete, apiPost, apiPut } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { t, type Lang, type TranslationKey } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { basisLabel } from './ServicesPage'
 import { useState } from 'react'
@@ -15,6 +15,20 @@ type GroupRow = {
 }
 
 const ACTION_TYPES = ['notify', 'throttle', 'suspend', 'resume'] as const
+
+/** User-facing label for an action code (notify / throttle / …):
+ * the stored code is never shown raw. Unknown codes fall back to
+ * the code itself so a new backend action still renders. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  notify: 'actionNotify', throttle: 'actionThrottle', suspend: 'actionSuspend',
+  resume: 'actionResume', shell: 'actionShell', block_internet: 'actionBlockInternet',
+  shutdown_interface: 'actionShutdownInterface', custom: 'actionCustom',
+}
+function actionLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = ACTION_LABEL[value]
+  return key ? t(lang, key) : value
+}
 
 type GroupForm = { name: string; description: string; action_type: string; traffic_basis: 'download' | 'upload' | 'both' }
 
@@ -96,7 +110,7 @@ export function CustomerGroupsPage() {
                     <tr key={group.id}>
                       <td>{group.name}</td>
                       <td>{group.description}</td>
-                      <td>{group.action_type}</td>
+                      <td>{actionLabel(group.action_type, lang)}</td>
                       <td data-testid={`customer-group-basis-${group.id}`}>{basisLabel(group.traffic_basis ?? 'both', lang)}</td>
                       <td>{group.member_count}</td>
                       <td className="actions-cell">
@@ -133,7 +147,7 @@ export function CustomerGroupsPage() {
               <select id="customer-group-action" data-testid="customer-group-action" value={form.action_type}
                 onChange={(event) => setForm({ ...form, action_type: event.target.value })}>
                 {ACTION_TYPES.map((action) => (
-                  <option key={action} value={action}>{action}</option>
+                  <option key={action} value={action}>{actionLabel(action, lang)}</option>
                 ))}
               </select>
             </div>

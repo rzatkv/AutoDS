@@ -1,7 +1,7 @@
 import { RowDetailModal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTime, t } from '../i18n'
+import { formatDateTime, t, type Lang, type TranslationKey } from '../i18n'
 import { type Row } from './shared'
 import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -9,6 +9,37 @@ import { useState } from 'react'
 
 export type ActivityItem = {
   id: string; type: string; user: string; action: string; target: string; time: string
+}
+
+/** Type codes (audit/system) shown as translated labels; genuinely
+ * unknown codes fall back to the raw value. */
+const TYPE_LABEL: Record<string, TranslationKey> = {
+  audit: 'activityTypeAudit',
+  system: 'activityTypeSystem',
+}
+
+/** Action codes (audit actions + system-log levels) shown as
+ * translated labels; genuinely unknown codes fall back to the raw
+ * value. The target/message column stays raw: it is free-form
+ * backend/system log prose, not a code. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  login: 'auditActionLogin',
+  logout: 'auditActionLogout',
+  policy_toggle: 'auditActionPolicyToggle',
+  policy_create: 'auditActionPolicyCreate',
+  dry_run: 'auditActionDryRun',
+  service_create: 'auditActionServiceCreate',
+  template_approve: 'auditActionTemplateApprove',
+  notification_send: 'auditActionNotificationSend',
+  settings_update: 'auditActionSettingsUpdate',
+  info: 'logLevelInfo',
+  warning: 'logLevelWarning',
+  error: 'logLevelError',
+}
+
+function codeLabel(value: string, labels: Record<string, TranslationKey>, lang: Lang): string {
+  const key = labels[value]
+  return key ? t(lang, key) : value
 }
 
 /** Normalize one activity row: the demo mock returns
@@ -61,9 +92,11 @@ export function AuditLogPage() {
       : normalizeActivity(item as Record<string, unknown>),
   ).filter((item) => !userLower || /^\d+$/.test(user.trim()) || item.user.toLowerCase().includes(userLower))
   const rows: Row[] = items.map((item) => ({
-    [t(lang, 'filterType')]: item.type,
-    [t(lang, 'filterUser')]: item.user,
-    [t(lang, 'action')]: item.action,
+    [t(lang, 'filterType')]: codeLabel(item.type, TYPE_LABEL, lang),
+    // 'system' is the sentinel for a system (non-human) actor, not a
+    // username — translate it like the other code values.
+    [t(lang, 'filterUser')]: item.user === 'system' ? t(lang, 'auditUserSystem') : item.user,
+    [t(lang, 'action')]: codeLabel(item.action, ACTION_LABEL, lang),
     [t(lang, 'message')]: item.target,
     // Raw ISO timestamps showed up verbatim in the table; localize.
     [t(lang, 'time')]: formatDateTime(item.time, lang),
@@ -77,8 +110,8 @@ export function AuditLogPage() {
           <select id="activity-type" data-testid="activity-filter-type" value={type}
             onChange={(event) => setType(event.target.value)}>
             <option value="">{t(lang, 'all')}</option>
-            <option value="audit">audit</option>
-            <option value="system">system</option>
+            <option value="audit">{t(lang, 'activityTypeAudit')}</option>
+            <option value="system">{t(lang, 'activityTypeSystem')}</option>
           </select>
           <label className="settings-meta" htmlFor="activity-user">{t(lang, 'filterUser')}</label>
           <input id="activity-user" data-testid="activity-filter-user" value={user}

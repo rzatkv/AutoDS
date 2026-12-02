@@ -2,7 +2,7 @@ import { apiDelete, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { t, type Lang, type TranslationKey } from '../i18n'
 import { type CommandTemplate } from '../mockData'
 import {
   extractForbiddenKeywords,
@@ -14,6 +14,20 @@ import {
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
+
+/** User-facing label for an action code (notify / throttle / …):
+ * the stored code is never shown raw. Unknown codes fall back to
+ * the code itself so a new backend action still renders. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  notify: 'actionNotify', throttle: 'actionThrottle', suspend: 'actionSuspend',
+  resume: 'actionResume', shell: 'actionShell', block_internet: 'actionBlockInternet',
+  shutdown_interface: 'actionShutdownInterface', custom: 'actionCustom',
+}
+function actionLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = ACTION_LABEL[value]
+  return key ? t(lang, key) : value
+}
 
 
 /** Popup form, four fields in exactly this order (2026-12-02 redesign):
@@ -215,7 +229,7 @@ export function TemplatesPage() {
     const keywords = findForbiddenKeywords(createForm.content)
     if (keywords.length > 0) {
       rejectSave(setCreateFormError, setCreateFlagged,
-        `forbidden keyword in template body: ${keywords.join(', ')}`, createForm.content)
+        `${t(lang, 'templateForbiddenKeyword')}: ${keywords.join(', ')}`, createForm.content)
       return
     }
     setCreateFormError(null)
@@ -239,7 +253,7 @@ export function TemplatesPage() {
     const keywords = findForbiddenKeywords(editForm.content)
     if (keywords.length > 0) {
       rejectSave(setEditFormError, setEditFlagged,
-        `forbidden keyword in template body: ${keywords.join(', ')}`, editForm.content)
+        `${t(lang, 'templateForbiddenKeyword')}: ${keywords.join(', ')}`, editForm.content)
       return
     }
     setEditFormError(null)
@@ -366,7 +380,7 @@ export function TemplatesPage() {
                       className="table-row-clickable">
                       <td>{template.name}</td>
                       <td>{template.model}</td>
-                      <td>{template.action}</td>
+                      <td>{actionLabel(template.action, lang)}</td>
                       <td>{template.purpose}</td>
                       <td>
                         <StatusPill

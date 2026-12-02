@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { t, type TranslationKey } from '../i18n'
 import {
   DEFAULT_CUSTOM,
   THEME_CHANGE_EVENT,
@@ -21,8 +21,16 @@ const CUSTOM_FIELDS: Array<{ key: keyof CustomTheme; labelKey: 'customAccent' | 
   { key: 'surface', labelKey: 'customSurface' },
 ]
 
-function presetLabel(id: string): string {
-  return id.charAt(0).toUpperCase() + id.slice(1)
+/** Preset ids are theme names, not UI copy: rendered through i18n so
+ * the picker shows no raw English in the Persian UI. Unknown future
+ * presets fall back to the raw id. */
+const PRESET_LABEL: Record<string, TranslationKey> = {
+  default: 'themePresetDefault',
+  ocean: 'themePresetOcean',
+  forest: 'themePresetForest',
+  sunset: 'themePresetSunset',
+  graphite: 'themePresetGraphite',
+  rose: 'themePresetRose',
 }
 
 /**
@@ -123,7 +131,7 @@ export function ThemePicker() {
               className="theme-preset-swatch"
               style={{ background: p.light.gradient }}
             />
-            <span className="theme-preset-name">{presetLabel(p.id)}</span>
+            <span className="theme-preset-name">{PRESET_LABEL[p.id] ? t(lang, PRESET_LABEL[p.id]) : p.id}</span>
             {preset === p.id && <span className="theme-preset-check"><Check size={16} aria-hidden="true" /></span>}
           </button>
         ))}

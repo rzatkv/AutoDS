@@ -179,7 +179,7 @@ export function TwoFactorSection({ lang }: { lang: Lang }) {
           <form className="profile-form" onSubmit={confirmSetup}>
             <p>{t(lang, 'twofaScanQr')}</p>
             {setup.qr ? (
-              <img data-testid="twofa-qr" src={setup.qr} alt="QR" width={200} height={200} />
+              <img data-testid="twofa-qr" src={setup.qr} alt={t(lang, 'twofaQrAlt')} width={200} height={200} />
             ) : (
               <code className="key-cell">{setup.uri}</code>
             )}

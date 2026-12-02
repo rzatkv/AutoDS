@@ -2,11 +2,25 @@ import { apiDelete, apiPost, apiPut } from '../api'
 import { Modal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { t, type Lang, type TranslationKey } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
-import { basisLabel } from './ServicesPage'
+import { basisLabel, statusLabel } from './ServicesPage'
 import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
+
+/** User-facing label for an action code (notify / throttle / …):
+ * the stored code is never shown raw. Unknown codes fall back to
+ * the code itself so a new backend action still renders. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  notify: 'actionNotify', throttle: 'actionThrottle', suspend: 'actionSuspend',
+  resume: 'actionResume', shell: 'actionShell', block_internet: 'actionBlockInternet',
+  shutdown_interface: 'actionShutdownInterface', custom: 'actionCustom',
+}
+function actionLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = ACTION_LABEL[value]
+  return key ? t(lang, key) : value
+}
 
 
 type GroupRow = {
@@ -98,7 +112,7 @@ export function ServiceGroupsPage() {
                       <td>{group.name}</td>
                       <td>{group.description}</td>
                       <td>{group.default_policy_name ?? t(lang, 'noPolicy')}</td>
-                      <td>{group.action_type}</td>
+                      <td>{actionLabel(group.action_type, lang)}</td>
                       <td data-testid={`group-basis-${group.id}`}>{basisLabel(group.traffic_basis ?? 'both', lang)}</td>
                       <td>{group.member_count}</td>
                     </tr>
@@ -127,7 +141,7 @@ export function ServiceGroupsPage() {
               <p data-testid="effective-action" className="settings-meta">
                 {t(lang, 'effectiveAction')}: {t(lang, levelKey[effective.data.level] ?? 'levelNone')}
                 {effective.data.policy ? ` — ${effective.data.policy.name}` : ''}
-                {effective.data.steps.length > 0 ? ` (${effective.data.steps.map((s) => s.kind).join(' → ')})` : ''}
+                {effective.data.steps.length > 0 ? ` (${effective.data.steps.map((s) => actionLabel(s.kind, lang)).join(' → ')})` : ''}
               </p>
               {detail.data.group.members.length === 0 ? (
                 <EmptyState testId="group-members-empty" />
@@ -147,7 +161,7 @@ export function ServiceGroupsPage() {
                       <tr key={member.id}>
                         <td className="key-cell">{member.public_id}</td>
                         <td>{member.package}</td>
-                        <td>{member.status}</td>
+                        <td>{statusLabel(member.status, lang)}</td>
                         <td>
                           <button type="button" data-testid={`member-remove-${member.id}`}
                             onClick={() => run(async () => {
@@ -226,14 +240,14 @@ export function ServiceGroupsPage() {
               <label htmlFor="group-edit-policy">{t(lang, 'defaultPolicy')}</label>
               <input id="group-edit-policy" data-testid="group-edit-policy" value={editPolicy}
                 onChange={(event) => setEditPolicy(event.target.value)}
-                inputMode="numeric" placeholder="policy id" />
+                inputMode="numeric" placeholder={t(lang, 'policyIdPlaceholder')} />
             </div>
             <div className="form-group">
               <label htmlFor="group-edit-action">{t(lang, 'serviceGroupActionType')}</label>
               <select id="group-edit-action" data-testid="group-edit-action" value={editActionType}
                 onChange={(event) => setEditActionType(event.target.value)}>
                 {(['notify', 'throttle', 'suspend', 'resume'] as const).map((a) => (
-                  <option key={a} value={a}>{a}</option>
+                  <option key={a} value={a}>{actionLabel(a, lang)}</option>
                 ))}
               </select>
             </div>
@@ -292,14 +306,14 @@ export function ServiceGroupsPage() {
               <label htmlFor="group-create-policy">{t(lang, 'defaultPolicy')}</label>
               <input id="group-create-policy" data-testid="group-create-policy" value={groupPolicy}
                 onChange={(event) => setGroupPolicy(event.target.value)}
-                inputMode="numeric" placeholder="policy id" />
+                inputMode="numeric" placeholder={t(lang, 'policyIdPlaceholder')} />
             </div>
             <div className="form-group">
               <label htmlFor="group-create-action">{t(lang, 'serviceGroupActionType')}</label>
               <select id="group-create-action" data-testid="group-create-action" value={groupActionType}
                 onChange={(event) => setGroupActionType(event.target.value)}>
                 {(['notify', 'throttle', 'suspend', 'resume'] as const).map((a) => (
-                  <option key={a} value={a}>{a}</option>
+                  <option key={a} value={a}>{actionLabel(a, lang)}</option>
                 ))}
               </select>
             </div>

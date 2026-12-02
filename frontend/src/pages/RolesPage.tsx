@@ -101,6 +101,9 @@ function RoleFormModal({ lang, role, permissions, onClose, onSaved }: {
         {!role && (
           <div className="form-group">
             <label htmlFor="role-code">{t(lang, 'roleCode')}</label>
+            {/* Placeholder stays a Latin snake_case code example on
+                purpose: the role code is a machine identifier, and a
+                translated example would invite typing Persian here. */}
             <input id="role-code" data-testid="role-code" value={code}
               onChange={(event) => setCode(event.target.value)} placeholder="support_agent" />
           </div>

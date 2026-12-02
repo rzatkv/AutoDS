@@ -30,7 +30,7 @@ describe('round 3 item 3 — create actions on the device-actions page', () => {
     fireEvent.change(screen.getByTestId('device-actions-policy-create-trigger'), { target: { value: '90' } })
     fireEvent.click(screen.getByTestId('device-actions-policy-create-submit'))
     await waitFor(() => expect(screen.getByTestId('device-actions-table')).toHaveTextContent('Quota-90'))
-    expect(screen.getByTestId('device-actions-table')).toHaveTextContent('block_internet')
+    expect(screen.getByTestId('device-actions-table')).toHaveTextContent('قطع اینترنت')
     expect(screen.getByTestId('device-actions-table')).toHaveTextContent('90%')
     expect(screen.getByTestId('device-actions-tab-policies')).toHaveTextContent('· 5')
     expect(screen.getByTestId('device-actions-notice')).toBeInTheDocument()

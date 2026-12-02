@@ -34,7 +34,7 @@ describe('round 3 item 3 clarification — full manage on the device-actions pag
     fireEvent.change(screen.getByTestId('device-actions-policy-manage-template-version'), { target: { value: '2' } })
     fireEvent.click(screen.getByTestId('device-actions-policy-manage-submit'))
     await waitFor(() => expect(screen.getByTestId('device-actions-table')).toHaveTextContent('Quota-81'))
-    expect(screen.getByTestId('device-actions-table')).toHaveTextContent('block_internet')
+    expect(screen.getByTestId('device-actions-table')).toHaveTextContent('قطع اینترنت')
     expect(screen.getByTestId('device-actions-table')).toHaveTextContent('81%')
     expect(screen.getByTestId('device-actions-table')).not.toHaveTextContent('Quota-80')
     expect(screen.getByTestId('device-actions-notice')).toBeInTheDocument()

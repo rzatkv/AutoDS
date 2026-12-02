@@ -2,7 +2,7 @@ import { apiDelete, apiPost, apiPut } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatBytes, t } from '../i18n'
+import { formatBytes, t, type Lang, type TranslationKey } from '../i18n'
 import type { TrafficBasisResolved } from '../mockData'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { basisLabel, resolvedFromLabel } from './ServicesPage'
@@ -36,6 +36,20 @@ function formOf(customer: CustomerRow): CustomerForm {
 }
 
 const ACTION_OPTIONS = ['notify', 'throttle', 'suspend', 'resume'] as const
+
+/** User-facing label for an action code (notify / throttle / …):
+ * the stored code is never shown raw. Unknown codes fall back to
+ * the code itself so a new backend action still renders. */
+const ACTION_LABEL: Record<string, TranslationKey> = {
+  notify: 'actionNotify', throttle: 'actionThrottle', suspend: 'actionSuspend',
+  resume: 'actionResume', shell: 'actionShell', block_internet: 'actionBlockInternet',
+  shutdown_interface: 'actionShutdownInterface', custom: 'actionCustom',
+}
+function actionLabel(value: unknown, lang: Lang): string {
+  if (typeof value !== 'string' || !value) return '—'
+  const key = ACTION_LABEL[value]
+  return key ? t(lang, key) : value
+}
 
 /** Customers (widgets round): manual add/edit, delete via a portaled
  * popup confirmation, full search + table filters, and per-user action
@@ -320,7 +334,7 @@ export function CustomersPage() {
             <select id="customer-assign-action" data-testid="customer-assign-action" value={assignAction}
               onChange={(event) => setAssignAction(event.target.value)}>
               {ACTION_OPTIONS.map((action) => (
-                <option key={action} value={action}>{action}</option>
+                <option key={action} value={action}>{actionLabel(action, lang)}</option>
               ))}
             </select>
           </div>

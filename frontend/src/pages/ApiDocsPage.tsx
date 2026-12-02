@@ -1040,11 +1040,11 @@ export function ApiDocsPage() {
                   <tbody>
                     {deliveries.data.items.map((d) => (
                       <tr key={d.id} data-testid="docs-webhook-delivery-row">
-                        <td>{d.direction}</td>
+                        <td>{t(lang, d.direction === 'inbound' ? 'directionInbound' : 'directionOutbound')}</td>
                         <td>{d.event}</td>
                         <td className="docs-path-cell">{d.target_or_source}</td>
                         <td>
-                          {d.attempts} · {d.status}
+                          {d.attempts} · {t(lang, d.status === 'delivered' ? 'delivered' : d.status === 'failed' ? 'failed' : 'pending')}
                         </td>
                       </tr>
                     ))}

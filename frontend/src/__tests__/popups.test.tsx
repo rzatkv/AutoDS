@@ -175,7 +175,7 @@ describe('row detail popups', () => {
   it('opens an admin detail popup from the admins table', async () => {
     await renderWithTable('admins', 'admins-table')
     clickRowWith('ops')
-    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('operator')
+    expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('اپراتور')
   })
 
   it('opens a notification detail popup from the sent-log table', async () => {
@@ -188,7 +188,7 @@ describe('row detail popups', () => {
 
   it('opens an audit log detail popup', async () => {
     await renderWithTable('audit', 'audit-table')
-    clickRowWith('policy_toggle')
+    clickRowWith('تغییر وضعیت سیاست')
     expect(screen.getByTestId('row-detail-modal')).toHaveTextContent('Quota-80')
   })
 
@@ -213,7 +213,7 @@ describe('row detail popups', () => {
     clickRowWith('Quota-80')
     // Popups round: the raw-row popup and the inline steps/assignments
     // panels merged into ONE policy detail modal.
-    expect(screen.getByTestId('policy-detail-modal')).toHaveTextContent('throttle')
+    expect(screen.getByTestId('policy-detail-modal')).toHaveTextContent('محدودیت')
   })
 })
 
