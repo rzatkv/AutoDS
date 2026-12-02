@@ -94,7 +94,11 @@ describe('Settings weather provider', () => {
     expect(result).toHaveTextContent('اتصال برقرار شد')
     expect(result).toHaveTextContent('صاف')
     expect(result).toHaveTextContent('22°')
-    expect(result).toHaveTextContent('Tehran')
+    // City-name localization (user, 2026-12-02): the fa UI shows the
+    // Persian city name — the API still returns the Latin 'Tehran'
+    // (see the mock-endpoint test below); only the display localizes.
+    expect(result).toHaveTextContent('تهران')
+    expect(result).not.toHaveTextContent('Tehran')
   })
 })
 

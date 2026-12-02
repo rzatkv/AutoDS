@@ -482,6 +482,18 @@ export const strings = {
   weatherClearLocation: { fa: 'پاک کردن موقعیت', en: 'Clear location' },
   weatherUsingDefault: { fa: 'موقعیت پیش‌فرض مدیر اصلی', en: 'Main admin default location' },
   weatherUsingTehran: { fa: 'پیش‌فرض: تهران، ایران', en: 'Default: Tehran, Iran' },
+  // Cascading location picker (user, 2026-12-02): Country → Province →
+  // City dropdowns, no typing. GPS auto-detect (Profile only).
+  weatherProvince: { fa: 'استان', en: 'Province' },
+  weatherSelectCountry: { fa: 'کشور را انتخاب کنید…', en: 'Choose a country…' },
+  weatherSelectProvince: { fa: 'استان را انتخاب کنید…', en: 'Choose a province…' },
+  weatherSelectCity: { fa: 'شهر را انتخاب کنید…', en: 'Choose a city…' },
+  weatherDetect: { fa: 'تشخیص خودکار موقعیت', en: 'Detect my location' },
+  weatherDetecting: { fa: 'در حال تشخیص موقعیت…', en: 'Detecting your location…' },
+  weatherDetected: { fa: 'موقعیت شما شناسایی و ذخیره شد', en: 'Your location was detected and saved' },
+  weatherDetectFailed: { fa: 'تشخیص موقعیت ممکن نشد؛ لطفاً از فهرست‌ها انتخاب کنید.', en: 'Could not detect your location; please choose from the lists.' },
+  weatherDetectDenied: { fa: 'دسترسی به موقعیت رد شد؛ لطفاً از فهرست‌ها انتخاب کنید.', en: 'Location access was denied; please choose from the lists.' },
+  weatherDetectUnsupported: { fa: 'این مرورگر تشخیص موقعیت را پشتیبانی نمی‌کند.', en: 'This browser does not support location detection.' },
   weatherSeasonSpring: { fa: 'بهار', en: 'Spring' },
   weatherSeasonSummer: { fa: 'تابستان', en: 'Summer' },
   weatherSeasonAutumn: { fa: 'پاییز', en: 'Autumn' },

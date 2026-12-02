@@ -10,19 +10,27 @@ import type { WeatherProviderId } from './weatherProviders'
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter'
 
 /**
- * Season for a latitude on a date. Northern hemisphere: Dec–Feb winter,
- * Mar–May spring, Jun–Aug summer, Sep–Nov autumn; southern hemisphere
- * inverted. Near the equator (|lat| < 10) there is no strong season, but
- * the result still follows the hemisphere by sign so it stays
- * deterministic (lat >= 0 → northern, lat < 0 → southern).
+ * Season for a latitude on a date. Astronomical seasons, northern
+ * hemisphere (user, 2026-12-02): spring Mar 21–Jun 21, summer Jun 22–
+ * Sep 22, autumn Sep 23–Dec 21, winter Dec 22–Mar 20 — i.e. by Shamsi
+ * month: Farvardin/Ordibehesht/Khordad spring, Tir/Mordad/Shahrivar
+ * summer, Mehr/Aban/Azar autumn, Dey/Bahman/Esfand winter (so Dec 2 /
+ * Azar 11 is autumn, not winter). Southern hemisphere inverted. Near
+ * the equator (|lat| < 10) there is no strong season, but the result
+ * still follows the hemisphere by sign so it stays deterministic
+ * (lat >= 0 → northern, lat < 0 → southern).
  */
 export function getSeason(latitude: number, date: Date = new Date()): Season {
   const month = date.getMonth() // 0 = January
+  const day = date.getDate()
   const northern: Season =
-    month === 11 || month <= 1 ? 'winter'
-    : month <= 4 ? 'spring'
-    : month <= 7 ? 'summer'
-    : 'autumn'
+    (month === 2 && day >= 21) || month === 3 || month === 4 || (month === 5 && day <= 21)
+      ? 'spring'
+      : (month === 5 && day >= 22) || month === 6 || month === 7 || (month === 8 && day <= 22)
+        ? 'summer'
+        : (month === 8 && day >= 23) || month === 9 || month === 10 || (month === 11 && day <= 21)
+          ? 'autumn'
+          : 'winter'
   if (latitude >= 0) return northern
   // Southern hemisphere: invert.
   return northern === 'winter' ? 'summer'

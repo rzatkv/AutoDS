@@ -1,0 +1,161 @@
+/* Scene motion for the seasonal background (WeatherBackground.tsx).
+ *
+ * Gentle, decorative-only motion: tree canopies sway, soft clouds
+ * drift across the sky band. Transform/opacity animation only — the
+ * scene can never shift layout, intercept a click, or cover text
+ * (it lives inside the fixed pointer-events:none .app-bg layer).
+ *
+ * The canopy <g> carries no transform attribute (the outer tree <g>
+ * holds the translate/scale), so the CSS transform below is the only
+ * one on it. transform-box: fill-box makes the origin the canopy's
+ * own bounding box, so it pivots at the trunk top. The scene clouds
+ * likewise carry no transform attribute — their ellipses use absolute
+ * coordinates and only the group is translated.
+ *
+ * Reduced motion: ALL scene motion stops (the canvas loop is already
+ * skipped entirely by WeatherBackground.tsx under
+ * prefers-reduced-motion) — the static seasonal scene + gradient is
+ * the whole background. */
+
+/* Mountains (WeatherBackground.tsx): layered ridges with atmospheric
+ * depth — the farther ridge is lighter and fainter, the nearer one
+ * deeper. Snow-capped peaks show in winter only. The far ridge drifts
+ * almost imperceptibly (parallax haze); the near ridge stays put, so
+ * the range reads as one landscape, not a pasted backdrop. The dark
+ * theme dims the whole scene via styles.css, so no separate dark
+ * mountain colors are needed. */
+
+.weather-scene .mountain-far {
+  fill: #b9c9d6;
+  animation: weather-mountain-drift 160s ease-in-out infinite alternate;
+}
+
+.weather-scene .mountain-near {
+  fill: #8fa8bf;
+}
+
+.weather-scene[data-season='spring'] .mountain-far {
+  fill: #a9c6a4;
+}
+
+.weather-scene[data-season='spring'] .mountain-near {
+  fill: #7fa87e;
+}
+
+.weather-scene[data-season='summer'] .mountain-far {
+  fill: #93b981;
+}
+
+.weather-scene[data-season='summer'] .mountain-near {
+  fill: #67965c;
+}
+
+.weather-scene[data-season='autumn'] .mountain-far {
+  fill: #d8a05e;
+}
+
+.weather-scene[data-season='autumn'] .mountain-near {
+  fill: #b57e42;
+}
+
+.weather-scene[data-season='winter'] .mountain-far {
+  fill: #c3d2e4;
+}
+
+.weather-scene[data-season='winter'] .mountain-near {
+  fill: #9db1c9;
+}
+
+.weather-scene .mountain-snow {
+  display: none;
+}
+
+.weather-scene[data-season='winter'] .mountain-snow {
+  display: block;
+}
+
+@keyframes weather-mountain-drift {
+  from {
+    transform: translateX(-10px);
+  }
+  to {
+    transform: translateX(10px);
+  }
+}
+
+/* Natural foliage layers: the canopy paths inherit the per-season
+ * variant fill from styles.css (.tree-canopy-a/b/c); the back layer
+ * is darkened and the top layer lightened so the canopy reads as
+ * layered foliage with depth instead of one flat shape. */
+
+.weather-scene .canopy-back {
+  filter: brightness(0.8);
+}
+
+.weather-scene .canopy-light {
+  filter: brightness(1.16);
+}
+
+.weather-scene .tree-canopy {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: weather-tree-sway 7s ease-in-out infinite alternate;
+}
+
+.weather-scene .tree-canopy-b {
+  animation-duration: 8.5s;
+  animation-delay: -2.5s;
+}
+
+.weather-scene .tree-canopy-c {
+  animation-duration: 6.2s;
+  animation-delay: -4s;
+}
+
+@keyframes weather-tree-sway {
+  from {
+    transform: rotate(-1.1deg);
+  }
+  to {
+    transform: rotate(1.3deg);
+  }
+}
+
+.weather-scene .scene-cloud {
+  opacity: 0.45;
+  animation: weather-cloud-drift 95s ease-in-out infinite alternate;
+}
+
+.weather-scene .scene-cloud-1 {
+  animation-duration: 80s;
+}
+
+.weather-scene .scene-cloud-2 {
+  opacity: 0.38;
+  animation-duration: 115s;
+  animation-delay: -30s;
+}
+
+.weather-scene .scene-cloud-3 {
+  opacity: 0.5;
+  animation-duration: 140s;
+  animation-delay: -60s;
+}
+
+@keyframes weather-cloud-drift {
+  from {
+    transform: translateX(-140px);
+  }
+  to {
+    transform: translateX(140px);
+  }
+}
+
+/* Reduced-motion kill-switch: no scene motion at all. */
+@media (prefers-reduced-motion: reduce) {
+  .weather-scene .tree-canopy,
+  .weather-scene .scene-cloud,
+  .weather-scene .mountain-far {
+    animation: none;
+  }
+}

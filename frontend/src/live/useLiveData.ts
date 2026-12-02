@@ -28,6 +28,8 @@
 //     visibility change is reported there so the header badge stays current.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiGet } from '../api'
+import { useApp } from '../context'
+import type { Lang } from '../i18n'
 import { getLiveMock, LIVE_TICK_MS, subscribeLiveTick } from './liveMock'
 import { useLiveReport } from './LiveProvider'
 
@@ -49,6 +51,26 @@ export type LiveDataResult<T> = {
 }
 
 export function useLiveData<T>(path: string): LiveDataResult<T> {
+  // Language (bug 2, user 2026-12-02): mockGet localizes demo display
+  // strings at FETCH time, so the data fetched on mount is a snapshot
+  // in the language active at that moment. The old effect below only
+  // depended on `path`, so after a fa→en→fa switch the dashboard
+  // recent-customer rows kept showing the English names until the
+  // next 5s live tick happened to re-read — the user saw stale
+  // English rows with no reload. Re-fetching on `lang` re-localizes
+  // every list immediately on a switch (mock mode re-reads the mock;
+  // real mode re-fetches the backend, which is equally harmless).
+  // All production consumers render inside AppProvider (via
+  // useLiveQuery in widgets.tsx). Hook-level tests render useLiveData
+  // WITHOUT a provider, where useApp() throws — there is no language
+  // to track there (those tests never switch language), so fall back
+  // to 'fa' instead of crashing the hook.
+  let lang: Lang = 'fa'
+  try {
+    lang = useApp().lang
+  } catch {
+    lang = 'fa'
+  }
   const [data, setData] = useState<T | null>(null)
   // 'mock' until the first successful fetch says otherwise.
   const [source, setSource] = useState<'mock' | 'api'>('mock')
@@ -91,7 +113,9 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
   const fetchTickRef = useRef(fetchTick)
   fetchTickRef.current = fetchTick
 
-  // Initial fetch via apiGet (the fixed contract), on mount / path change.
+  // Initial fetch via apiGet (the fixed contract), on mount / path
+  // change / LANGUAGE change (see the lang note above: a switch must
+  // re-localize the demo data at once, not wait for the next tick).
   useEffect(() => {
     if (!path) return undefined
     let active = true
@@ -112,7 +136,7 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
     return () => {
       active = false
     }
-  }, [path])
+  }, [path, lang])
 
   // Polling: mock mode subscribes to the single shared ticker and only
   // re-reads on notification; real mode polls apiGet on its own 30s timer.

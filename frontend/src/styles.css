@@ -2013,52 +2013,174 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 [data-theme='dark'] .weather-scene { opacity: 0.8; filter: brightness(0.8) saturate(0.85); }
 [data-theme='dark'] .app-bg[data-weather='storm'] .weather-scene { filter: brightness(0.45) saturate(0.7); }
 
-/* ------------------------------------------------------------------ seasonal button accents
- * Deliberate decoration on PRIMARY buttons only (incl. the login
- * submit, which is .btn-primary) — one small seasonal mark per button,
- * ~14–18px, at the top corner, pointer-events:none, never over the
- * label. The season is published on <html> by WeatherBackground.
- * The no-interference rule still stands: if an accent ever obscured a
- * label it would be a defect — these sit at the corner, mostly
- * overhanging the button edge, and the label stays centred. */
-.btn-primary { position: relative; }
-html[data-season] .btn-primary::after {
+/* ------------------------------------------------------------------ seasonal accents on ALL UI elements
+ * (user, 2026-12-02 — expanded scope, REPLACES the old "primary
+ * buttons only" scope): the seasonal mark — snow cap in winter,
+ * leaf in autumn, fruit in summer, blossom in spring — settles on
+ * every UI element type: buttons, sidebar + bottom-nav items, cards,
+ * widgets, panels, modals and small icon buttons. Text is never
+ * touched: the mark lives on the top edge/corner, above the label
+ * band, pointer-events:none, so it can neither cover a glyph nor
+ * block a click. Two placements, because overflow differs:
+ *  - OVERHANG (group A): the mark perches 10px above the top edge,
+ *    only 4px overlapping the element — for hosts whose ancestors
+ *    do not clip (buttons, nav items). The label band starts ~9px
+ *    below the top, so the mark can never touch a glyph (verified in
+ *    Playwright: overlapsLabel=false on every season x fa/en x
+ *    1280/412).
+ *  - INSIDE (groups B/C): hosts with overflow:hidden/clip
+ *    (.widget-shell, .profile-trigger-card, .segmented) or with
+ *    content flush to the top would clip an overhang, so the smaller
+ *    mark sits INSIDE the top padding band (cards/panels have >=16px
+ *    padding; the mark ends at ~14px, before any text starts).
+ * The four mark SVGs live once as --season-accent-img on <html>
+ * (published per season by WeatherBackground) so every host shares
+ * the same mark; background-size:contain scales it per group.
+ * Deliberately excluded: text chips/pills, inputs/selects, table
+ * cells, and the notification bell (its unread badge already lives
+ * in the top corner) — a mark there would cover text or a badge.
+ * Why the wide "change password" trigger and the active sidebar
+ * Dashboard item had NO cap before: the trigger IS .btn-primary,
+ * but its card (.profile-trigger-card) has overflow:hidden and the
+ * Dashboard item is .layout-nav-link, which the old scope never
+ * covered — both are covered now (groups B and A). */
+html[data-season='winter'] {
+  --season-accent-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='14' viewBox='0 0 22 14'%3E%3Cpath d='M1 12 Q4 4 9 7 Q12 2 16 6 Q20 5 21 10 Q21 13 17 13 L4 13 Q1 13 1 12Z' fill='white' stroke='%23dbeafe' stroke-width='0.8'/%3E%3Ccircle cx='6' cy='11' r='1' fill='%23bfdbfe'/%3E%3Ccircle cx='15' cy='10' r='1.2' fill='%23bfdbfe'/%3E%3C/svg%3E");
+  --season-accent-w: 22px;
+}
+html[data-season='autumn'] {
+  --season-accent-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='14' viewBox='0 0 16 14'%3E%3Cpath d='M8 1 C12 4 13 7 8 13 C3 7 4 4 8 1Z' fill='%23ea580c'/%3E%3Cpath d='M8 3 L8 12' stroke='%237c2d12' stroke-width='0.8'/%3E%3C/svg%3E");
+  --season-accent-w: 16px;
+}
+html[data-season='summer'] {
+  --season-accent-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='14' viewBox='0 0 18 14'%3E%3Cpath d='M6 3 Q9 0 12 2' stroke='%2316a34a' stroke-width='1.2' fill='none'/%3E%3Ccircle cx='5' cy='9' r='4' fill='%23dc2626'/%3E%3Ccircle cx='13' cy='10' r='4' fill='%23ef4444'/%3E%3C/svg%3E");
+  --season-accent-w: 18px;
+}
+html[data-season='spring'] {
+  --season-accent-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='14' viewBox='0 0 17 14'%3E%3Cg fill='%23f9a8d4'%3E%3Ccircle cx='8.5' cy='3.5' r='2.8'/%3E%3Ccircle cx='12.5' cy='7' r='2.8'/%3E%3Ccircle cx='10.5' cy='11' r='2.8'/%3E%3Ccircle cx='6' cy='11' r='2.8'/%3E%3Ccircle cx='4' cy='7' r='2.8'/%3E%3C/g%3E%3Ccircle cx='8.5' cy='7.2' r='2' fill='%23fbbf24'/%3E%3C/svg%3E");
+  --season-accent-w: 17px;
+}
+/* Group A — overhang mark: all buttons + nav items (incl. the active
+ * sidebar Dashboard item and the wide change-password trigger). */
+html[data-season] .btn-primary,
+html[data-season] .btn-ghost,
+html[data-season] .btn-danger,
+html[data-season] .layout-nav-link,
+html[data-season] .layout-nav-group-btn,
+html[data-season] .layout-bottomnav-link,
+html[data-season] .layout-topbar-btn,
+html[data-season] .layout-logout-btn { position: relative; }
+html[data-season] .btn-primary::after,
+html[data-season] .btn-ghost::after,
+html[data-season] .btn-danger::after,
+html[data-season] .layout-nav-link::after,
+html[data-season] .layout-nav-group-btn::after,
+html[data-season] .layout-bottomnav-link::after,
+html[data-season] .layout-topbar-btn::after,
+html[data-season] .layout-logout-btn::after {
   content: '';
   position: absolute;
   /* Perched on the top corner: 10px overhang, only 4px of the mark
-     overlaps the button's own top edge — the label band starts
-     ~9px below the button top, so the accent can never touch a
-     glyph (verified in Playwright: overlapsLabel=false on every
-     season × fa/en × 1280/412). */
+     overlaps the element's own top edge — the label band starts
+     ~9px below the top, so the accent can never touch a glyph. */
   top: -10px;
   inset-inline-end: 4px;
-  width: 18px;
+  width: var(--season-accent-w, 18px);
   height: 14px;
+  background-image: var(--season-accent-img);
   background-size: contain;
   background-repeat: no-repeat;
   background-position: center;
   pointer-events: none;
   z-index: 1;
 }
-html[data-season='winter'] .btn-primary::after {
-  width: 22px;
-  height: 14px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='14' viewBox='0 0 22 14'%3E%3Cpath d='M1 12 Q4 4 9 7 Q12 2 16 6 Q20 5 21 10 Q21 13 17 13 L4 13 Q1 13 1 12Z' fill='white' stroke='%23dbeafe' stroke-width='0.8'/%3E%3Ccircle cx='6' cy='11' r='1' fill='%23bfdbfe'/%3E%3Ccircle cx='15' cy='10' r='1.2' fill='%23bfdbfe'/%3E%3C/svg%3E");
+/* Group B — inside mark: cards, widgets, panels, modals. These hosts
+ * (or their ancestors) clip an overhang — .widget-shell and
+ * .profile-trigger-card have overflow:hidden, .modal-panel scrolls —
+ * so the smaller mark sits inside the top padding band, above any
+ * text. .glass-card.chart-card covers dashboard widgets AND the
+ * Settings/Admin sections; the bare .glass-card remaining-traffic
+ * block gets its own selector (its h4 title is short and centred,
+ * so the corner mark clears it — verified geometrically). */
+html[data-season] .glass-card.chart-card,
+html[data-season] .profile-trigger-card,
+html[data-season] .about-hero,
+html[data-season] .about-card,
+html[data-season] .theme-picker-inline,
+html[data-season] .modal-panel,
+html[data-season] .docs-section,
+html[data-season] .empty-state,
+html[data-season] [data-testid="service-remaining-block"] { position: relative; }
+html[data-season] .glass-card.chart-card::after,
+html[data-season] .profile-trigger-card::after,
+html[data-season] .about-hero::after,
+html[data-season] .about-card::after,
+html[data-season] .theme-picker-inline::after,
+html[data-season] .modal-panel::after,
+html[data-season] .docs-section::after,
+html[data-season] .empty-state::after,
+html[data-season] [data-testid="service-remaining-block"]::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 6px;
+  width: 14px;
+  height: 11px;
+  background-image: var(--season-accent-img);
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  pointer-events: none;
+  z-index: 1;
 }
-html[data-season='autumn'] .btn-primary::after {
-  width: 16px;
-  height: 14px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='14' viewBox='0 0 16 14'%3E%3Cpath d='M8 1 C12 4 13 7 8 13 C3 7 4 4 8 1Z' fill='%23ea580c'/%3E%3Cpath d='M8 3 L8 12' stroke='%237c2d12' stroke-width='0.8'/%3E%3C/svg%3E");
+/* Group C — small overhang mark: icon buttons whose glyph is centred,
+ * so a mark perched 5px above the top edge clears it entirely. The
+ * segmented theme-picker button lives inside .segmented
+ * (overflow:hidden), so its mark sits inside instead.
+ * Compact buttons (.btn-compact: 24.5px tall in table rows) need
+ * their own rule: the 14px Group A mark intrudes 4px into the
+ * button, and a compact button's text line-box starts only ~3px
+ * below its top — a real 1px overlap (caught by the geometric
+ * Playwright check on Admins). The compact mark is 12px tall and
+ * perches 12px above the top edge, so it never enters the button. */
+html[data-season] .modal-close,
+html[data-season] .layout-hamburger,
+html[data-season] .widget-collapse-btn { position: relative; }
+html[data-season] .modal-close::after,
+html[data-season] .layout-hamburger::after,
+html[data-season] .widget-collapse-btn::after {
+  content: '';
+  position: absolute;
+  top: -5px;
+  inset-inline-end: 0;
+  width: 12px;
+  height: 10px;
+  background-image: var(--season-accent-img);
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  pointer-events: none;
+  z-index: 1;
 }
-html[data-season='summer'] .btn-primary::after {
-  width: 18px;
-  height: 14px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='14' viewBox='0 0 18 14'%3E%3Cpath d='M6 3 Q9 0 12 2' stroke='%2316a34a' stroke-width='1.2' fill='none'/%3E%3Ccircle cx='5' cy='9' r='4' fill='%23dc2626'/%3E%3Ccircle cx='13' cy='10' r='4' fill='%23ef4444'/%3E%3C/svg%3E");
+html[data-season] .segmented-btn { position: relative; }
+html[data-season] .segmented-btn::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  inset-inline-end: 3px;
+  width: 11px;
+  height: 9px;
+  background-image: var(--season-accent-img);
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  pointer-events: none;
+  z-index: 1;
 }
-html[data-season='spring'] .btn-primary::after {
-  width: 17px;
-  height: 14px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='14' viewBox='0 0 17 14'%3E%3Cg fill='%23f9a8d4'%3E%3Ccircle cx='8.5' cy='3.5' r='2.8'/%3E%3Ccircle cx='12.5' cy='7' r='2.8'/%3E%3Ccircle cx='10.5' cy='11' r='2.8'/%3E%3Ccircle cx='6' cy='11' r='2.8'/%3E%3Ccircle cx='4' cy='7' r='2.8'/%3E%3C/g%3E%3Ccircle cx='8.5' cy='7.2' r='2' fill='%23fbbf24'/%3E%3C/svg%3E");
+html[data-season] .btn-compact::after {
+  top: -12px;
+  width: 15px;
+  height: 12px;
 }
 
 /* Dashboard widget shells (widgets round, user 2026-11-30): draggable

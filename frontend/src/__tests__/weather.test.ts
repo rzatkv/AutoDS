@@ -24,33 +24,47 @@ function dateInMonth(monthIndex: number): Date {
 
 describe('getSeason', () => {
   it('northern hemisphere: all 12 months incl. boundaries', () => {
+    // 15th of each month: Mar 15 is still winter, Jun 15 still spring,
+    // Sep 15 still summer, Dec 15 still autumn (astronomical seasons).
     const expected = [
-      'winter', 'winter', 'spring', 'spring', 'spring', 'summer',
-      'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter',
+      'winter', 'winter', 'winter', 'spring', 'spring', 'spring',
+      'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn',
     ] as const
     for (let m = 0; m < 12; m++) {
       expect(getSeason(35.6892, dateInMonth(m)), `month ${m + 1}`).toBe(expected[m])
     }
-    // Boundary days: Mar 1 is spring, Feb 28 is winter, Dec 1 is winter.
-    expect(getSeason(35.6892, new Date(2026, 2, 1))).toBe('spring')
+    // Boundary days (user, 2026-12-02): Dec 2 / Azar 11 is autumn.
+    expect(getSeason(35.6892, new Date(2026, 11, 2))).toBe('autumn')
+    expect(getSeason(35.6892, new Date(2026, 11, 21))).toBe('autumn')
+    expect(getSeason(35.6892, new Date(2026, 11, 22))).toBe('winter')
+    expect(getSeason(35.6892, new Date(2026, 2, 20))).toBe('winter')
+    expect(getSeason(35.6892, new Date(2026, 2, 21))).toBe('spring')
+    expect(getSeason(35.6892, new Date(2026, 5, 21))).toBe('spring')
+    expect(getSeason(35.6892, new Date(2026, 5, 22))).toBe('summer')
+    expect(getSeason(35.6892, new Date(2026, 8, 22))).toBe('summer')
+    expect(getSeason(35.6892, new Date(2026, 8, 23))).toBe('autumn')
     expect(getSeason(35.6892, new Date(2026, 1, 28))).toBe('winter')
-    expect(getSeason(35.6892, new Date(2026, 11, 1))).toBe('winter')
     expect(getSeason(35.6892, new Date(2026, 10, 30))).toBe('autumn')
-    expect(getSeason(35.6892, new Date(2026, 5, 1))).toBe('summer')
-    expect(getSeason(35.6892, new Date(2026, 8, 1))).toBe('autumn')
+    expect(getSeason(35.6892, new Date(2026, 5, 1))).toBe('spring')
+    expect(getSeason(35.6892, new Date(2026, 8, 1))).toBe('summer')
   })
 
   it('southern hemisphere: inverted, all 12 months', () => {
     const expected = [
-      'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter',
-      'winter', 'winter', 'spring', 'spring', 'spring', 'summer',
+      'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn',
+      'winter', 'winter', 'winter', 'spring', 'spring', 'spring',
     ] as const
     for (let m = 0; m < 12; m++) {
       expect(getSeason(-33.8688, dateInMonth(m)), `month ${m + 1}`).toBe(expected[m])
     }
-    expect(getSeason(-33.8688, new Date(2026, 2, 1))).toBe('autumn')
-    expect(getSeason(-33.8688, new Date(2026, 5, 1))).toBe('winter')
-    expect(getSeason(-33.8688, new Date(2026, 11, 25))).toBe('summer')
+    // Sydney in June is winter, in December summer (inverted).
+    expect(getSeason(SYDNEY.latitude, new Date(2026, 5, 22))).toBe('winter')
+    expect(getSeason(SYDNEY.latitude, new Date(2026, 11, 25))).toBe('summer')
+    // Boundary days, inverted: Jun 15 is autumn, Dec 15 is spring.
+    expect(getSeason(-33.8688, new Date(2026, 5, 15))).toBe('autumn')
+    expect(getSeason(-33.8688, new Date(2026, 11, 15))).toBe('spring')
+    expect(getSeason(-33.8688, new Date(2026, 2, 1))).toBe('summer')
+    expect(getSeason(-33.8688, new Date(2026, 5, 1))).toBe('autumn')
   })
 
   it('near-equator follows hemisphere by sign (deterministic)', () => {
@@ -58,8 +72,8 @@ describe('getSeason', () => {
     expect(getSeason(5, dateInMonth(6))).toBe('summer')
     expect(getSeason(-5, dateInMonth(6))).toBe('winter')
     expect(getSeason(QUITO.latitude, dateInMonth(0))).toBe('summer')
-    expect(getSeason(9.9, dateInMonth(11))).toBe('winter')
-    expect(getSeason(-9.9, dateInMonth(11))).toBe('summer')
+    expect(getSeason(9.9, dateInMonth(11))).toBe('autumn') // Dec 15 → autumn
+    expect(getSeason(-9.9, dateInMonth(11))).toBe('spring')
   })
 
   it('defaults to today without throwing', () => {

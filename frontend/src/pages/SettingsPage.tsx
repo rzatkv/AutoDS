@@ -1,6 +1,6 @@
 import { apiDelete, apiGet, apiPost, apiPut } from '../api'
-import { CitySearch } from '../components/CitySearch'
-import { saveDefaultLocation } from '../locationPrefs'
+import { LocationCascade } from '../components/LocationCascade'
+import { formatWeatherLocation, localizeCityName, saveDefaultLocation } from '../locationPrefs'
 import { TEHRAN_LOCATION, type WeatherLocation } from '../weather'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { SecuritySection } from '../components/SecuritySection'
@@ -312,7 +312,6 @@ function DefaultWeatherSection({ lang }: { lang: Lang }) {
   const [current, setCurrent] = useState<WeatherLocation>(TEHRAN_LOCATION)
   const [loading, setLoading] = useState(true)
   const [selected, setSelected] = useState<WeatherLocation | null>(null)
-  const [searchUnavailable, setSearchUnavailable] = useState(false)
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -333,7 +332,7 @@ function DefaultWeatherSection({ lang }: { lang: Lang }) {
   }, [])
 
   async function save() {
-    if (!selected || searchUnavailable) return
+    if (!selected) return
     setSaved(false)
     setSaveError(null)
     try {
@@ -363,19 +362,22 @@ function DefaultWeatherSection({ lang }: { lang: Lang }) {
           className="settings-form"
         >
           <p className="settings-meta" data-testid="default-weather-current">
-            {current.country ? `${current.city}, ${current.country}` : current.city}
+            {formatWeatherLocation(current, lang)}
           </p>
           <p className="settings-meta">{t(lang, 'weatherDefaultHint')}</p>
-          <CitySearch
+          <LocationCascade
             lang={lang}
+            value={current}
             onSelect={(location) => { setSelected(location); setSaved(false) }}
             onClear={() => { setSelected(null); setSaved(false) }}
-            onUnavailable={setSearchUnavailable}
-            inputTestId="default-weather-city-search"
-            listTestId="default-weather-city-list"
+            testIds={{
+              country: 'default-weather-country',
+              province: 'default-weather-province',
+              city: 'default-weather-city',
+            }}
           />
           <button data-testid="default-weather-save" type="submit" className="btn-primary"
-            disabled={!selected || searchUnavailable}>{t(lang, 'save')}</button>
+            disabled={!selected}>{t(lang, 'save')}</button>
         </form>
       )}
       {saved && <p data-testid="default-weather-saved" className="success-message">{t(lang, 'weatherSaved')}</p>}
@@ -560,7 +562,7 @@ function WeatherProviderSection({ lang }: { lang: Lang }) {
         <p data-testid="weather-provider-test-result" className="success-message">
           {t(lang, 'weatherProviderTestOk')}: {t(lang, WEATHER_KIND_LABEL[testResult.kind] ?? 'weatherClear')}
           {testResult.temperature_c !== null && testResult.temperature_c !== undefined ? `${lang === 'fa' ? '، ' : ', '}${testResult.temperature_c}°` : ''}
-          {testResult.city ? ` — ${testResult.city}` : ''}
+          {testResult.city ? ` — ${localizeCityName(testResult.city, lang)}` : ''}
         </p>
       )}
       {testResult && !testResult.ok && (
