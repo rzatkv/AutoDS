@@ -1980,7 +1980,7 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
  * The SVG scene dims at night so the trees read as a night
  * landscape, and warms slightly at dawn/dusk. */
 html[data-timeofday='day'] .app-bg { background: linear-gradient(180deg, rgba(56, 189, 248, 0.20), rgba(125, 211, 252, 0.08) 55%, transparent 75%); }
-html[data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(8, 12, 30, 0.62), rgba(15, 23, 42, 0.38) 50%, transparent 72%); }
+html[data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(8, 12, 30, 0.72), rgba(15, 23, 42, 0.45) 50%, transparent 72%); }
 html[data-timeofday='sunrise'] .app-bg { background: linear-gradient(180deg, rgba(249, 115, 22, 0.22), rgba(236, 72, 153, 0.13) 45%, transparent 70%); }
 html[data-timeofday='sunset'] .app-bg { background: linear-gradient(180deg, rgba(234, 88, 12, 0.24), rgba(220, 38, 38, 0.13) 45%, transparent 70%); }
 /* Dark theme: same washes, dimmer — and note the selectors MUST put

@@ -966,8 +966,12 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         // as a cloud against the light seasonal sky. The lobes
         // share one fill, so the silhouette is a single puffy
         // shape with a flat-ish base. Storm clouds are slate-grey;
-        // ordinary clouds are white (cool white in dark theme).
-        const col = storm ? '71,85,105' : dark ? '226,232,255' : '255,255,255'
+        // ordinary clouds are white (cool white in dark theme) —
+        // and at NIGHT they are dark slate, lit only by moonlight,
+        // so the night sky reads dark instead of being washed out
+        // by bright white clouds.
+        const isNight = todRef.current.phase === 'night'
+        const col = isNight ? '51,65,85' : storm ? '71,85,105' : dark ? '226,232,255' : '255,255,255'
         const s = p.size
         ctx.fillStyle = `rgba(${col},${p.alpha})`
         ctx.beginPath()
@@ -988,7 +992,8 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       } else if (p.kind === 'fogbank') {
         const r = p.size / 2
         const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r)
-        const col = dark ? '226,232,255' : '255,255,255'
+        // Night fog is dark slate like the night clouds.
+        const col = todRef.current.phase === 'night' ? '51,65,85' : dark ? '226,232,255' : '255,255,255'
         g.addColorStop(0, `rgba(${col},${p.alpha})`)
         g.addColorStop(1, `rgba(${col},0)`)
         ctx.fillStyle = g
@@ -1134,22 +1139,29 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // high, blue sky, NO moon. Sunrise: the sun sits LOW on the
       // horizon (east) with a warm orange/pink dawn glow. Sunset:
       // the sun sits LOW (west) with an orange/red dusk glow. The
-      // sun/moon ride an arc — low at the horizon at rise/set, high
-      // at mid-day / mid-night. The disc hides under heavy weather
-      // (rain/snow/thunder/fog) and shows softened through cloud;
-      // in season-only mode the kind is 'clear', so the disc still
-      // follows the clock. REALISM: the sun/moon are real discs with
-      // shading, not just a glow.
+      // disc hides under heavy weather (rain/snow/thunder/fog) and
+      // shows softened through cloud; in season-only mode the kind
+      // is 'clear', so the disc still follows the clock. REALISM:
+      // the sun/moon are real discs with shading, not just a glow.
+      //
+      // DISC PLACEMENT (dashboard geometry): the dashboard's widget
+      // grid covers most of the viewport, so a sun/moon riding a
+      // tall arc would spend most of the day hidden behind the
+      // glass. The disc therefore sits at fixed anchors in the two
+      // bands that stay clear: HIGH in the top sky band by day and
+      // at night (0.82w, 0.14h), LOW in the clear bottom strip
+      // below the widgets at sunrise (east, 0.16w) and sunset
+      // (west, 0.84w). The glow + stars paint BEFORE the particles
+      // (atmospheric); the DISC itself paints AFTER the particle
+      // loop below, so drifting clouds can never hide it — the user
+      // must always see the moon at night and the sun by day.
       const tod = todRef.current
       const heavy =
         weather.kind === 'rain' || weather.kind === 'snow' || weather.kind === 'thunder' || weather.kind === 'fog'
       const dimmed = weather.kind === 'cloudy'
+      const discAlpha = dimmed ? 0.55 : 1
+      let disc: { kind: 'sun' | 'moon'; x: number; y: number; r: number; dawnDusk: boolean } | null = null
       if (!heavy) {
-        // The horizon sits just above the hill line (~0.68 of the
-        // viewport height); the arc rises from it to ~0.16 at
-        // mid-day / mid-night.
-        const horizonY = height * 0.68
-        const discAlpha = dimmed ? 0.55 : 1
         if (tod.phase === 'night') {
           // Stars in the sky band (top half), each twinkling on its
           // own slow cycle; fewer and dimmer through cloud.
@@ -1161,10 +1173,9 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
             ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2)
             ctx.fill()
           }
-          // Moon on its night arc, with a cool glow.
-          const q = tod.moonProgress ?? 0.5
-          const gx = width * (0.18 + 0.64 * q)
-          const gy = horizonY - Math.sin(q * Math.PI) * height * 0.52
+          // Moon high in the top sky band, with a cool glow.
+          const gx = width * 0.82
+          const gy = height * 0.14
           const moonR = Math.max(18, Math.min(30, width * 0.016))
           const mglow = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(width, height) * 0.4)
           mglow.addColorStop(0, `rgba(226,232,255,${(0.12 * discAlpha).toFixed(3)})`)
@@ -1178,32 +1189,14 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           ctx.beginPath()
           ctx.arc(gx, gy, moonR * 3, 0, Math.PI * 2)
           ctx.fill()
-          const mcore = ctx.createRadialGradient(gx - moonR * 0.3, gy - moonR * 0.3, 0, gx, gy, moonR)
-          mcore.addColorStop(0, '#f8fafc')
-          mcore.addColorStop(0.7, '#e2e8f0')
-          mcore.addColorStop(1, '#cbd5e1')
-          ctx.fillStyle = mcore
-          ctx.globalAlpha = discAlpha
-          ctx.beginPath()
-          ctx.arc(gx, gy, moonR, 0, Math.PI * 2)
-          ctx.fill()
-          ctx.fillStyle = 'rgba(148,163,184,0.35)'
-          const craters: Array<[number, number, number]> = [
-            [-0.3, -0.15, 0.18], [0.25, 0.1, 0.14], [-0.05, 0.35, 0.12], [0.35, -0.3, 0.1],
-          ]
-          for (const [cx, cy, cr] of craters) {
-            ctx.beginPath()
-            ctx.arc(gx + cx * moonR, gy + cy * moonR, cr * moonR, 0, Math.PI * 2)
-            ctx.fill()
-          }
-          ctx.globalAlpha = 1
+          disc = { kind: 'moon', x: gx, y: gy, r: moonR, dawnDusk: false }
         } else {
-          // Sun on its day arc — high at noon, low at the horizon
-          // at sunrise (east, left) and sunset (west, right).
-          const p = tod.sunProgress ?? 0.5
-          const gx = width * (0.15 + 0.7 * p)
-          const gy = horizonY - Math.sin(p * Math.PI) * height * 0.52
+          // Sun: high in the top sky band by day; LOW in the clear
+          // bottom strip below the widgets at sunrise (east, left)
+          // and sunset (west, right).
           const dawnDusk = tod.phase === 'sunrise' || tod.phase === 'sunset'
+          const gx = tod.phase === 'sunrise' ? width * 0.16 : tod.phase === 'sunset' ? width * 0.84 : width * 0.82
+          const gy = dawnDusk ? height - 48 : height * 0.14
           // Warm glow: yellow by day, orange at dawn, orange-red at dusk.
           const glowCol =
             tod.phase === 'sunrise' ? '251,146,60' : tod.phase === 'sunset' ? '249,115,22' : '253,224,71'
@@ -1221,22 +1214,7 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           ctx.beginPath()
           ctx.arc(gx, gy, sunR * 3.2, 0, Math.PI * 2)
           ctx.fill()
-          const core = ctx.createRadialGradient(gx - sunR * 0.25, gy - sunR * 0.25, 0, gx, gy, sunR)
-          if (dawnDusk) {
-            core.addColorStop(0, '#fff7ed')
-            core.addColorStop(0.6, '#fdba74')
-            core.addColorStop(1, '#f97316')
-          } else {
-            core.addColorStop(0, '#fffde7')
-            core.addColorStop(0.6, '#fef08a')
-            core.addColorStop(1, '#fbbf24')
-          }
-          ctx.fillStyle = core
-          ctx.globalAlpha = discAlpha
-          ctx.beginPath()
-          ctx.arc(gx, gy, sunR, 0, Math.PI * 2)
-          ctx.fill()
-          ctx.globalAlpha = 1
+          disc = { kind: 'sun', x: gx, y: gy, r: sunR, dawnDusk }
           // Slow light rays, by day only (not at dawn/dusk).
           if (!dawnDusk) {
             ctx.save()
@@ -1291,6 +1269,50 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           else if (p.x > width + margin) p.x = -margin
         }
         draw(p, now)
+      }
+      // The celestial DISC paints after the particles, so drifting
+      // clouds can never hide it (see the placement note above).
+      if (disc) {
+        if (disc.kind === 'moon') {
+          const { x: gx, y: gy, r: moonR } = disc
+          const mcore = ctx.createRadialGradient(gx - moonR * 0.3, gy - moonR * 0.3, 0, gx, gy, moonR)
+          mcore.addColorStop(0, '#f8fafc')
+          mcore.addColorStop(0.7, '#e2e8f0')
+          mcore.addColorStop(1, '#cbd5e1')
+          ctx.fillStyle = mcore
+          ctx.globalAlpha = discAlpha
+          ctx.beginPath()
+          ctx.arc(gx, gy, moonR, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.fillStyle = 'rgba(148,163,184,0.35)'
+          const craters: Array<[number, number, number]> = [
+            [-0.3, -0.15, 0.18], [0.25, 0.1, 0.14], [-0.05, 0.35, 0.12], [0.35, -0.3, 0.1],
+          ]
+          for (const [cx, cy, cr] of craters) {
+            ctx.beginPath()
+            ctx.arc(gx + cx * moonR, gy + cy * moonR, cr * moonR, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          ctx.globalAlpha = 1
+        } else {
+          const { x: gx, y: gy, r: sunR, dawnDusk } = disc
+          const core = ctx.createRadialGradient(gx - sunR * 0.25, gy - sunR * 0.25, 0, gx, gy, sunR)
+          if (dawnDusk) {
+            core.addColorStop(0, '#fff7ed')
+            core.addColorStop(0.6, '#fdba74')
+            core.addColorStop(1, '#f97316')
+          } else {
+            core.addColorStop(0, '#fffde7')
+            core.addColorStop(0.6, '#fef08a')
+            core.addColorStop(1, '#fbbf24')
+          }
+          ctx.fillStyle = core
+          ctx.globalAlpha = discAlpha
+          ctx.beginPath()
+          ctx.arc(gx, gy, sunR, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.globalAlpha = 1
+        }
       }
       raf = requestAnimationFrame(step)
     }
