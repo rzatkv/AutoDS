@@ -89,14 +89,62 @@
 /* Natural foliage layers: the canopy paths inherit the per-season
  * variant fill from styles.css (.tree-canopy-a/b/c); the back layer
  * is darkened and the top layer lightened so the canopy reads as
- * layered foliage with depth instead of one flat shape. */
+ * layered foliage with depth instead of one flat shape. Round 7:
+ * the contrast is stronger (0.72 / 1.28) so the layers actually
+ * read through the dashboard glass, and each foliage blob gets a
+ * soft dark separation stroke so the cluster reads as bumpy,
+ * overlapping foliage masses — not one flat orange blob. */
 
 .weather-scene .canopy-back {
-  filter: brightness(0.8);
+  filter: brightness(0.72);
 }
 
 .weather-scene .canopy-light {
-  filter: brightness(1.16);
+  filter: brightness(1.28);
+}
+
+.weather-scene .foliage-cluster path {
+  stroke: rgba(0, 0, 0, 0.2);
+  stroke-width: 1.2;
+}
+
+/* WHOLE-TREE SWAY (round 7): the trunk + canopy ride together.
+ * The canopy-only sway was invisible on the dashboard (rounds 4–6):
+ * the canopy is ~90% hidden behind the glass widgets (backdrop
+ * blur turns it into a uniform wash), the visible sliver sits next
+ * to the rotation pivot where rotation moves ~nothing, and its
+ * edges sit at widget boundaries (static). The trunk is a sharp,
+ * dark, high-contrast vertical — when the WHOLE tree shifts, the
+ * trunk moves with it, and that movement is unmistakable even
+ * where the canopy is only a wash. ±28 tree-local units (≈ ±22 CSS
+ * px back row, ±34–38 front row) on top of the canopy's own
+ * ±26 lean, so the total canopy travel is up to ±54 units. Slow
+ * periods, staggered per variant, so the trees never move in
+ * lockstep. The outer tree <g> holds the positioning transform
+ * attribute, so this animation lives on a nested <g> — a CSS
+ * transform on the outer <g> would override its attribute and
+ * throw the tree to the origin. */
+.weather-scene .tree-sway {
+  animation: weather-tree-sway-whole 7s ease-in-out infinite alternate;
+}
+
+.weather-scene .tree-sway-b {
+  animation-duration: 8.5s;
+  animation-delay: -3s;
+}
+
+.weather-scene .tree-sway-c {
+  animation-duration: 6s;
+  animation-delay: -1s;
+}
+
+@keyframes weather-tree-sway-whole {
+  from {
+    transform: translateX(-28px);
+  }
+  to {
+    transform: translateX(28px);
+  }
 }
 
 .weather-scene .tree-canopy {
@@ -180,6 +228,7 @@
 /* Reduced-motion kill-switch: no scene motion at all. */
 @media (prefers-reduced-motion: reduce) {
   .weather-scene .tree-canopy,
+  .weather-scene .tree-sway,
   .weather-scene .scene-cloud,
   .weather-scene .mountain-far {
     animation: none;

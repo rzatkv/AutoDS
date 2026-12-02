@@ -225,7 +225,7 @@ const PINE_TWIGS = [
 
 function Cluster({ blobs, className }: { blobs: Array<[number, number, number]>; className?: string }) {
   return (
-    <g className={className}>
+    <g className={className ? `${className} foliage-cluster` : 'foliage-cluster'}>
       {blobs.map(([x, y, s], i) => (
         <path key={i} d={FOLIAGE_BLOB_D} transform={`translate(${x} ${y}) scale(${s})`} />
       ))}
@@ -241,12 +241,27 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
     variant === 'c' ? <g transform="translate(0 -6) scale(1.1 0.72)">{inner}</g> : <>{inner}</>
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`} aria-hidden="true">
-      {/* Soft ground shadow so the tree sits on the ground. */}
-      <ellipse cx={0} cy={1} rx={26} ry={5} fill="#000000" opacity={0.16} />
-      {variant === 'b' ? (
-        <>
-          <path className="tree-trunk" d="M -6,2 L -4,-20 L -2,-30 L 2,-30 L 4,-20 L 6,2 Q 0,6 -6,2 Z" />
-          <g className="tree-canopy tree-canopy-b">
+      {/* WHOLE-TREE SWAY (round 7): the trunk + canopy ride in one
+          .tree-sway group (weather-motion.css) so the WHOLE tree —
+          not just the canopy — shifts side to side. The canopy-only
+          sway (rounds 4–6) was invisible on the dashboard: the
+          canopy is ~90% hidden behind the glass widgets (which blur
+          it to a uniform wash), the visible sliver sits next to the
+          rotation pivot where rotation moves ~nothing, and its edges
+          sit at widget boundaries (static). The trunk is a sharp,
+          dark, high-contrast vertical — when the whole tree shifts,
+          the trunk moves with it, and that movement is unmistakable
+          even where the canopy is only a wash. The ground shadow
+          rides inside the sway group so the trunk never slides off
+          it. The canopy keeps its own lean on top (so the total
+          canopy travel is whole-tree ±28 plus canopy ±26). */}
+      <g className={`tree-sway tree-sway-${variant}`}>
+        {/* Soft ground shadow so the tree sits on the ground. */}
+        <ellipse cx={0} cy={1} rx={26} ry={5} fill="#000000" opacity={0.16} />
+        {variant === 'b' ? (
+          <>
+            <path className="tree-trunk" d="M -6,2 L -4,-20 L -2,-30 L 2,-30 L 4,-20 L 6,2 Q 0,6 -6,2 Z" />
+            <g className="tree-canopy tree-canopy-b">
             {/* Dark conical underlay: fills the gaps between tiers
                 so the pine reads as one continuous tree. */}
             <path
@@ -332,7 +347,8 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
             )}
           </g>
         </>
-      )}
+        )}
+      </g>
     </g>
   )
 }
@@ -377,38 +393,44 @@ function Scene({ season }: { season: Season }) {
         {/* Mountain gradients (one per season per ridge): the far
             ridge is paler/hazier at the top (atmospheric perspective),
             the near ridge deeper. The per-season fill rules in
-            styles.css pick which gradient each ridge uses. */}
+            styles.css pick which gradient each ridge uses.
+            REALISM (round 7): the far ridge is MUCH paler now (real
+            haze — distant mountains read almost sky-coloured) and
+            the near ridge has real top-to-bottom contrast, so the
+            range reads as mountains with depth, not two flat tan
+            triangles. The old far/near autumn stops were so close
+            in hue that the ridges merged into one flat shape. */}
         <linearGradient id="mountainFar-spring" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#b8d4b0" />
-          <stop offset="1" stopColor="#a9c6a4" />
+          <stop offset="0" stopColor="#cfe3c8" />
+          <stop offset="1" stopColor="#b5d0ae" />
         </linearGradient>
         <linearGradient id="mountainNear-spring" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#8fb58c" />
-          <stop offset="1" stopColor="#7fa87e" />
+          <stop offset="0" stopColor="#7ba878" />
+          <stop offset="1" stopColor="#5f915c" />
         </linearGradient>
         <linearGradient id="mountainFar-summer" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#a5c793" />
-          <stop offset="1" stopColor="#93b981" />
+          <stop offset="0" stopColor="#c2dcae" />
+          <stop offset="1" stopColor="#a9c795" />
         </linearGradient>
         <linearGradient id="mountainNear-summer" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#76a468" />
-          <stop offset="1" stopColor="#67965c" />
+          <stop offset="0" stopColor="#639754" />
+          <stop offset="1" stopColor="#4a7d40" />
         </linearGradient>
         <linearGradient id="mountainFar-autumn" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#eec48d" />
-          <stop offset="1" stopColor="#d8a05e" />
+          <stop offset="0" stopColor="#f4d9ae" />
+          <stop offset="1" stopColor="#e2b57e" />
         </linearGradient>
         <linearGradient id="mountainNear-autumn" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#c08a4e" />
-          <stop offset="1" stopColor="#b57e42" />
+          <stop offset="0" stopColor="#a96f33" />
+          <stop offset="1" stopColor="#86571f" />
         </linearGradient>
         <linearGradient id="mountainFar-winter" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#d3e0f0" />
-          <stop offset="1" stopColor="#c3d2e4" />
+          <stop offset="0" stopColor="#e6eef8" />
+          <stop offset="1" stopColor="#d2deec" />
         </linearGradient>
         <linearGradient id="mountainNear-winter" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#a9bcd4" />
-          <stop offset="1" stopColor="#9db1c9" />
+          <stop offset="0" stopColor="#93a8c2" />
+          <stop offset="1" stopColor="#7c90ab" />
         </linearGradient>
         {/* Cloud: bright top, soft grey base — a real cloud is
             brightest on top and slightly grey underneath. */}
@@ -487,6 +509,11 @@ function Scene({ season }: { season: Season }) {
       {/* Rolling hills: back row first, front row over it. */}
       <path className="ground-back" d="M0,215 Q360,155 720,208 T1440,198 V300 H0 Z" />
       <path className="ground-front" d="M0,252 Q400,212 800,246 T1440,242 V300 H0 Z" />
+      {/* Hill crest lines (round 7 realism): a soft darker edge
+          along each hill's top so the rolling ground reads as
+          layered hills with depth, not two flat colour bands. */}
+      <path d="M0,215 Q360,155 720,208 T1440,198" fill="none" stroke="rgba(90,50,10,0.28)" strokeWidth={2} strokeLinecap="round" />
+      <path d="M0,252 Q400,212 800,246 T1440,242" fill="none" stroke="rgba(70,40,8,0.32)" strokeWidth={2.5} strokeLinecap="round" />
       {/* Fallen leaves scattered on the ground (autumn only, via CSS)
           — the ground reads as a real autumn floor, not a flat band. */}
       <g className="ground-leaves" fill="#c2701a" opacity={0.7}>
