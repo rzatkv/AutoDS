@@ -1054,7 +1054,10 @@ select option { background-color: var(--surface); color: var(--text); }
   .layout-topbar-right { gap: 4px; }
   .header-cal-bell-group { gap: 4px; }
 }
-@media (max-width: 640px) {
+@media (max-width: 1024px) {
+  /* Round 14, worker 2: the demo badge is the lowest-priority topbar
+     item — hiding it at/below 1024px frees ~64px for the global
+     search at 886px. Demo mode is still shown on the login page. */
   .layout-demo-badge { display: none; }
 }
 
@@ -1554,6 +1557,16 @@ select option { background-color: var(--surface); color: var(--text); }
 @media (max-width: 640px) {
   .global-search { flex-basis: 160px; }
 }
+@media (max-width: 1024px) {
+  /* Round 14, worker 2 — search squeeze at 886px: the right cluster
+     (demo badge + live badge + calendar/bell + toggles + profile) is
+     ~410px, so the search shrank to its 160px min-width and the
+     placeholder clipped to «جد». A 220px floor + 240px basis keeps
+     the placeholder readable; the topbar already wraps, so if the row
+     still does not fit the search drops to its own full-width row
+     instead of clipping. */
+  .global-search { flex: 1 1 240px; min-width: 220px; }
+}
 
 /* ---- mobile bottom nav: sliding pill + icons */
 .layout-bottomnav-indicator {
@@ -1632,10 +1645,14 @@ select option { background-color: var(--surface); color: var(--text); }
   white-space: nowrap;
   flex-shrink: 0;
 }
-@media (max-width: 640px) {
+@media (max-width: 1024px) {
   /* The time is the 3rd child when present (dot, label, time); when
      there is no timestamp yet there is no 3rd child, so the label is
-     never hidden. (A :last-child selector would hide the label.) */
+     never hidden. (A :last-child selector would hide the label.)
+     Round 14, worker 2: hidden at/below 1024px (was 640px) — the
+     timestamp is the widest low-priority topbar text, and hiding it
+     frees ~70px for the global search at 886px. The live dot + label
+     stay, so liveness is still visible. */
   .layout-topbar [data-testid="live-badge"] > span:nth-child(3) { display: none; }
 }
 /* ---- code block: pre (14px + thin accent scrollbar) */
@@ -1995,11 +2012,27 @@ html[data-timeofday='day'] .app-bg { background: linear-gradient(180deg, rgba(56
 /* ROUND 13 — the top sky band stayed mid grey-blue at night: the
  * wash itself was dark, but the pale moonlit canvas clouds (round
  * 12: 148,163,184) lit it up. The clouds are darker now AND the
- * wash is deeper, so the whole night sky reads truly dark. */
-html[data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(2, 4, 12, 0.97), rgba(5, 9, 20, 0.88) 45%, rgba(10, 16, 36, 0.55) 70%, transparent 88%); }
+ * wash is deeper, so the whole night sky reads truly dark.
+ * ROUND 14 — the wash faded to transparent at 88%, so below that
+ * the pale light-theme body (#f6f6fb) and the login hero wash
+ * showed through: light-theme nights read pale mauve/tan, not
+ * dark. The night wash now runs the FULL height in both themes —
+ * night is navy top-to-bottom on every page. */
+html[data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(2, 4, 12, 0.97), rgba(5, 9, 20, 0.92) 45%, rgba(10, 16, 36, 0.88) 75%, rgba(5, 8, 18, 0.92)); }
 html[data-timeofday='sunrise'] .app-bg { background: linear-gradient(180deg, rgba(249, 115, 22, 0.34), rgba(236, 72, 153, 0.2) 45%, transparent 78%); }
 html[data-timeofday='sunset'] .app-bg { background: linear-gradient(180deg, rgba(234, 88, 12, 0.36), rgba(220, 38, 38, 0.2) 45%, transparent 78%); }
 html[data-timeofday='night'] .app-bg[data-season] .app-bg-blob { opacity: 0.03; animation: none; }
+/* ROUND 14 — NIGHT ON LOGIN (sky-wash rule): the login page sits
+ * ABOVE .app-bg, and its own hero wash (::before, opacity 0.6)
+ * plus the big blurred orbs paint warm pink/purple/orange light
+ * over the navy sky at night — the night login read as warm
+ * grey-brown with big radial glows, not navy. At night the hero
+ * wash and the orbs are dimmed to a faint hint (they return in
+ * full for day/dawn/dusk). !important is required: login.css loads
+ * after styles.css, so only !important wins here. login.css itself
+ * is untouched — this stays a sky-wash rule in styles.css. */
+html[data-timeofday='night'] .login-container::before { opacity: 0.08 !important; }
+html[data-timeofday='night'] .login-orb { opacity: 0.1 !important; }
 /* Dark theme: same washes, strong enough to read — day must be a
    BLUE sky (not dark teal) and dawn/dusk must stay warm orange/pink
    (not dark brown) in both themes. The selectors MUST put both
@@ -2008,7 +2041,7 @@ html[data-timeofday='night'] .app-bg[data-season] .app-bg-blob { opacity: 0.03; 
    selector like [data-theme='dark'] html[...] can never match,
    because <html> has no element ancestor. */
 html[data-theme='dark'][data-timeofday='day'] .app-bg { background: linear-gradient(180deg, rgba(37, 150, 235, 0.85), rgba(96, 165, 250, 0.55) 50%, rgba(147, 197, 253, 0.3) 72%, transparent 88%); }
-html[data-theme='dark'][data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(1, 2, 8, 0.98), rgba(3, 6, 16, 0.92) 45%, rgba(8, 13, 30, 0.6) 70%, transparent 88%); }
+html[data-theme='dark'][data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(1, 2, 8, 0.98), rgba(3, 6, 16, 0.94) 45%, rgba(8, 13, 30, 0.9) 75%, rgba(4, 7, 16, 0.92)); }
 html[data-theme='dark'][data-timeofday='sunrise'] .app-bg { background: linear-gradient(180deg, rgba(249, 115, 22, 0.58), rgba(236, 72, 153, 0.38) 45%, transparent 82%); }
 html[data-theme='dark'][data-timeofday='sunset'] .app-bg { background: linear-gradient(180deg, rgba(234, 88, 12, 0.62), rgba(220, 38, 38, 0.4) 45%, transparent 82%); }
 html[data-timeofday='night'] .weather-scene { filter: brightness(0.5) saturate(0.65); }
@@ -2579,6 +2612,100 @@ html[data-season] .btn-compact[data-accent-slot='3']::after {
   bottom: -12px;
   inset-inline-end: auto;
   inset-inline-start: 3px;
+}
+
+/* ROUND 14 — BUTTON MARKS SIT ON THE FACE: the Group A overhang
+ * (top -10px, only 4px of the mark on the element) plus the round-13
+ * -7px straddle still read on desktop as a leaf on the CARD edge,
+ * never clearly settled ON a button face. For button-class hosts
+ * only (.btn-*, .service-status-row-btn, .summary-box) the mark now
+ * sits FULLY on the face — 3px inside the top/bottom edge, 8px in
+ * from the inline edge — so it unambiguously overlaps the button
+ * face. It still never covers text: these hosts' labels are centred
+ * (buttons) or start 20px in from the edge with the icon at the
+ * opposite side (summary boxes, padding 20px; service rows, padding
+ * 6px 8px with text at the inline-start side), so the 16x14px
+ * corner mark sits in empty padding. .btn-compact keeps its overhang
+ * (24.5px tall — an inside mark would touch its text). Nav/topbar
+ * hosts keep the overhang too. pointer-events:none is inherited, so
+ * clicks are never blocked. ORDER MATTERS: the nth-child fallbacks
+ * come first and the [data-accent-slot] rules after them, so the JS
+ * scheduler's slot always wins over DOM position (a host can be
+ * both nth-child(4n+3) and slot 1 — the slot must win). */
+html[data-season] .btn-primary::after,
+html[data-season] .btn-ghost::after,
+html[data-season] .btn-danger::after,
+html[data-season] .service-status-row-btn::after,
+html[data-season] .summary-box::after {
+  top: 3px;
+  inset-inline-end: 8px;
+}
+html[data-season] .btn-primary:nth-child(4n+2)::after,
+html[data-season] .btn-ghost:nth-child(4n+2)::after,
+html[data-season] .btn-danger:nth-child(4n+2)::after,
+html[data-season] .service-status-row-btn:nth-child(4n+2)::after,
+html[data-season] .summary-box:nth-child(4n+2)::after {
+  top: 3px;
+  inset-inline-end: auto;
+  inset-inline-start: 8px;
+}
+html[data-season] .btn-primary:nth-child(4n+3)::after,
+html[data-season] .btn-ghost:nth-child(4n+3)::after,
+html[data-season] .btn-danger:nth-child(4n+3)::after,
+html[data-season] .service-status-row-btn:nth-child(4n+3)::after,
+html[data-season] .summary-box:nth-child(4n+3)::after {
+  top: auto;
+  bottom: 3px;
+}
+html[data-season] .btn-primary:nth-child(4n)::after,
+html[data-season] .btn-ghost:nth-child(4n)::after,
+html[data-season] .btn-danger:nth-child(4n)::after,
+html[data-season] .service-status-row-btn:nth-child(4n)::after,
+html[data-season] .summary-box:nth-child(4n)::after {
+  top: auto;
+  bottom: 3px;
+  inset-inline-end: auto;
+  inset-inline-start: 8px;
+}
+html[data-season] .btn-primary[data-accent-slot='0']::after,
+html[data-season] .btn-ghost[data-accent-slot='0']::after,
+html[data-season] .btn-danger[data-accent-slot='0']::after,
+html[data-season] .service-status-row-btn[data-accent-slot='0']::after,
+html[data-season] .summary-box[data-accent-slot='0']::after {
+  top: 3px;
+  bottom: auto;
+  inset-inline-end: 8px;
+  inset-inline-start: auto;
+}
+html[data-season] .btn-primary[data-accent-slot='1']::after,
+html[data-season] .btn-ghost[data-accent-slot='1']::after,
+html[data-season] .btn-danger[data-accent-slot='1']::after,
+html[data-season] .service-status-row-btn[data-accent-slot='1']::after,
+html[data-season] .summary-box[data-accent-slot='1']::after {
+  top: 3px;
+  bottom: auto;
+  inset-inline-end: auto;
+  inset-inline-start: 8px;
+}
+html[data-season] .btn-primary[data-accent-slot='2']::after,
+html[data-season] .btn-ghost[data-accent-slot='2']::after,
+html[data-season] .btn-danger[data-accent-slot='2']::after,
+html[data-season] .service-status-row-btn[data-accent-slot='2']::after,
+html[data-season] .summary-box[data-accent-slot='2']::after {
+  top: auto;
+  bottom: 3px;
+  inset-inline-end: 8px;
+  inset-inline-start: auto;
+}
+html[data-season] .btn-primary[data-accent-slot='3']::after,
+html[data-season] .btn-ghost[data-accent-slot='3']::after,
+html[data-season] .btn-danger[data-accent-slot='3']::after,
+html[data-season] .service-status-row-btn[data-accent-slot='3']::after,
+html[data-season] .summary-box[data-accent-slot='3']::after {
+  top: auto;
+  bottom: 3px;
+  inset-inline-end: auto;
+  inset-inline-start: 8px;
 }
 
 /* LIVING ACCENTS — the cycle (round 10, user 2026-12-03): a settled

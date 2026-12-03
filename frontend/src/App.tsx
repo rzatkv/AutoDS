@@ -6,6 +6,7 @@ import { LoginPage } from './components/LoginPage'
 import { ResetPasswordPage } from './components/ResetPasswordPage'
 import WeatherBackground, { getWeatherDisplayKind } from './components/WeatherBackground'
 import { useWeather } from './useWeather'
+import type { Season, WeatherState } from './weather'
 import {
   AboutPage, ActionLogsPage, AdminsPage, ApiDocsPage, AuditLogPage, ConsumedTrafficPage,
   CustomerGroupsPage, CustomersPage, DashboardPage, DeviceActionsPage, DevicesPage,
@@ -14,7 +15,7 @@ import {
   TemplatesPage, UsageGuidePage, RolesPage,
 } from './pages'
 
-function CurrentPage() {
+function CurrentPage({ weather }: { weather: WeatherState }) {
   const { route, authenticated } = useApp()
   // Browser title follows the panel display name + locale (round 3,
   // item J): the fa name for the Persian UI, the en name for every
@@ -23,7 +24,7 @@ function CurrentPage() {
   useEffect(() => {
     document.title = panelName
   }, [panelName])
-  if (route === 'login') return <LoginPage />
+  if (route === 'login') return <LoginPage weather={weather} />
   // The reset page is public (the user arrives from the emailed link
   // without a session); it must render before the auth guard.
   if (route === 'reset-password') return <ResetPasswordPage />
@@ -66,10 +67,25 @@ export default function App() {
   return (
     <LiveProvider>
       <AppProvider>
-        <AppBackground />
-        <CurrentPage />
+        <AppShell />
       </AppProvider>
     </LiveProvider>
+  )
+}
+
+/**
+ * Owns the single `useWeather()` call (it used to live in
+ * AppBackground): the background scene AND the login-page weather
+ * pill read the same weather state, so the pill never triggers its
+ * own fetch and never disagrees with the scene.
+ */
+function AppShell() {
+  const { season, weather } = useWeather()
+  return (
+    <>
+      <AppBackground season={season} weather={weather} />
+      <CurrentPage weather={weather} />
+    </>
   )
 }
 
@@ -79,10 +95,8 @@ export default function App() {
  * translucent hero-gradient wash (login.css), so the trees show around
  * the form/hero, never over it (the login orbs stay as-is). The layer
  * sits in the existing `.app-bg` div (fixed, z-index 0,
- * pointer-events none, aria-hidden) behind the `.layout` shell.
- * `useWeather()` is called exactly once, here. */
-function AppBackground() {
-  const { season, weather } = useWeather()
+ * pointer-events none, aria-hidden) behind the `.layout` shell. */
+function AppBackground({ season, weather }: { season: Season; weather: WeatherState }) {
   return (
     <div
       className="app-bg"

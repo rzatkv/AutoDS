@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { DEMO_EMAIL, DEMO_PASSWORD } from '../components/LoginPage'
+import { DEMO_EMAIL, DEMO_PASSWORD, formatWeatherPill } from '../components/LoginPage'
+import { TEHRAN_LOCATION } from '../weather'
 
 // Live layer: stubbed like frontend.test.tsx — the real hook polls
 // every 5s, which would make dashboard assertions flaky.
@@ -46,6 +47,26 @@ describe('demo login page (2026-11-29 redirect)', () => {
     expect(demo).toHaveTextContent(DEMO_PASSWORD)
     expect(demo).toHaveTextContent('demo@autods.local')
     expect(demo).toHaveTextContent('demo1234')
+  })
+
+  it('shows the weather pill (country · province · city) on the login page', () => {
+    // Round 14, worker 2: the pill renders from the stored/default
+    // location, so it is present on the first paint — it never waits
+    // for (or hides on) the live Open-Meteo fetch.
+    renderDemo('login')
+    const pill = screen.getByTestId('login-weather-pill')
+    expect(pill).toBeInTheDocument()
+    expect(pill).toHaveTextContent('ایران · تهران · تهران')
+  })
+
+  it('formatWeatherPill: fa/en trios, live temperature, unknown-city fallback', () => {
+    expect(formatWeatherPill(TEHRAN_LOCATION, 'fa', null)).toBe('ایران · تهران · تهران')
+    expect(formatWeatherPill(TEHRAN_LOCATION, 'en', null)).toBe('Iran · Tehran · Tehran')
+    expect(formatWeatherPill(TEHRAN_LOCATION, 'fa', 22.4)).toBe('ایران · تهران · تهران · ۲۲°')
+    expect(formatWeatherPill(TEHRAN_LOCATION, 'en', 22.4)).toBe('Iran · Tehran · Tehran · 22°')
+    expect(
+      formatWeatherPill({ city: 'Nowhere', country: 'Noland', latitude: 0, longitude: 0 }, 'en', null),
+    ).toBe('Nowhere, Noland')
   })
 
   it('pre-fills the demo credentials like LMP’s demo login', () => {

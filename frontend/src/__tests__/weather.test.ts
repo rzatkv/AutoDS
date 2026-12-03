@@ -427,4 +427,84 @@ describe('useWeather hook', () => {
     expect(result.current.weather.location.city).toBe('Sydney')
     unmount()
   })
+
+  it('retries a failed live fetch with backoff, then stops after three retries', async () => {
+    // No waitFor here: under fake timers it auto-advances the clock
+    // and would fire the retry timers mid-assertion. Every step is
+    // driven explicitly: advance the clock, then flush microtasks.
+    vi.useFakeTimers()
+    try {
+      fetchMock.mockRejectedValue(new Error('offline'))
+      const { result, unmount } = renderHook(() => useWeather())
+      const settle = async () => {
+        for (let i = 0; i < 10 && result.current.loading; i++) {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(0)
+          })
+        }
+      }
+      const step = async (ms: number) => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms)
+        })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0)
+        })
+      }
+      await settle()
+      expect(result.current.loading).toBe(false)
+      expect(result.current.weather.source).toBe('season-only')
+      expect(fetchMock.mock.calls.length).toBe(1)
+      // Retry 1 at +5s, retry 2 at +15s, retry 3 at +45s.
+      await step(5000)
+      expect(fetchMock.mock.calls.length).toBe(2)
+      await step(15000)
+      expect(fetchMock.mock.calls.length).toBe(3)
+      await step(45000)
+      expect(fetchMock.mock.calls.length).toBe(4)
+      // No more retries: advancing past the last delay adds no call
+      // (and stays well short of the 45-minute interval refresh).
+      await step(60000)
+      expect(fetchMock.mock.calls.length).toBe(4)
+      expect(result.current.weather.source).toBe('season-only')
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('recovers to live when a retry succeeds, and stops retrying', async () => {
+    vi.useFakeTimers()
+    try {
+      fetchMock
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            current: { temperature_2m: 12.2, weather_code: 1, wind_speed_10m: 5.1, wind_direction_10m: 266 },
+          }),
+        })
+      const { result, unmount } = renderHook(() => useWeather())
+      const step = async (ms: number) => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms)
+        })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0)
+        })
+      }
+      await step(0)
+      expect(result.current.loading).toBe(false)
+      expect(result.current.weather.source).toBe('season-only')
+      await step(5000)
+      expect(result.current.weather.source).toBe('live')
+      expect(result.current.weather.temperatureC).toBe(12.2)
+      const calls = fetchMock.mock.calls.length
+      await step(60000)
+      expect(fetchMock.mock.calls.length).toBe(calls)
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

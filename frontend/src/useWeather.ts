@@ -77,6 +77,12 @@ export async function loadWeather(location: WeatherLocation): Promise<WeatherSta
   }
 }
 
+/** Retry delays after a failed live-weather fetch (round 14, worker
+ * 2): 5s, then 15s, then 45s — three retries after the initial
+ * attempt before the hook settles on season-only until the next
+ * 45-minute refresh. Exported for the tests. */
+export const WEATHER_RETRY_DELAYS_MS = [5000, 15000, 45000]
+
 function resolveStoredLocation(): WeatherLocation {
   return resolveLocation(getStoredProfileLocation(), getStoredDefaultLocation())
 }
@@ -141,13 +147,53 @@ export function useWeather(): { season: Season; weather: WeatherState; loading: 
   const locationRef = useRef(location)
   locationRef.current = location
   const abortRef = useRef<AbortController | null>(null)
+  // Retry-after-failure (round 14, worker 2): a failed live fetch must
+  // NOT be the last word — the first load is exactly when a transient
+  // Open-Meteo / proxy failure is most likely, and the old code waited
+  // the full 45-minute refresh before trying again. After a
+  // season-only result the fetch is retried at 5s / 15s / 45s (then it
+  // settles until the next 45-minute refresh). A live result, a new
+  // location, or a provider change resets the sequence.
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const retryAttemptRef = useRef(0)
+  const retryLocationRef = useRef('')
+  const clearRetry = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+    }
+  }, [])
   // Current provider config (localStorage in demo/mock mode, server in
   // real mode). A ref so the stable refresh callback always sees the
   // latest config without re-subscribing the interval / listeners.
   const configRef = useRef<WeatherProviderConfig>(getStoredProviderConfig())
 
+  /** After a season-only (failed) result, schedule the next retry
+   * with backoff; a live result resets the sequence. No-op once the
+   * three delays are exhausted. */
+  const maybeRetry = useCallback((loc: WeatherLocation, source: 'live' | 'season-only') => {
+    if (source === 'live') {
+      retryAttemptRef.current = 0
+      return
+    }
+    const key = `${loc.latitude},${loc.longitude}`
+    if (retryLocationRef.current !== key) {
+      retryLocationRef.current = key
+      retryAttemptRef.current = 0
+    }
+    const attempt = retryAttemptRef.current
+    if (attempt < WEATHER_RETRY_DELAYS_MS.length) {
+      retryAttemptRef.current = attempt + 1
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null
+        void refreshRef.current(loc)
+      }, WEATHER_RETRY_DELAYS_MS[attempt])
+    }
+  }, [])
+
   const refresh = useCallback(async (loc: WeatherLocation) => {
     abortRef.current?.abort()
+    clearRetry()
     const controller = new AbortController()
     abortRef.current = controller
     try {
@@ -157,14 +203,24 @@ export function useWeather(): { season: Season; weather: WeatherState; loading: 
       const state = isMockMode()
         ? await loadWeatherWithFallback(loc, configRef.current)
         : await fetchBackendWeather(loc)
-      if (!controller.signal.aborted) setWeather(state)
+      if (!controller.signal.aborted) {
+        setWeather(state)
+        maybeRetry(loc, state.source)
+      }
     } catch {
-      if (!controller.signal.aborted) setWeather(seasonOnlyState(loc))
+      if (!controller.signal.aborted) {
+        setWeather(seasonOnlyState(loc))
+        maybeRetry(loc, 'season-only')
+      }
     } finally {
       if (abortRef.current === controller) abortRef.current = null
       setLoading(false)
     }
-  }, [])
+  }, [clearRetry, maybeRetry])
+
+  // Latest refresh, so a retry timer never calls a stale closure.
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
 
   // Mount: server sync (server wins after login) for both the location
   // and the provider config, then the first fetch.
@@ -205,6 +261,7 @@ export function useWeather(): { season: Season; weather: WeatherState; loading: 
     const onChange = () => {
       const next = resolveStoredLocation()
       setLocation(next)
+      retryAttemptRef.current = 0
       void refresh(next)
     }
     window.addEventListener(WEATHER_LOCATION_CHANGE_EVENT, onChange)
@@ -216,6 +273,7 @@ export function useWeather(): { season: Season; weather: WeatherState; loading: 
     const onProviderChange = () => {
       void (async () => {
         configRef.current = await loadEffectiveProviderConfig()
+        retryAttemptRef.current = 0
         void refresh(locationRef.current)
       })()
     }
@@ -223,8 +281,11 @@ export function useWeather(): { season: Season; weather: WeatherState; loading: 
     return () => window.removeEventListener(WEATHER_PROVIDER_CHANGE_EVENT, onProviderChange)
   }, [refresh])
 
-  // Abort any in-flight fetch on unmount.
-  useEffect(() => () => abortRef.current?.abort(), [])
+  // Abort any in-flight fetch and cancel a pending retry on unmount.
+  useEffect(() => () => {
+    abortRef.current?.abort()
+    clearRetry()
+  }, [clearRetry])
 
   return { season: getSeason(location.latitude), weather, loading }
 }

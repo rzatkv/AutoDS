@@ -116,16 +116,16 @@
  * overlapping foliage masses — not one flat orange blob. */
 
 .weather-scene .canopy-back {
-  filter: brightness(0.6);
+  filter: brightness(0.52);
 }
 
 .weather-scene .canopy-light {
-  filter: brightness(1.45);
+  filter: brightness(1.62);
 }
 
 .weather-scene .foliage-cluster path {
-  stroke: rgba(0, 0, 0, 0.2);
-  stroke-width: 1.2;
+  stroke: rgba(0, 0, 0, 0.32);
+  stroke-width: 1.6;
 }
 
 /* WHOLE-TREE SWAY (round 7): the trunk + canopy ride together.
@@ -290,6 +290,35 @@
   to {
     transform: translateX(260px);
   }
+}
+
+/* ROUND 14 — NARROW SWAY BOOST (see NARROW_SWAY_BOOST in
+ * WeatherBackground.tsx): the JS driver multiplies the transforms
+ * on widths < 1024px. These CSS keyframes are the same boost for
+ * the CSS-driven fallback (when the canvas loop is not driving):
+ * ±61px slide, ±11deg bend, ±48px canopy slide with ±21deg lean. */
+@media (max-width: 1023px) {
+  .weather-scene .tree-sway {
+    animation-name: weather-tree-sway-whole-narrow;
+  }
+  .weather-scene .tree-bend {
+    animation-name: weather-tree-bend-narrow;
+  }
+  .weather-scene .tree-canopy {
+    animation-name: weather-tree-sway-narrow;
+  }
+}
+@keyframes weather-tree-sway-whole-narrow {
+  from { transform: translateX(-61px); }
+  to { transform: translateX(61px); }
+}
+@keyframes weather-tree-bend-narrow {
+  from { transform: rotate(-11deg); }
+  to { transform: rotate(11deg); }
+}
+@keyframes weather-tree-sway-narrow {
+  from { transform: translate(-48px, 16px) rotate(-21deg); }
+  to { transform: translate(48px, -16px) rotate(21deg); }
 }
 
 /* JS-DRIVEN MOTION (round 11): when the canvas loop drives the scene

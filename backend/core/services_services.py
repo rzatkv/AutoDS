@@ -2151,7 +2151,9 @@ def _ip_in_networks(ip_text, networks):
 def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
     """Parse `nfdump -o json` output into 5-minute buckets.
 
-    ``text`` is a JSON array (or newline-delimited JSON objects).
+    ``text`` is a JSON array, newline-delimited JSON objects, or the
+    real `nfdump -o json` output: pretty-printed JSON objects one after
+    another, comma-separated, NOT wrapped in an array.
     ``ip_ranges`` are the service's CIDRs (direction: dst in range
     is bytes_in — traffic TO the customer; src in range is bytes_out).
     Flows whose IPs match neither range are classified by interface
@@ -2163,8 +2165,10 @@ def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
     Returns {"buckets": {bucket_start: {"bytes_in", "bytes_out"}},
     "flows": n, "unparseable": n, "unparseable_samples": [...]}.
     The parser accepts nfdump 1.6/1.7 JSON field spellings (bytes /
-    in_bytes+out_bytes, first / ts / first_seen, srcip/src_ip,
-    inif/input)."""
+    in_bytes+out_bytes, first / ts / first_seen, srcip/src_ip/
+    src4_addr/src6_addr, inif/input/input_snmp). A lone in_bytes is
+    the forward flow total and is directioned by the IPs (a biflow
+    with both in_bytes and out_bytes directiones forward/reverse)."""
     networks = []
     for cidr in (ip_ranges or []):
         try:
@@ -2181,14 +2185,28 @@ def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
     elif isinstance(parsed, dict):
         records = [parsed]
     else:
-        for line in (text or "").splitlines():
-            line = line.strip()
-            if not line:
-                continue
+        # Real `nfdump -o json` (1.7.x) prints pretty-printed JSON objects
+        # one after another, comma-separated, NOT wrapped in an array and
+        # NOT one object per line — so neither json.loads() on the whole
+        # text nor a line-by-line parse works. Parse successive top-level
+        # values with raw_decode (this also handles NDJSON).
+        decoder = json.JSONDecoder()
+        idx = 0
+        text = text or ""
+        while idx < len(text):
+            while idx < len(text) and text[idx] in " \t\r\n,":
+                idx += 1
+            if idx >= len(text):
+                break
             try:
-                records.append(json.loads(line))
+                value, end = decoder.raw_decode(text, idx)
             except ValueError:
-                continue
+                break
+            idx = end
+            if isinstance(value, list):
+                records.extend(value)
+            elif isinstance(value, dict):
+                records.append(value)
     buckets = {}
     flows = 0
     unparseable = 0
@@ -2206,11 +2224,17 @@ def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
         start = _parse_nfdump_time(
             record.get("first", record.get("ts", record.get("first_seen"))))
         raw_bytes = record.get("bytes")
+        in_b = out_b = None
         if raw_bytes is None:
             in_b = record.get("in_bytes", record.get("ibytes"))
             out_b = record.get("out_bytes", record.get("obytes"))
             if in_b is None and out_b is None:
                 raw_bytes = None
+            elif out_b is None:
+                # Only forward bytes (the common real case): treat as the
+                # flow total and let the IP/ifIndex direction logic below
+                # decide in vs out.
+                raw_bytes = in_b
             else:
                 raw_bytes = (in_b or 0, out_b or 0)
         if start is None or raw_bytes is None:
@@ -2218,34 +2242,52 @@ def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
             if len(samples) < 3:
                 samples.append(str(record)[:200])
             continue
-        src = record.get("srcip", record.get("src_ip"))
-        dst = record.get("dstip", record.get("dst_ip"))
+        src = (record.get("srcip") or record.get("src_ip")
+               or record.get("src4_addr") or record.get("src6_addr"))
+        dst = (record.get("dstip") or record.get("dst_ip")
+               or record.get("dst4_addr") or record.get("dst6_addr"))
+        # Direction first: dst in a service range = traffic TO the
+        # customer (bytes_in); src in a range = traffic FROM the
+        # customer (bytes_out); otherwise the flow's own interfaces.
+        if _ip_in_networks(dst, networks):
+            direction = 1
+        elif _ip_in_networks(src, networks):
+            direction = -1
+        else:
+            inif = record.get("inif", record.get(
+                "input", record.get("input_snmp")))
+            outif = record.get("outif", record.get(
+                "output", record.get("output_snmp")))
+            if outif is not None:
+                direction = 1
+            elif inif is not None:
+                direction = -1
+            else:
+                direction = None
+        if direction is None:
+            unparseable += 1
+            if len(samples) < 3:
+                samples.append(str(record)[:200])
+            continue
         if isinstance(raw_bytes, (tuple, list)):
-            bytes_in, bytes_out = int(raw_bytes[0] or 0), int(raw_bytes[1] or 0)
+            # Biflow: in_bytes is the forward (src->dst) volume,
+            # out_bytes the reverse (dst->src) volume.
+            fwd = int(raw_bytes[0] or 0)
+            rev = int(raw_bytes[1] or 0)
+            if direction == 1:
+                bytes_in, bytes_out = fwd, rev
+            else:
+                bytes_in, bytes_out = rev, fwd
         else:
             try:
                 total = int(raw_bytes)
             except (TypeError, ValueError):
                 unparseable += 1
                 continue
-            if _ip_in_networks(dst, networks):
+            if direction == 1:
                 bytes_in, bytes_out = total, 0
-            elif _ip_in_networks(src, networks):
-                bytes_in, bytes_out = 0, total
             else:
-                # No IP match (ifIndex-only filter): direction from
-                # the flow's own interfaces.
-                inif = record.get("inif", record.get("input"))
-                outif = record.get("outif", record.get("output"))
-                if outif is not None:
-                    bytes_in, bytes_out = total, 0
-                elif inif is not None:
-                    bytes_in, bytes_out = 0, total
-                else:
-                    unparseable += 1
-                    if len(samples) < 3:
-                        samples.append(str(record)[:200])
-                    continue
+                bytes_in, bytes_out = 0, total
         bucket = _align_5min(start)
         row = buckets.setdefault(bucket, {"bytes_in": 0, "bytes_out": 0})
         row["bytes_in"] += bytes_in * sampling
