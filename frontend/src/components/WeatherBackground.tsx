@@ -88,7 +88,7 @@ export type WeatherDisplayKind = WeatherKind | 'storm' | 'season-only'
  * enrolls exactly these hosts — the selector list must stay in sync
  * with the ::after rules in styles.css. */
 export const ACCENT_HOSTS =
-  '.btn-primary, .btn-ghost, .btn-danger, .layout-nav-link, .layout-nav-group-btn, .layout-bottomnav-link, .layout-topbar-btn, .layout-logout-btn, .glass-card.chart-card, .profile-trigger-card, .about-hero, .about-card, .theme-picker-inline, .modal-panel, .docs-section, .empty-state, [data-testid="service-remaining-block"], .modal-close, .layout-hamburger, .widget-collapse-btn, .segmented-btn, .btn-compact'
+  '.btn-primary, .btn-ghost, .btn-danger, .service-status-row-btn, .summary-box, .layout-nav-link, .layout-nav-group-btn, .layout-bottomnav-link, .layout-topbar-btn, .layout-logout-btn, .glass-card.chart-card, .profile-trigger-card, .about-hero, .about-card, .theme-picker-inline, .modal-panel, .docs-section, .empty-state, [data-testid="service-remaining-block"], .modal-close, .layout-hamburger, .widget-collapse-btn, .segmented-btn, .btn-compact'
 
 /**
  * Time of day for a location, with a debug override for verification:
@@ -142,7 +142,7 @@ export function isHeavyWeatherKind(kind: WeatherKind): boolean {
  * 0.65 still reads as veiled by rain/cloud, but the disc is
  * unmistakable. */
 export function getDiscAlpha(kind: WeatherKind): number {
-  if (isHeavyWeatherKind(kind)) return 0.65
+  if (isHeavyWeatherKind(kind)) return 0.85
   if (kind === 'cloudy') return 0.95
   return 1
 }
@@ -152,9 +152,9 @@ export function getDiscAlpha(kind: WeatherKind): number {
  * ROUND 12 — 0.3 under rain left only a handful of tiny faint dots,
  * no starfield. 0.55 keeps the stars readable through rain. */
 export function getStarBaseAlpha(kind: WeatherKind): number {
-  if (isHeavyWeatherKind(kind)) return 0.55
-  if (kind === 'cloudy') return 0.7
-  return 0.95
+  if (isHeavyWeatherKind(kind)) return 0.8
+  if (kind === 'cloudy') return 0.85
+  return 1
 }
 
 /** Round 11 fix-up — how many canvas clouds spawn for a live weather
@@ -197,36 +197,41 @@ export function swayValue(p: SwayParams, tSeconds: number): number {
 /** Per-variant motion params (a/b/c = the tree-sway-* variants):
  * sway = whole-tree slide (px), bend = trunk flex about the base
  * (deg), canopy = canopy lean (px/deg). Clouds drift ±260px.
- * ROUND 12 — the driver was PROVEN working (transform attributes
- * change every second, rects swing 12–98px in 10s, and the true
- * front-row trees move visibly: 32–39% of pixels change in 10s),
- * but the user still sees static trees: the prominent tree in the
- * middle of the dashboard sits BEHIND a 72%-opaque blurred widget
- * card, so its pixels never change. The only genuinely clear band
- * is the bottom strip below the widget grid (y~914–1000 at 1919px),
- * where the front-row trunks show. So the slide is bigger now
- * (±38 units ≈ ±51 viewport px) and the bend stronger (±5°), so
- * the trunk motion in that clear strip is unmistakable at a glance.
- * The canopy lean stays ±26: the trunk top reaches only ~20 units
- * into the canopy, so a bigger lean would detach it. */
+ * ROUND 13 — DIAGNOSIS (measured 2026-12-03 on the deployed demo
+ * with a Playwright probe): the driver was never the problem. The
+ * transform attributes DO change every frame (e.g. -36.97 -> 1.20 ->
+ * 37.91 in 10s), the computed transform matches them, CSS animations
+ * are off (js-sway), and the trunk rects swing +/-30-60px in 10s.
+ * The front-row trees in the clear bottom band DO visibly move
+ * (verified in enlarged bottom-band crops: a pine shifts ~100px in
+ * 10s). The live check's "static tree" was the BACK-row tree at SVG
+ * (760,210), which sits BEHIND the "recent customers" widget card
+ * (x828-1216, y282-912, blurred glass) — its painted pixels can
+ * never change there, no matter how far its rect swings. So the fix
+ * is NOT a new driver: it is a MORE PROMINENT bottom-band treeline
+ * (bigger trees, thicker trunks, stronger bend so the top moves
+ * clearly more than the base — a real bend, not a rigid slide) plus
+ * verifying with crops of the FRONT-ROW tree, not the card-covered
+ * back-row one. Slide stays +/-38; bend is +/-7deg now (was +/-5)
+ * and the canopy lean +/-30 (was +/-26) so the bend reads. */
 export const SWAY_PARAMS: Record<
   'a' | 'b' | 'c',
   { sway: SwayParams; bend: SwayParams; canopy: SwayParams }
 > = {
   a: {
     sway: { period: 7, delay: 0, amplitude: 38 },
-    bend: { period: 9, delay: 0, amplitude: 5 },
-    canopy: { period: 5, delay: 0, amplitude: 26 },
+    bend: { period: 9, delay: 0, amplitude: 7 },
+    canopy: { period: 5, delay: 0, amplitude: 30 },
   },
   b: {
     sway: { period: 8.5, delay: -3, amplitude: 38 },
-    bend: { period: 10.5, delay: -4, amplitude: 5 },
-    canopy: { period: 6, delay: -2, amplitude: 26 },
+    bend: { period: 10.5, delay: -4, amplitude: 7 },
+    canopy: { period: 6, delay: -2, amplitude: 30 },
   },
   c: {
     sway: { period: 6, delay: -1, amplitude: 38 },
-    bend: { period: 8, delay: -2, amplitude: 5 },
-    canopy: { period: 4.2, delay: -1.5, amplitude: 26 },
+    bend: { period: 8, delay: -2, amplitude: 7 },
+    canopy: { period: 4.2, delay: -1.5, amplitude: 30 },
   },
 }
 export const CLOUD_DRIFT: Array<{ period: number; delay: number; amplitude: number }> = [
@@ -327,26 +332,30 @@ const FOLIAGE_BLOB_D2 =
   'M -36,-6 C -42,-16 -36,-28 -25,-29 C -28,-40 -15,-47 -4,-41 ' +
   'C 1,-52 16,-50 20,-40 C 32,-43 41,-33 35,-23 C 43,-15 37,-3 ' +
   '27,-4 C 29,7 17,13 7,9 C -1,16 -15,14 -19,6 C -29,8 -38,2 -36,-6 Z'
-// Cluster layouts: [x, y, scale, rotateDeg?] per foliage blob,
+// Cluster layouts: [x, y, scale, rotateDeg?, tone?] per foliage blob,
 // tree-local. Rotations are deliberately varied (±8–28°) so the
 // blobs never line up into a uniform balloon — a real canopy is an
 // irregular, asymmetric mass of leaf clusters, not a row of equal
 // bubbles. Two small satellite blobs per layer sit slightly apart
 // from the main mass so the silhouette breaks up at the edges.
-const BROADLEAF_BACK: Array<[number, number, number, number?]> = [
-  [-38, -72, 0.95, -14], [5, -95, 1.05, 10], [38, -68, 0.9, 18], [-8, -56, 0.85, -6],
-  [-58, -52, 0.5, -22], [56, -48, 0.45, 24],
+// TONE (round 13, user's maple reference): each blob carries its
+// own tone (1 = deep red, 2 = orange, 3 = gold in autumn) so the
+// canopy reads as LAYERED red/orange/gold foliage — not one flat
+// fill. The tone fills live in styles.css (.canopy-tone-*).
+const BROADLEAF_BACK: Array<[number, number, number, number?, number?]> = [
+  [-38, -72, 0.95, -14, 1], [5, -95, 1.05, 10, 2], [38, -68, 0.9, 18, 3], [-8, -56, 0.85, -6, 2],
+  [-58, -52, 0.5, -22, 1], [56, -48, 0.45, 24, 3],
 ]
-const BROADLEAF_MAIN: Array<[number, number, number, number?]> = [
-  [-32, -80, 1.0, -10], [8, -92, 1.1, 8], [36, -72, 0.95, 16], [-4, -62, 0.9, -12],
-  [-52, -60, 0.6, -20], [52, -58, 0.55, 22], [-16, -100, 0.7, 5],
-  [-62, -78, 0.42, -26], [60, -84, 0.4, 20],
+const BROADLEAF_MAIN: Array<[number, number, number, number?, number?]> = [
+  [-32, -80, 1.0, -10, 2], [8, -92, 1.1, 8, 1], [36, -72, 0.95, 16, 3], [-4, -62, 0.9, -12, 3],
+  [-52, -60, 0.6, -20, 1], [52, -58, 0.55, 22, 2], [-16, -100, 0.7, 5, 2],
+  [-62, -78, 0.42, -26, 3], [60, -84, 0.4, 20, 1],
 ]
-const BROADLEAF_LIGHT: Array<[number, number, number, number?]> = [
-  [-18, -104, 0.72, -8], [12, -110, 0.66, 12], [-36, -90, 0.58, -18],
+const BROADLEAF_LIGHT: Array<[number, number, number, number?, number?]> = [
+  [-18, -104, 0.72, -8, 3], [12, -110, 0.66, 12, 1], [-36, -90, 0.58, -18, 2],
 ]
-const BROADLEAF_ACCENT: Array<[number, number, number, number?]> = [
-  [22, -88, 0.55, 14], [-44, -78, 0.5, -16],
+const BROADLEAF_ACCENT: Array<[number, number, number, number?, number?]> = [
+  [22, -88, 0.55, 14, 1], [-44, -78, 0.5, -16, 3],
 ]
 // Foliage speckles (round 8 realism): tiny dots that break up the
 // flat fill so the canopy reads as textured foliage, not one flat
@@ -430,11 +439,11 @@ const PINE_TWIGS = [
   'M 0,-128 Q -2,-136 -6,-142',
 ]
 
-function Cluster({ blobs, className, d = FOLIAGE_BLOB_D }: { blobs: Array<[number, number, number, number?]>; className?: string; d?: string }) {
+function Cluster({ blobs, className, d = FOLIAGE_BLOB_D }: { blobs: Array<[number, number, number, number?, number?]>; className?: string; d?: string }) {
   return (
     <g className={className ? `${className} foliage-cluster` : 'foliage-cluster'}>
-      {blobs.map(([x, y, s, r], i) => (
-        <path key={i} d={d} transform={`translate(${x} ${y}) scale(${s})${r ? ` rotate(${r})` : ''}`} />
+      {blobs.map(([x, y, s, r, tone], i) => (
+        <path key={i} d={d} className={tone ? `canopy-tone-${tone}` : undefined} transform={`translate(${x} ${y}) scale(${s})${r ? ` rotate(${r})` : ''}`} />
       ))}
     </g>
   )
@@ -703,6 +712,25 @@ function Scene({ season }: { season: Season }) {
           <stop offset="0" stopColor="#93a8c2" />
           <stop offset="1" stopColor="#7c90ab" />
         </linearGradient>
+        {/* Mid ridge gradients (round 13): a third ridge between the
+            far and near ones, so the range reads as three depths of
+            mountains in haze — not two flat triangles. */}
+        <linearGradient id="mountainMid-spring" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#a8cf9e" />
+          <stop offset="1" stopColor="#86b57e" />
+        </linearGradient>
+        <linearGradient id="mountainMid-summer" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#9cc184" />
+          <stop offset="1" stopColor="#77a45c" />
+        </linearGradient>
+        <linearGradient id="mountainMid-autumn" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#d9a75f" />
+          <stop offset="1" stopColor="#b57e35" />
+        </linearGradient>
+        <linearGradient id="mountainMid-winter" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#c3d2e6" />
+          <stop offset="1" stopColor="#a9bcd4" />
+        </linearGradient>
         {/* Cloud: bright top, soft grey base — a real cloud is
             brightest on top and slightly grey underneath, with a
             soft edge all round. */}
@@ -755,6 +783,13 @@ function Scene({ season }: { season: Season }) {
           mountains in haze, not a flat cardboard layer. Painted
           between the ridges — the near ridge covers its lower half. */}
       <rect x={-20} y={132} width={1500} height={52} fill="#ffffff" opacity={0.16} filter="url(#softBlur)" />
+      {/* Mid ridge (round 13): a third, middle-distance range between
+          the far haze and the near ridge — its own jagged skyline and
+          gradient, so the mountains read as a real range with depth. */}
+      <path
+        className="mountain-mid"
+        d="M -20,200 L 30,178 L 80,190 L 130,158 L 180,176 L 230,148 L 280,170 L 330,150 L 380,172 L 430,158 L 480,180 L 530,152 L 580,174 L 630,160 L 680,182 L 730,150 L 780,170 L 830,156 L 880,178 L 930,150 L 980,172 L 1030,160 L 1080,180 L 1130,154 L 1180,172 L 1230,158 L 1280,176 L 1330,152 L 1380,170 L 1430,160 L 1460,172 L 1460,300 L -20,300 Z"
+      />
       <path
         className="mountain-near"
         d="M -20,218 L 40,190 L 90,165 L 140,182 L 190,145 L 240,168 L 290,122 L 340,155 L 390,172 L 440,145 L 490,140 L 540,165 L 590,188 L 640,150 L 690,128 L 740,155 L 790,172 L 840,140 L 890,135 L 940,160 L 990,175 L 1040,145 L 1090,138 L 1140,132 L 1190,158 L 1240,172 L 1290,148 L 1340,142 L 1390,162 L 1440,168 L 1460,175 L 1460,300 L -20,300 Z"
@@ -863,7 +898,9 @@ function Scene({ season }: { season: Season }) {
       <path d="M0,215 Q360,155 720,208 T1440,198" fill="none" stroke="rgba(90,50,10,0.28)" strokeWidth={2} strokeLinecap="round" />
       <path d="M0,252 Q400,212 800,246 T1440,242" fill="none" stroke="rgba(70,40,8,0.32)" strokeWidth={2.5} strokeLinecap="round" />
       {/* Fallen leaves scattered on the ground (autumn only, via CSS)
-          — the ground reads as a real autumn floor, not a flat band. */}
+          — the ground reads as a real autumn floor, not a flat band.
+          ROUND 13: denser (was 10+5) and in three tones, plus grass
+          tufts breaking up the flat ground-front fill. */}
       <g className="ground-leaves" fill="#c2701a" opacity={0.7}>
         <ellipse cx={120} cy={288} rx={3} ry={1.6} />
         <ellipse cx={260} cy={292} rx={2.6} ry={1.4} />
@@ -875,6 +912,12 @@ function Scene({ season }: { season: Season }) {
         <ellipse cx={1180} cy={294} rx={2.4} ry={1.3} />
         <ellipse cx={1340} cy={290} rx={3} ry={1.6} />
         <ellipse cx={60} cy={294} rx={2.4} ry={1.3} />
+        <ellipse cx={180} cy={283} rx={2.6} ry={1.4} />
+        <ellipse cx={340} cy={295} rx={3} ry={1.6} />
+        <ellipse cx={480} cy={282} rx={2.4} ry={1.3} />
+        <ellipse cx={640} cy={296} rx={2.8} ry={1.5} />
+        <ellipse cx={960} cy={283} rx={2.6} ry={1.4} />
+        <ellipse cx={1240} cy={295} rx={2.8} ry={1.5} />
       </g>
       <g className="ground-leaves" fill="#a52a1e" opacity={0.6}>
         <ellipse cx={200} cy={293} rx={2.6} ry={1.4} />
@@ -882,6 +925,26 @@ function Scene({ season }: { season: Season }) {
         <ellipse cx={780} cy={294} rx={2.6} ry={1.4} />
         <ellipse cx={1100} cy={290} rx={2.4} ry={1.3} />
         <ellipse cx={1400} cy={293} rx={2.6} ry={1.4} />
+        <ellipse cx={80} cy={286} rx={2.4} ry={1.3} />
+        <ellipse cx={600} cy={285} rx={2.6} ry={1.4} />
+        <ellipse cx={1080} cy={295} rx={2.4} ry={1.3} />
+        <ellipse cx={1360} cy={284} rx={2.6} ry={1.4} />
+      </g>
+      <g className="ground-leaves" fill="#d97706" opacity={0.6}>
+        <ellipse cx={300} cy={290} rx={2.6} ry={1.4} />
+        <ellipse cx={740} cy={286} rx={2.4} ry={1.3} />
+        <ellipse cx={980} cy={292} rx={2.6} ry={1.4} />
+        <ellipse cx={1160} cy={286} rx={2.4} ry={1.3} />
+        <ellipse cx={40} cy={290} rx={2.6} ry={1.4} />
+      </g>
+      {/* Grass tufts on the ground-front (all seasons): short strokes
+          breaking the flat band into real ground. */}
+      <g stroke="rgba(70,40,8,0.35)" strokeWidth={1.4} fill="none" strokeLinecap="round">
+        <path d="M 150,292 L 146,284 M 152,292 L 152,283 M 155,292 L 159,285" />
+        <path d="M 380,290 L 376,282 M 382,290 L 382,281 M 385,290 L 389,283" />
+        <path d="M 730,293 L 726,285 M 732,293 L 732,284 M 735,293 L 739,286" />
+        <path d="M 1060,291 L 1056,283 M 1062,291 L 1062,282 M 1065,291 L 1069,284" />
+        <path d="M 1290,292 L 1286,284 M 1292,292 L 1292,283 M 1295,292 L 1299,285" />
       </g>
       {/* Rain puddles (round 12, user's maple reference): the
           reference's whole foreground is water mirroring the sky,
@@ -893,26 +956,56 @@ function Scene({ season }: { season: Season }) {
           a full mirrored-tree reflection does not fit this scene —
           the trees fill the frame to the bottom edge, so there is no
           water band below them to reflect into. */}
+      {/* Rain puddles (round 12, user's maple reference; round 13
+          bigger): the reference's whole foreground is water mirroring
+          the sky, with maple leaves floating on it. Three still pools
+          on the ground — pale sky gradient, a bright sky streak, dark
+          trunk-reflection streaks (the front-row trees mirror in the
+          water), a sparkle, and floating leaves (ground-leaves, so
+          they only show in autumn). Shown only while it rains (CSS:
+          .app-bg[data-weather='rain'|'thunder'|'storm'] .puddle).
+          ROUND 13: much bigger (rx 80-110, was 60-74) and higher
+          (cy 272-286, was 288-293) so they read as real pools in the
+          bottom band instead of a 6px sliver at the very edge. A
+          full mirrored-tree reflection does not fit this scene — the
+          trees fill the frame to the bottom edge — so the pools carry
+          trunk-reflection streaks instead. */}
       <g className="puddle">
-        <ellipse cx={640} cy={291} rx={62} ry={6} fill="url(#puddleGrad)" />
-        <ellipse cx={640} cy={290} rx={44} ry={2.4} fill="#ffffff" opacity={0.45} />
-        <circle cx={618} cy={289} r={2} fill="#ffffff" opacity={0.8} />
-        <g className="ground-leaves" fill="#c2410c" opacity={0.85}>
-          <ellipse cx={655} cy={291} rx={3} ry={1.6} />
-          <ellipse cx={622} cy={292} rx={2.6} ry={1.4} />
+        <ellipse cx={640} cy={282} rx={92} ry={11} fill="url(#puddleGrad)" />
+        <ellipse cx={640} cy={280} rx={66} ry={4} fill="#ffffff" opacity={0.5} />
+        <g fill="#1e293b" opacity={0.22} filter="url(#softBlur)">
+          <rect x={596} y={276} width={7} height={14} rx={3} />
+          <rect x={648} y={274} width={6} height={16} rx={3} />
+          <rect x={688} y={277} width={5} height={12} rx={2.5} />
         </g>
-        <ellipse cx={900} cy={293} rx={74} ry={6.5} fill="url(#puddleGrad)" />
-        <ellipse cx={900} cy={292} rx={52} ry={2.6} fill="#ffffff" opacity={0.45} />
-        <circle cx={928} cy={291} r={2} fill="#ffffff" opacity={0.8} />
-        <g className="ground-leaves" fill="#b91c1c" opacity={0.85}>
-          <ellipse cx={880} cy={293} rx={3} ry={1.6} />
+        <circle cx={612} cy={278} r={2.5} fill="#ffffff" opacity={0.85} />
+        <g className="ground-leaves" fill="#c2410c" opacity={0.9}>
+          <ellipse cx={668} cy={282} rx={3.5} ry={1.8} />
+          <ellipse cx={622} cy={284} rx={3} ry={1.6} />
+          <ellipse cx={700} cy={283} rx={3} ry={1.6} />
         </g>
-        <ellipse cx={1300} cy={290} rx={60} ry={6} fill="url(#puddleGrad)" />
-        <ellipse cx={1300} cy={289} rx={42} ry={2.4} fill="#ffffff" opacity={0.45} />
-        <circle cx={1282} cy={288} r={2} fill="#ffffff" opacity={0.8} />
-        <g className="ground-leaves" fill="#d97706" opacity={0.85}>
-          <ellipse cx={1318} cy={290} rx={3} ry={1.6} />
-          <ellipse cx={1290} cy={291} rx={2.6} ry={1.4} />
+        <ellipse cx={920} cy={286} rx={108} ry={12} fill="url(#puddleGrad)" />
+        <ellipse cx={920} cy={284} rx={76} ry={4.5} fill="#ffffff" opacity={0.5} />
+        <g fill="#1e293b" opacity={0.22} filter="url(#softBlur)">
+          <rect x={872} y={280} width={7} height={15} rx={3} />
+          <rect x={928} y={278} width={6} height={17} rx={3} />
+          <rect x={972} y={281} width={5} height={13} rx={2.5} />
+        </g>
+        <circle cx={952} cy={282} r={2.5} fill="#ffffff" opacity={0.85} />
+        <g className="ground-leaves" fill="#b91c1c" opacity={0.9}>
+          <ellipse cx={892} cy={286} rx={3.5} ry={1.8} />
+          <ellipse cx={958} cy={287} rx={3} ry={1.6} />
+        </g>
+        <ellipse cx={1300} cy={280} rx={86} ry={10} fill="url(#puddleGrad)" />
+        <ellipse cx={1300} cy={278} rx={60} ry={3.8} fill="#ffffff" opacity={0.5} />
+        <g fill="#1e293b" opacity={0.22} filter="url(#softBlur)">
+          <rect x={1262} y={274} width={6} height={14} rx={3} />
+          <rect x={1322} y={273} width={6} height={15} rx={3} />
+        </g>
+        <circle cx={1282} cy={277} r={2.5} fill="#ffffff" opacity={0.85} />
+        <g className="ground-leaves" fill="#d97706" opacity={0.9}>
+          <ellipse cx={1322} cy={280} rx={3.5} ry={1.8} />
+          <ellipse cx={1288} cy={282} rx={3} ry={1.6} />
         </g>
       </g>
       {/* Back row of trees (smaller, higher on the hill) — mixed
@@ -938,25 +1031,21 @@ function Scene({ season }: { season: Season }) {
           read through the widget glass there (thicker trunks +
           saturated canopy help); the 1919px bottom band is where
           they are fully, sharply visible.
-          ROUND 12 — DIAGNOSIS (measured 2026-12-03 on the deployed
-          demo): the tree the live check kept cropping at viewport
-          x~1015, y~690-910 is NOT a front-row tree — it is the
-          BACK-row tree at SVG (760,210), and that whole crop region
-          sits INSIDE the "recent customers" widget card (rect
-          x828-1216, y282-912, 72%-opaque white + blur(20px) in
-          light theme), so its pixels can never visibly move there
-          no matter how far its rect swings (measured −54px in 10s).
-          The true front-row trees DO move (32–39% of pixels change
-          in 10s in the bottom band, both themes) — but they were
-          too small and easy to miss in the 86px clear strip. So
-          they are BIGGER now (s 1.15–1.35, was 0.9–1.1) with
-          thicker, darker trunks, so the bottom band reads as a
-          prominent living treeline, not a sliver. */}
-      <Tree x={70} y={296} s={1.25} variant="a" />
-      <Tree x={185} y={297} s={1.15} variant="b" />
-      <Tree x={300} y={296} s={1.35} variant="c" />
-      <Tree x={415} y={297} s={1.2} variant="a" />
-      <Tree x={530} y={296} s={1.3} variant="b" />
+          ROUND 13 — DIAGNOSIS (measured 2026-12-03 on the deployed
+          demo): the driver was never broken — transform attributes
+          change every frame, trunk rects swing +/-30-60px in 10s,
+          and enlarged bottom-band crops show the front-row trees
+          shifting ~100px in 10s. The live check's "static tree" was
+          the BACK-row tree at SVG (760,210), which sits BEHIND the
+          "recent customers" widget card — its painted pixels can
+          never change there. The front row is BIGGER now (s
+          1.30-1.50, was 1.15-1.35) with thicker, darker trunks, so
+          the bottom band reads as a prominent living treeline. */}
+      <Tree x={70} y={296} s={1.4} variant="a" />
+      <Tree x={185} y={297} s={1.3} variant="b" />
+      <Tree x={300} y={296} s={1.5} variant="c" />
+      <Tree x={415} y={297} s={1.35} variant="a" />
+      <Tree x={530} y={296} s={1.45} variant="b" />
       {/* Winter snowmen, tucked between the front trees. */}
       <Snowman x={1010} y={288} s={0.9} />
       <Snowman x={1400} y={290} s={0.7} />
@@ -1041,7 +1130,13 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       if (states.has(host)) return
       const slot = Math.floor(Math.random() * 4)
       host.setAttribute('data-accent-slot', String(slot))
-      states.set(host, { phase: 'settled', until: performance.now() + rand(4000, 20000), slot })
+      // ROUND 13 — the first wave was synchronised: every host
+      // enrolled at once with settled-until 4-20s, so ~30-40 of 53
+      // hosts were 'gone' at the same time and the page read as
+      // having no settled marks at all. Stagger the first cycle
+      // widely (2-30s) and shorten 'gone' (4-12s) so marks are
+      // usually visible from the start.
+      states.set(host, { phase: 'settled', until: performance.now() + rand(2000, 30000), slot })
     }
     document.querySelectorAll(ACCENT_HOSTS).forEach(enroll)
     const observer = new MutationObserver((mutations) => {
@@ -1064,7 +1159,7 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         }
         if (now < st.until) continue
         if (st.phase === 'settled') {
-          if (busy >= 4) { st.until = now + 2000; continue }
+          if (busy >= 6) { st.until = now + 2000; continue }
           busy++
           host.classList.add('accent-leaving')
           st.phase = 'leaving'
@@ -1073,9 +1168,9 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           host.classList.remove('accent-leaving')
           host.classList.add('accent-gone')
           st.phase = 'gone'
-          st.until = now + rand(5000, 18000)
+          st.until = now + rand(4000, 12000)
         } else if (st.phase === 'gone') {
-          if (busy >= 4) { st.until = now + 2000; continue }
+          if (busy >= 6) { st.until = now + 2000; continue }
           busy++
           let slot = Math.floor(Math.random() * 4)
           if (slot === st.slot) slot = (slot + 1) % 4
@@ -1157,12 +1252,15 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       }
       for (const g of canopyEls) {
         // Lean: slide + bob + rotate about the trunk top (0,-60),
-        // all in phase so the canopy leans as one mass.
-        const s = swayValue(g.params, t) // ±26px slide
-        const u = s / 26 // -1..1, same phase
+        // all in phase so the canopy leans as one mass. ROUND 13:
+        // +/-30 slide, +/-10 bob, +/-16deg — the canopy top moves
+        // clearly more than the trunk base, so the bend reads as a
+        // real tree bending, not a rigid slide.
+        const s = swayValue(g.params, t) // ±30px slide
+        const u = s / 30 // -1..1, same phase
         g.el.setAttribute(
           'transform',
-          `translate(${s.toFixed(2)} ${(-9 * u).toFixed(2)}) rotate(${(13 * u).toFixed(2)} 0 -60)`,
+          `translate(${s.toFixed(2)} ${(-10 * u).toFixed(2)}) rotate(${(16 * u).toFixed(2)} 0 -60)`,
         )
       }
       for (const c of cloudEls) {
@@ -1199,16 +1297,17 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       canvas.height = Math.round(height * dpr)
       canvas.style.width = `${width}px`
       canvas.style.height = `${height}px`
-      stars = Array.from({ length: 150 }, (_, i) => ({
+      stars = Array.from({ length: 220 }, (_, i) => ({
         x: rand(0, 1),
-        y: rand(0.02, 0.48),
-        // ROUND 12 — the old 0.7–2.4px stars were a handful of tiny
-        // faint dots, not a starfield. Bigger (1.0–3.0px) and more
-        // bright ones with sparkles (20, was 12).
-        r: rand(1.0, 3.0),
+        y: rand(0.02, 0.55),
+        // ROUND 13 — the old 150 stars at 1.0-3.0px and 0.55 alpha
+        // under rain read as a handful of tiny faint dots, not a
+        // starfield. Bigger (1.5-4.0px), more bright ones with
+        // sparkles (30, was 20), and a wider sky band.
+        r: rand(1.5, 4.0),
         phase: rand(0, Math.PI * 2),
         speed: rand(0.4, 1.2),
-        bright: i < 20,
+        bright: i < 30,
       }))
       build()
     }
@@ -1360,7 +1459,9 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
             base.hue = hue
             const light = rand(lo, hi)
             base.style = `hsla(${base.hue}, 85%, ${light.toFixed(0)}%, ${base.alpha.toFixed(2)})`
-            base.vein = `hsla(${base.hue}, 75%, ${Math.max(16, light - 20).toFixed(0)}%, ${(base.alpha * 0.85).toFixed(2)})`
+            // ROUND 13 — veins 26 points darker (was 20) so they
+            // read against the blade at 10-17px.
+            base.vein = `hsla(${base.hue}, 75%, ${Math.max(14, light - 26).toFixed(0)}%, ${(base.alpha * 0.9).toFixed(2)})`
           }
           break
         case 'petal':
@@ -1476,13 +1577,14 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         // by bright white clouds — and at night they are dimmer
         // still so the stars show through the gaps.
         const isNight = todRef.current.phase === 'night'
-        // ROUND 12 — the old night clouds (dark slate 51,65,85) were
-        // DARKER than the navy sky wash, so they vanished. Real night
-        // clouds are moonlit: lighter than the sky (148,163,184 tops,
-        // 100,116,139 bases), still dim enough that the stars show
-        // through the gaps.
-        const col = isNight ? '148,163,184' : storm ? '71,85,105' : dark ? '226,232,255' : '255,255,255'
-        const baseCol = isNight ? '100,116,139' : storm ? '51,65,85' : dark ? '203,213,225' : '226,232,240'
+        // ROUND 13 — the old night clouds (148,163,184 tops) were
+        // so pale they washed the whole top sky band to mid
+        // grey-blue, so the night sky never read dark. Real night
+        // clouds are moonlit but dark: slate tops (71,85,105) over
+        // near-black bases (30,41,59) — clearly visible as cloud
+        // shapes against the dark sky, without lightening it.
+        const col = isNight ? '71,85,105' : storm ? '71,85,105' : dark ? '226,232,255' : '255,255,255'
+        const baseCol = isNight ? '30,41,59' : storm ? '51,65,85' : dark ? '203,213,225' : '226,232,240'
         const s = p.size
         const lobes = p.lobes ?? [
           { dx: 0, dy: -0.1, r: 0.22 }, { dx: -0.26, dy: -0.04, r: 0.17 },
@@ -1600,8 +1702,11 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         ctx.fill()
         // Palmate veins: from the petiole base to the terminal tip
         // and to every lobe tip, in the precomputed darker shade.
+        // ROUND 13 — the veins were faint at 10-17px (0.07 width,
+        // light-20): deeper and thicker now so they read in an
+        // enlarged crop.
         ctx.strokeStyle = p.vein
-        ctx.lineWidth = Math.max(0.8, ls * 0.07)
+        ctx.lineWidth = Math.max(1, ls * 0.09)
         ctx.beginPath()
         const bx = 0
         const by = 0.82 * ls
@@ -1615,7 +1720,7 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         }
         ctx.stroke()
         // Stem trailing from the base.
-        ctx.lineWidth = Math.max(0.8, ls * 0.08)
+        ctx.lineWidth = Math.max(1, ls * 0.1)
         ctx.beginPath()
         ctx.moveTo(0, 0.86 * ls)
         ctx.lineTo(0.09 * ls, 1.28 * ls)
@@ -1686,32 +1791,45 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // 'clear', so the disc still follows the clock. REALISM:
       // the sun/moon are real discs with shading, not just a glow.
       //
-      // DISC PLACEMENT (dashboard geometry, measured 2026-12-03):
-      // the dashboard's widget grid covers most of the viewport, so
-      // a sun/moon riding a tall arc would spend most of the day
-      // hidden behind the glass. The disc therefore sits at fixed
-      // anchors in the bands that stay clear. ROUND 12 — the old
-      // anchors were NOT clear: the day sun at (0.72w, 0.14h) had its
-      // lower half behind the top stat-card row (cards start ~y165
-      // at 1919px), and the sunset sun at 0.42w sat half behind the
-      // row-2 card (starts x~828, y~930). Measured clear bands at
-      // 1919x1000: the sky gap between the topbar (~64) and the stat
-      // cards (~165), and the bottom strip below the row-1 cards
-      // (y>914) on the left (x<828). So: day sun at (0.72w, 0.115h)
-      // — disc spans y~75–155, clear of the cards; sunrise at
-      // (0.16w, h−44) and sunset at (0.40w, h−44) — both discs sit
-      // fully inside the clear bottom strip, in the gaps between the
-      // front-row trunks (sunrise x~307, sunset x~768). The glow +
-      // stars paint BEFORE the particles (atmospheric); the DISC
-      // itself paints AFTER the particle loop below, so drifting
-      // clouds can never hide it — the user must always see the
-      // moon at night and the sun by day.
+      // DISC PLACEMENT (dashboard geometry, measured 2026-12-03 with
+      // a Playwright probe — elementFromPoint + card rects + canvas
+      // pixel reads — NOT from the layout assumptions of earlier
+      // rounds):
+      // - The dashboard's widget grid covers most of the viewport.
+      //   The genuinely clear bands at 1919x998 are the top sky gap
+      //   (y~64-165, between the topbar and the stat cards) and the
+      //   bottom strip below the row-1 cards (y>914) on the left
+      //   (x<828; row 2 has cards only at x828+).
+      // - The H1 "داشبورد" + intro note span the full width at
+      //   y82-144 but their GLYPHS sit at the right (RTL); the left
+      //   and centre of the top band are clear.
+      // - The low suns ARE painted at (0.16w/0.40w, h-44) — canvas
+      //   pixel reads prove it — but at r=40 and alpha 0.65 they
+      //   read as a faint orange smudge on the tan ground in the
+      //   light theme, half-buried behind trunks and the card edge.
+      //   So they are BIGGER (r=52), BRIGHTER (alpha 0.9 under
+      //   rain), more saturated, and raised to h-70 so the full
+      //   disc clears the bottom edge and sits in the clear strip,
+      //   in the gaps between the front-row trunks.
+      // - The day sun / moon ride at (0.68w, 0.115h) — clear of the
+      //   heading glyphs and of the stat cards (which start ~y165).
+      // - NARROW viewports (w < 700, portrait phones): the bottom
+      //   strip is covered by the fixed bottom nav and the cards
+      //   fill the screen, so EVERY disc rides in the clear top sky
+      //   band (y 0.075h, left/centre, clear of the right-aligned
+      //   heading). A low sun there is a compromise, but visibility
+      //   wins: the alternative is a disc hidden behind the nav.
+      // The glow + stars paint BEFORE the particles (atmospheric);
+      // the DISC itself paints AFTER the particle loop below, so
+      // drifting clouds can never hide it — the user must always
+      // see the moon at night and the sun by day.
       const tod = todRef.current
       const heavy = isHeavyWeatherKind(weather.kind)
       // Round 11: the disc is NEVER hidden — under heavy weather it
-      // shows dimmed (discAlpha 0.65, soft glow through cloud/rain),
+      // shows dimmed (discAlpha 0.85, soft glow through cloud/rain),
       // because the spec is unconditional: night = moon + stars.
       const discAlpha = getDiscAlpha(weather.kind)
+      const narrow = width < 700
       let disc: { kind: 'sun' | 'moon'; x: number; y: number; r: number; dawnDusk: boolean } | null = null
       {
         if (tod.phase === 'night') {
@@ -1720,9 +1838,9 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           // disc) so drifting clouds can never hide them — the
           // round-9 sky had 90 tiny dots that the big clouds
           // covered and the pale sky swallowed.
-          const gx = width * 0.72
-          const gy = height * 0.14
-          const moonR = Math.max(22, Math.min(40, width * 0.021))
+          const gx = narrow ? width * 0.28 : width * 0.68
+          const gy = narrow ? height * 0.075 : height * 0.115
+          const moonR = Math.max(24, Math.min(44, width * 0.023))
           const mglow = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(width, height) * 0.4)
           mglow.addColorStop(0, `rgba(226,232,255,${(0.2 * discAlpha).toFixed(3)})`)
           mglow.addColorStop(1, 'rgba(226,232,255,0)')
@@ -1739,31 +1857,36 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         } else {
           // Sun: high in the top sky band by day; LOW in the clear
           // bottom strip below the widgets at sunrise (east, left)
-          // and sunset (west, right of centre). ROUND 12 — the old
-          // day anchor (0.72w, 0.14h) put the disc's lower half
-          // behind the top stat-card row, and the old sunset anchor
-          // (0.42w) put it half behind the row-2 card. The day sun
-          // now sits at 0.115h (clear of the cards) and the sunset
-          // sun at 0.40w (clear of the row-2 card's left edge), both
-          // low suns at h−44 (fully below the row-1 cards).
+          // and sunset (west, right of centre) on desktop; in the
+          // clear top sky band on narrow screens (see the placement
+          // note above). ROUND 13 — the old low anchors (h-44,
+          // r=40, alpha 0.65) were painted but unreadable: a faint
+          // smudge on the tan ground in the light theme. Bigger
+          // (r=52), brighter (alpha 0.9 under rain), more saturated,
+          // raised to h-70.
           const dawnDusk = tod.phase === 'sunrise' || tod.phase === 'sunset'
-          const gx = tod.phase === 'sunrise' ? width * 0.16 : tod.phase === 'sunset' ? width * 0.4 : width * 0.72
-          const gy = dawnDusk ? height - 44 : height * 0.115
+          const gx = narrow
+            ? tod.phase === 'sunrise' ? width * 0.16 : tod.phase === 'sunset' ? width * 0.45 : width * 0.28
+            : tod.phase === 'sunrise' ? width * 0.17 : tod.phase === 'sunset' ? width * 0.4 : width * 0.68
+          const gy = narrow ? height * 0.075 : dawnDusk ? height - 70 : height * 0.115
           // Warm glow: yellow by day, orange at dawn, orange-red at dusk.
-          // ROUND 12 — the old glow (0.30 wide / 0.55 halo, times the
-          // 0.45 disc alpha under rain) was nearly invisible: the day
-          // sun read as a pale ghost with almost no glow. Stronger now.
+          // ROUND 13 — the old glow (0.42 wide / 0.7 halo, times the
+          // 0.65 disc alpha under rain) left the day sun a pale ghost
+          // with almost no glow. Stronger now: the day sun must be a
+          // BIG, bright, saturated yellow disc with a strong glow.
           const glowCol =
             tod.phase === 'sunrise' ? '251,146,60' : tod.phase === 'sunset' ? '249,115,22' : '253,224,71'
           const glow = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(width, height) * 0.55)
-          glow.addColorStop(0, `rgba(${glowCol},${(0.42 * discAlpha).toFixed(3)})`)
+          glow.addColorStop(0, `rgba(${glowCol},${(0.55 * discAlpha).toFixed(3)})`)
           glow.addColorStop(1, `rgba(${glowCol},0)`)
           ctx.fillStyle = glow
           ctx.fillRect(0, 0, width, height)
-          const sunR = Math.max(24, Math.min(40, width * 0.021))
+          const sunR = dawnDusk
+            ? Math.max(30, Math.min(52, width * 0.027))
+            : Math.max(34, Math.min(58, width * 0.03))
           const halo = ctx.createRadialGradient(gx, gy, sunR * 0.4, gx, gy, sunR * 3.2)
-          halo.addColorStop(0, `rgba(${glowCol},${(0.7 * discAlpha).toFixed(3)})`)
-          halo.addColorStop(0.4, `rgba(${glowCol},${(0.28 * discAlpha).toFixed(3)})`)
+          halo.addColorStop(0, `rgba(${glowCol},${(0.85 * discAlpha).toFixed(3)})`)
+          halo.addColorStop(0.4, `rgba(${glowCol},${(0.35 * discAlpha).toFixed(3)})`)
           halo.addColorStop(1, `rgba(${glowCol},0)`)
           ctx.fillStyle = halo
           ctx.beginPath()
@@ -1838,9 +1961,12 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         // they show faint and slightly smaller (fewer/dimmer), but
         // always visible, like the disc above.
         const starBase = getStarBaseAlpha(weather.kind)
-        const starScale = heavy ? 0.8 : 1
+        const starScale = heavy ? 0.85 : 1
         for (const s of stars) {
-          const tw = 0.55 + 0.45 * Math.sin((now / 1000) * s.speed + s.phase)
+          // ROUND 13 — the twinkle floor was 0.55, so half the
+          // stars spent half their cycle near-invisible. Floor 0.7
+          // keeps the field present at every moment.
+          const tw = 0.7 + 0.3 * Math.sin((now / 1000) * s.speed + s.phase)
           const a = starBase * tw
           const sx = s.x * width
           const sy = s.y * height
@@ -1905,14 +2031,17 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         } else {
           const { x: gx, y: gy, r: sunR, dawnDusk } = disc
           const core = ctx.createRadialGradient(gx - sunR * 0.25, gy - sunR * 0.25, 0, gx, gy, sunR)
+          // ROUND 13 — saturated cores: the day disc was pale cream
+          // (#fef08a/#fbbf24); it must be a BIG bright saturated
+          // yellow. Dawn/dusk deeper orange likewise.
           if (dawnDusk) {
             core.addColorStop(0, '#fff7ed')
-            core.addColorStop(0.6, '#fdba74')
-            core.addColorStop(1, '#f97316')
+            core.addColorStop(0.6, '#fb923c')
+            core.addColorStop(1, '#ea580c')
           } else {
             core.addColorStop(0, '#fffde7')
-            core.addColorStop(0.6, '#fef08a')
-            core.addColorStop(1, '#fbbf24')
+            core.addColorStop(0.6, '#fde047')
+            core.addColorStop(1, '#facc15')
           }
           ctx.fillStyle = core
           ctx.globalAlpha = discAlpha

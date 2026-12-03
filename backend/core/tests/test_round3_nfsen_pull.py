@@ -66,6 +66,194 @@ NFDUMP_JSON = json.dumps([
      "inif": 5, "outif": 1},
 ])
 
+# Real `nfdump -o json` 1.7.3 output (lab evidence:
+# ~/workspace/autods-lab/evidence/nfdump-real-output.json —
+# softflowd NetFlow v9 -> nfcapd 1.7.3 -> nfdump over real SSH,
+# 2026-12-02: 6 flows, 24489 bytes). Verbatim, so the regression
+# test parses exactly what production receives: pretty-printed
+# JSON objects one after another, comma-separated, NOT wrapped
+# in an array and NOT one object per line.
+NFDUMP_REAL_173_JSON = """{
+	"type" : "FLOW",
+	"sampled" : 1,
+	"export_sysid" : 1,
+	"first" : "2026-12-02T06:42:27.319",
+	"last" : "2026-12-02T06:42:27.679",
+	"received" : "2026-12-02T06:42:15.545",
+	"in_packets" : 1,
+	"in_bytes" : 174,
+	"proto" : 17,
+	"tcp_flags" : "........",
+	"src_port" : 53,
+	"dst_port" : 3009,
+	"src_tos" : 0,
+	"src4_addr" : "145.253.2.203",
+	"dst4_addr" : "145.254.160.237",
+	"src_geo" : "",
+	"dst_geo" : "",
+	"input_snmp" : 0,
+	"output_snmp" : 0,
+	"src_mask" : 0,
+	"dst_mask" : 0,
+	"src_net" : "",
+	"dst_net" : "",
+	"fwd_status" : 0,
+	"direction" : 0,
+	"dst_tos" : 0,
+	"ip4_router" : "127.0.0.1",
+	"label" : "<none>"
+},
+{
+	"type" : "FLOW",
+	"sampled" : 1,
+	"export_sysid" : 1,
+	"first" : "2026-12-02T06:42:27.319",
+	"last" : "2026-12-02T06:42:27.679",
+	"received" : "2026-12-02T06:42:15.545",
+	"in_packets" : 1,
+	"in_bytes" : 75,
+	"proto" : 17,
+	"tcp_flags" : "........",
+	"src_port" : 3009,
+	"dst_port" : 53,
+	"src_tos" : 0,
+	"src4_addr" : "145.254.160.237",
+	"dst4_addr" : "145.253.2.203",
+	"src_geo" : "",
+	"dst_geo" : "",
+	"input_snmp" : 0,
+	"output_snmp" : 0,
+	"src_mask" : 0,
+	"dst_mask" : 0,
+	"src_net" : "",
+	"dst_net" : "",
+	"fwd_status" : 0,
+	"direction" : 1,
+	"dst_tos" : 0,
+	"ip4_router" : "127.0.0.1",
+	"label" : "<none>"
+},
+{
+	"type" : "FLOW",
+	"sampled" : 1,
+	"export_sysid" : 1,
+	"first" : "2026-12-02T06:42:24.765",
+	"last" : "2026-12-02T06:42:55.159",
+	"received" : "2026-12-02T06:42:15.545",
+	"in_packets" : 18,
+	"in_bytes" : 19092,
+	"proto" : 6,
+	"tcp_flags" : "...AP.SF",
+	"src_port" : 80,
+	"dst_port" : 3372,
+	"src_tos" : 0,
+	"src4_addr" : "65.208.228.223",
+	"dst4_addr" : "145.254.160.237",
+	"src_geo" : "",
+	"dst_geo" : "",
+	"input_snmp" : 0,
+	"output_snmp" : 0,
+	"src_mask" : 0,
+	"dst_mask" : 0,
+	"src_net" : "",
+	"dst_net" : "",
+	"fwd_status" : 0,
+	"direction" : 0,
+	"dst_tos" : 0,
+	"ip4_router" : "127.0.0.1",
+	"label" : "<none>"
+},
+{
+	"type" : "FLOW",
+	"sampled" : 1,
+	"export_sysid" : 1,
+	"first" : "2026-12-02T06:42:24.765",
+	"last" : "2026-12-02T06:42:55.159",
+	"received" : "2026-12-02T06:42:15.545",
+	"in_packets" : 16,
+	"in_bytes" : 1127,
+	"proto" : 6,
+	"tcp_flags" : "...AP.SF",
+	"src_port" : 3372,
+	"dst_port" : 80,
+	"src_tos" : 0,
+	"src4_addr" : "145.254.160.237",
+	"dst4_addr" : "65.208.228.223",
+	"src_geo" : "",
+	"dst_geo" : "",
+	"input_snmp" : 0,
+	"output_snmp" : 0,
+	"src_mask" : 0,
+	"dst_mask" : 0,
+	"src_net" : "",
+	"dst_net" : "",
+	"fwd_status" : 0,
+	"direction" : 1,
+	"dst_tos" : 0,
+	"ip4_router" : "127.0.0.1",
+	"label" : "<none>"
+},
+{
+	"type" : "FLOW",
+	"sampled" : 1,
+	"export_sysid" : 1,
+	"first" : "2026-12-02T06:42:27.749",
+	"last" : "2026-12-02T06:42:29.542",
+	"received" : "2026-12-02T06:42:15.545",
+	"in_packets" : 3,
+	"in_bytes" : 841,
+	"proto" : 6,
+	"tcp_flags" : "...AP...",
+	"src_port" : 3371,
+	"dst_port" : 80,
+	"src_tos" : 0,
+	"src4_addr" : "145.254.160.237",
+	"dst4_addr" : "216.239.59.99",
+	"src_geo" : "",
+	"dst_geo" : "",
+	"input_snmp" : 0,
+	"output_snmp" : 0,
+	"src_mask" : 0,
+	"dst_mask" : 0,
+	"src_net" : "",
+	"dst_net" : "",
+	"fwd_status" : 0,
+	"direction" : 0,
+	"dst_tos" : 0,
+	"ip4_router" : "127.0.0.1",
+	"label" : "<none>"
+},
+{
+	"type" : "FLOW",
+	"sampled" : 1,
+	"export_sysid" : 1,
+	"first" : "2026-12-02T06:42:27.749",
+	"last" : "2026-12-02T06:42:29.542",
+	"received" : "2026-12-02T06:42:15.545",
+	"in_packets" : 4,
+	"in_bytes" : 3180,
+	"proto" : 6,
+	"tcp_flags" : "...AP...",
+	"src_port" : 80,
+	"dst_port" : 3371,
+	"src_tos" : 0,
+	"src4_addr" : "216.239.59.99",
+	"dst4_addr" : "145.254.160.237",
+	"src_geo" : "",
+	"dst_geo" : "",
+	"input_snmp" : 0,
+	"output_snmp" : 0,
+	"src_mask" : 0,
+	"dst_mask" : 0,
+	"src_net" : "",
+	"dst_net" : "",
+	"fwd_status" : 0,
+	"direction" : 1,
+	"dst_tos" : 0,
+	"ip4_router" : "127.0.0.1",
+	"label" : "<none>"
+}"""
+
 
 class FakeSSH:
     """Mocked SSH executor: routes (needle in command) -> (stdout,
@@ -206,6 +394,18 @@ class ParseNfdumpTests(BaseNfsenPull):
         parsed = parse_nfdump_json(NFDUMP_JSON, ["185.10.20.0/29"], sampling_rate=10)
         bucket_5 = parsed["buckets"][datetime(2026, 11, 20, 0, 5, tzinfo=dt_timezone.utc)]
         self.assertEqual(bucket_5, {"bytes_in": 20000, "bytes_out": 10000})
+
+    def test_parse_real_nfdump_173_output(self):
+        """Regression: real `nfdump -o json` 1.7.3 output parses to
+        6 flows / 24489 bytes (lab evidence pull_report.json). The
+        old json.loads()-only path returned 0 flows / 0 bytes for
+        this shape, because the output is successive pretty-printed
+        objects, not one JSON value."""
+        parsed = parse_nfdump_json(NFDUMP_REAL_173_JSON, ["145.254.160.0/24"], sampling_rate=1)
+        self.assertEqual(parsed["flows"], 6)
+        self.assertEqual(parsed["unparseable"], 0)
+        bucket = parsed["buckets"][datetime(2026, 12, 2, 6, 40, tzinfo=dt_timezone.utc)]
+        self.assertEqual(bucket, {"bytes_in": 22446, "bytes_out": 2043})
 
     def test_parse_counts_unparseable_without_crashing(self):
         parsed = parse_nfdump_json(

@@ -1992,7 +1992,11 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
  * dark opacity rules on specificity and also stops the drift
  * animation, which otherwise keeps animating blob-3's opacity. */
 html[data-timeofday='day'] .app-bg { background: linear-gradient(180deg, rgba(56, 189, 248, 0.30), rgba(125, 211, 252, 0.14) 55%, transparent 80%); }
-html[data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(3, 6, 18, 0.94), rgba(8, 14, 32, 0.78) 45%, rgba(15, 23, 42, 0.4) 70%, transparent 88%); }
+/* ROUND 13 — the top sky band stayed mid grey-blue at night: the
+ * wash itself was dark, but the pale moonlit canvas clouds (round
+ * 12: 148,163,184) lit it up. The clouds are darker now AND the
+ * wash is deeper, so the whole night sky reads truly dark. */
+html[data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(2, 4, 12, 0.97), rgba(5, 9, 20, 0.88) 45%, rgba(10, 16, 36, 0.55) 70%, transparent 88%); }
 html[data-timeofday='sunrise'] .app-bg { background: linear-gradient(180deg, rgba(249, 115, 22, 0.34), rgba(236, 72, 153, 0.2) 45%, transparent 78%); }
 html[data-timeofday='sunset'] .app-bg { background: linear-gradient(180deg, rgba(234, 88, 12, 0.36), rgba(220, 38, 38, 0.2) 45%, transparent 78%); }
 html[data-timeofday='night'] .app-bg[data-season] .app-bg-blob { opacity: 0.03; animation: none; }
@@ -2004,7 +2008,7 @@ html[data-timeofday='night'] .app-bg[data-season] .app-bg-blob { opacity: 0.03; 
    selector like [data-theme='dark'] html[...] can never match,
    because <html> has no element ancestor. */
 html[data-theme='dark'][data-timeofday='day'] .app-bg { background: linear-gradient(180deg, rgba(37, 150, 235, 0.85), rgba(96, 165, 250, 0.55) 50%, rgba(147, 197, 253, 0.3) 72%, transparent 88%); }
-html[data-theme='dark'][data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(1, 3, 12, 0.96), rgba(4, 8, 22, 0.85) 45%, rgba(10, 16, 36, 0.45) 70%, transparent 88%); }
+html[data-theme='dark'][data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(1, 2, 8, 0.98), rgba(3, 6, 16, 0.92) 45%, rgba(8, 13, 30, 0.6) 70%, transparent 88%); }
 html[data-theme='dark'][data-timeofday='sunrise'] .app-bg { background: linear-gradient(180deg, rgba(249, 115, 22, 0.58), rgba(236, 72, 153, 0.38) 45%, transparent 82%); }
 html[data-theme='dark'][data-timeofday='sunset'] .app-bg { background: linear-gradient(180deg, rgba(234, 88, 12, 0.62), rgba(220, 38, 38, 0.4) 45%, transparent 82%); }
 html[data-timeofday='night'] .weather-scene { filter: brightness(0.5) saturate(0.65); }
@@ -2087,6 +2091,24 @@ html[data-timeofday='sunset'] .weather-scene { filter: brightness(0.88) saturate
 .weather-scene[data-season='winter'] .tree-accent-c { fill: #a5c4fc; }
 .weather-scene[data-season='winter'] .tree-snow,
 .weather-scene[data-season='winter'] .snowman { display: block; }
+/* Multi-tone canopies (round 13, user's maple reference): each
+ * foliage blob carries its own tone (1/2/3), so the canopy reads as
+ * LAYERED red/orange/gold leaf masses in autumn — not one flat
+ * fill. The tone fill is set on the blob path itself, so it wins
+ * over the variant fill inherited from .tree-canopy-a/b/c; the
+ * canopy-back/light brightness filters still layer depth on top. */
+.weather-scene[data-season='spring'] .canopy-tone-1 { fill: #22c55e; }
+.weather-scene[data-season='spring'] .canopy-tone-2 { fill: #4ade80; }
+.weather-scene[data-season='spring'] .canopy-tone-3 { fill: #f9a8d4; }
+.weather-scene[data-season='summer'] .canopy-tone-1 { fill: #15803d; }
+.weather-scene[data-season='summer'] .canopy-tone-2 { fill: #16a34a; }
+.weather-scene[data-season='summer'] .canopy-tone-3 { fill: #22c55e; }
+.weather-scene[data-season='autumn'] .canopy-tone-1 { fill: #dc2626; }
+.weather-scene[data-season='autumn'] .canopy-tone-2 { fill: #ea580c; }
+.weather-scene[data-season='autumn'] .canopy-tone-3 { fill: #d97706; }
+.weather-scene[data-season='winter'] .canopy-tone-1 { fill: #bfdbfe; }
+.weather-scene[data-season='winter'] .canopy-tone-2 { fill: #dbeafe; }
+.weather-scene[data-season='winter'] .canopy-tone-3 { fill: #93c5fd; }
 [data-theme='dark'] .weather-scene { opacity: 0.8; filter: brightness(0.8) saturate(0.85); }
 [data-theme='dark'] .app-bg[data-weather='storm'] .weather-scene { filter: brightness(0.45) saturate(0.7); }
 
@@ -2142,10 +2164,18 @@ html[data-season='spring'] {
   --season-accent-w: 17px;
 }
 /* Group A — overhang mark: all buttons + nav items (incl. the active
- * sidebar Dashboard item and the wide change-password trigger). */
+ * sidebar Dashboard item and the wide change-password trigger).
+ * ROUND 13 — the dashboard's own buttons were never enrolled: the
+ * stat summary boxes (.summary-box, clickable divs) and the service
+ * status rows (.service-status-row-btn, real buttons) are the
+ * buttons the user actually looks at, and neither was in
+ * ACCENT_HOSTS — so no settled leaf ever showed on any dashboard
+ * button face. Both are Group A hosts now. */
 html[data-season] .btn-primary,
 html[data-season] .btn-ghost,
 html[data-season] .btn-danger,
+html[data-season] .service-status-row-btn,
+html[data-season] .summary-box,
 html[data-season] .layout-nav-link,
 html[data-season] .layout-nav-group-btn,
 html[data-season] .layout-bottomnav-link,
@@ -2154,6 +2184,8 @@ html[data-season] .layout-logout-btn { position: relative; }
 html[data-season] .btn-primary::after,
 html[data-season] .btn-ghost::after,
 html[data-season] .btn-danger::after,
+html[data-season] .service-status-row-btn::after,
+html[data-season] .summary-box::after,
 html[data-season] .layout-nav-link::after,
 html[data-season] .layout-nav-group-btn::after,
 html[data-season] .layout-bottomnav-link::after,
@@ -2414,6 +2446,8 @@ html[data-season] .btn-compact:nth-child(4n)::after {
 html[data-season] .btn-primary[data-accent-slot='1']::after,
 html[data-season] .btn-ghost[data-accent-slot='1']::after,
 html[data-season] .btn-danger[data-accent-slot='1']::after,
+html[data-season] .service-status-row-btn[data-accent-slot='1']::after,
+html[data-season] .summary-box[data-accent-slot='1']::after,
 html[data-season] .layout-nav-link[data-accent-slot='1']::after,
 html[data-season] .layout-nav-group-btn[data-accent-slot='1']::after,
 html[data-season] .layout-bottomnav-link[data-accent-slot='1']::after,
@@ -2445,6 +2479,8 @@ html[data-season] .btn-compact[data-accent-slot='1']::after {
 html[data-season] .btn-primary[data-accent-slot='2']::after,
 html[data-season] .btn-ghost[data-accent-slot='2']::after,
 html[data-season] .btn-danger[data-accent-slot='2']::after,
+html[data-season] .service-status-row-btn[data-accent-slot='2']::after,
+html[data-season] .summary-box[data-accent-slot='2']::after,
 html[data-season] .layout-nav-link[data-accent-slot='2']::after,
 html[data-season] .layout-nav-group-btn[data-accent-slot='2']::after,
 html[data-season] .layout-bottomnav-link[data-accent-slot='2']::after,
@@ -2482,6 +2518,8 @@ html[data-season] .btn-compact[data-accent-slot='2']::after {
 html[data-season] .btn-primary[data-accent-slot='3']::after,
 html[data-season] .btn-ghost[data-accent-slot='3']::after,
 html[data-season] .btn-danger[data-accent-slot='3']::after,
+html[data-season] .service-status-row-btn[data-accent-slot='3']::after,
+html[data-season] .summary-box[data-accent-slot='3']::after,
 html[data-season] .layout-nav-link[data-accent-slot='3']::after,
 html[data-season] .layout-nav-group-btn[data-accent-slot='3']::after,
 html[data-season] .layout-bottomnav-link[data-accent-slot='3']::after,

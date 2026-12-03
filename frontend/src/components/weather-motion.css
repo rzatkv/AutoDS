@@ -33,12 +33,20 @@
   animation: weather-mountain-drift 60s ease-in-out infinite alternate;
 }
 
+.weather-scene .mountain-mid {
+  fill: url(#mountainMid-autumn);
+}
+
 .weather-scene .mountain-near {
   fill: url(#mountainNear-autumn);
 }
 
 .weather-scene[data-season='spring'] .mountain-far {
   fill: url(#mountainFar-spring);
+}
+
+.weather-scene[data-season='spring'] .mountain-mid {
+  fill: url(#mountainMid-spring);
 }
 
 .weather-scene[data-season='spring'] .mountain-near {
@@ -49,6 +57,10 @@
   fill: url(#mountainFar-summer);
 }
 
+.weather-scene[data-season='summer'] .mountain-mid {
+  fill: url(#mountainMid-summer);
+}
+
 .weather-scene[data-season='summer'] .mountain-near {
   fill: url(#mountainNear-summer);
 }
@@ -57,12 +69,20 @@
   fill: url(#mountainFar-autumn);
 }
 
+.weather-scene[data-season='autumn'] .mountain-mid {
+  fill: url(#mountainMid-autumn);
+}
+
 .weather-scene[data-season='autumn'] .mountain-near {
   fill: url(#mountainNear-autumn);
 }
 
 .weather-scene[data-season='winter'] .mountain-far {
   fill: url(#mountainFar-winter);
+}
+
+.weather-scene[data-season='winter'] .mountain-mid {
+  fill: url(#mountainMid-winter);
 }
 
 .weather-scene[data-season='winter'] .mountain-near {
@@ -159,7 +179,9 @@
  * the three motions compose into a bend instead of a rigid sideways
  * slide. transform-box: fill-box + origin 50% 100% pivots at the
  * trunk base; staggered periods keep the trees out of lockstep.
- * Round 12: ±5° (was ±3.5°). */
+ * Round 12: ±5° (was ±3.5°). Round 13: ±7° to match SWAY_PARAMS —
+ * the bend must read as a real tree bending, with the canopy top
+ * moving clearly more than the trunk base. */
 .weather-scene .tree-bend {
   transform-box: fill-box;
   transform-origin: 50% 100%;
@@ -177,12 +199,12 @@
 }
 
 @keyframes weather-tree-bend {
-  /* Round 12 — ±5° (was ±3.5°) to match SWAY_PARAMS. */
+  /* Round 13 — ±7° (was ±5°) to match SWAY_PARAMS. */
   from {
-    transform: rotate(-5deg);
+    transform: rotate(-7deg);
   }
   to {
-    transform: rotate(5deg);
+    transform: rotate(7deg);
   }
 }
 
@@ -203,8 +225,8 @@
 }
 
 @keyframes weather-tree-sway {
-  /* ±26px horizontal + ±9px vertical + ±13° lean (was ±16px / ±3px /
-     ±10°). The rotation alone is real — the canopy transforms flip
+  /* ±30px horizontal + ±10px vertical + ±16° lean (was ±26px / ±9px /
+     ±13°). The rotation alone is real — the canopy transforms flip
      ±10° — but it is INVISIBLE on the dashboard: the widgets cover
      almost the whole scene, so only a thin sliver of canopy shows
      at the bottom, right next to the rotation pivot (trunk top),
@@ -213,19 +235,19 @@
      motion that reaches the visible sliver — and ±16px (±21 CSS px)
      was too subtle: the live check measured the visible outline
      shifting at most ~2.5px, because the sliver's edges sit at
-     widget boundaries and the pivot region barely moves. ±26px
-     (±35 CSS px) slides the visible sliver clearly side to side,
-     and the ±9px vertical bob moves its top edge up/down so the
+     widget boundaries and the pivot region barely moves. ±30px
+     (±40 CSS px) slides the visible sliver clearly side to side,
+     and the ±10px vertical bob moves its top edge up/down so the
      outline shift is unmistakable at a fixed column. The canopy
      stays on the trunk: the trunk top extends ~32 units into the
-     canopy and the canopy is ~134 units wide, so a ±26 shift keeps
+     canopy and the canopy is ~134 units wide, so a ±30 shift keeps
      the trunk well covered — the canopy leans, it never detaches.
      Still a gentle sway; the canopy stays on the trunk. */
   from {
-    transform: translate(-26px, 9px) rotate(-13deg);
+    transform: translate(-30px, 10px) rotate(-16deg);
   }
   to {
-    transform: translate(26px, -9px) rotate(13deg);
+    transform: translate(30px, -10px) rotate(16deg);
   }
 }
 

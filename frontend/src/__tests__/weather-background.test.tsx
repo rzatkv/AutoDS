@@ -60,19 +60,19 @@ describe('round 11: disc/stars are never hidden by heavy weather', () => {
     expect(isHeavyWeatherKind('cloudy')).toBe(false)
     expect(isHeavyWeatherKind('clear')).toBe(false)
   })
-  it('disc shows dimmed (0.65) under heavy weather, softened (0.95) through cloud, full (1) when clear', () => {
-    expect(getDiscAlpha('rain')).toBe(0.65)
-    expect(getDiscAlpha('snow')).toBe(0.65)
-    expect(getDiscAlpha('thunder')).toBe(0.65)
-    expect(getDiscAlpha('fog')).toBe(0.65)
+  it('disc shows dimmed (0.85) under heavy weather, softened (0.95) through cloud, full (1) when clear', () => {
+    expect(getDiscAlpha('rain')).toBe(0.85)
+    expect(getDiscAlpha('snow')).toBe(0.85)
+    expect(getDiscAlpha('thunder')).toBe(0.85)
+    expect(getDiscAlpha('fog')).toBe(0.85)
     expect(getDiscAlpha('cloudy')).toBe(0.95)
     expect(getDiscAlpha('clear')).toBe(1)
   })
-  it('stars show faint (0.55) under heavy weather, dimmed (0.7) through cloud, full (0.95) when clear', () => {
-    expect(getStarBaseAlpha('rain')).toBe(0.55)
-    expect(getStarBaseAlpha('snow')).toBe(0.55)
-    expect(getStarBaseAlpha('cloudy')).toBe(0.7)
-    expect(getStarBaseAlpha('clear')).toBe(0.95)
+  it('stars show faint (0.8) under heavy weather, dimmed (0.85) through cloud, full (1) when clear', () => {
+    expect(getStarBaseAlpha('rain')).toBe(0.8)
+    expect(getStarBaseAlpha('snow')).toBe(0.8)
+    expect(getStarBaseAlpha('cloudy')).toBe(0.85)
+    expect(getStarBaseAlpha('clear')).toBe(1)
   })
 
   it('overcast kinds spawn clouds — live rain must show clouds, not a bare gradient', () => {
@@ -113,8 +113,8 @@ describe('round 11: JS-driven sway math (swayValue)', () => {
     expect(SWAY_PARAMS.c.canopy.period).toBe(4.2)
     for (const v of ['a', 'b', 'c'] as const) {
       expect(SWAY_PARAMS[v].sway.amplitude).toBe(38)
-      expect(SWAY_PARAMS[v].bend.amplitude).toBe(5)
-      expect(SWAY_PARAMS[v].canopy.amplitude).toBe(26)
+      expect(SWAY_PARAMS[v].bend.amplitude).toBe(7)
+      expect(SWAY_PARAMS[v].canopy.amplitude).toBe(30)
     }
   })
 })
