@@ -1817,12 +1817,19 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       //   in the gaps between the front-row trunks.
       // - The day sun / moon ride at (0.68w, 0.115h) — clear of the
       //   heading glyphs and of the stat cards (which start ~y165).
-      // - NARROW viewports (w < 700, portrait phones): the bottom
-      //   strip is covered by the fixed bottom nav and the cards
-      //   fill the screen, so EVERY disc rides in the clear top sky
-      //   band (y 0.075h, left/centre, clear of the right-aligned
-      //   heading). A low sun there is a compromise, but visibility
-      //   wins: the alternative is a disc hidden behind the nav.
+      // - NARROW viewports (w < 1024, portrait phones/tablets): the
+      //   bottom strip is covered by the fixed bottom nav and the
+      //   cards fill the screen, so EVERY disc rides in the clear
+      //   top sky band (y 0.075h, left/centre, clear of the
+      //   right-aligned heading). A low sun there is a compromise,
+      //   but visibility wins: the alternative is a disc hidden
+      //   behind the nav. ROUND 13 fix-up — the threshold was 700,
+      //   but the app's mobile layout (bottom nav, 2-col cards)
+      //   starts at 1024px: at 886px wide the desktop anchor
+      //   (0.68w, 0.115h) landed INSIDE the stat-card row and the
+      //   moon/day sun were painted behind a card — invisible in
+      //   the screenshot while the canvas pixel read still found
+      //   them. The threshold must match the layout breakpoint.
       // The glow + stars paint BEFORE the particles (atmospheric);
       // the DISC itself paints AFTER the particle loop below, so
       // drifting clouds can never hide it — the user must always
@@ -1833,7 +1840,7 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // shows dimmed (discAlpha 0.85, soft glow through cloud/rain),
       // because the spec is unconditional: night = moon + stars.
       const discAlpha = getDiscAlpha(weather.kind)
-      const narrow = width < 700
+      const narrow = width < 1024
       let disc: { kind: 'sun' | 'moon'; x: number; y: number; r: number; dawnDusk: boolean } | null = null
       {
         if (tod.phase === 'night') {
