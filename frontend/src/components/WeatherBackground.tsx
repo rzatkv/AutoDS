@@ -157,6 +157,75 @@ export function getStarBaseAlpha(kind: WeatherKind): number {
   return 1
 }
 
+export interface LoginRect {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** ROUND 15 — LOGIN DISC PLACEMENT (item 1): on the desktop login
+ * page the sunset disc sat at (0.40w, 0.115h) = (768, 115) at
+ * 1919x998 — INSIDE the login form card (x700–1040, y90–908), so
+ * only a small arc peeked above the card's top edge. The dashboard
+ * disc band is measured from the live DOM (topbar → first card),
+ * but login has no topbar/cards to measure against — the layout
+ * itself (hero + form + social panel + top controls) is the
+ * obstacle. Given the disc's centre/radius, the viewport width and
+ * the login rects, this returns a centre (and radius) that clears
+ * every rect with an 8px margin: first the centre of the clear zone
+ * to the RIGHT of the layout at the same height (desktop: the strip
+ * x1040–1919 at y115 is empty sky, so the disc centres at x1479.5),
+ * then the LEFT zone, then ABOVE the layout; if no full-radius spot fits (narrow
+ * desktops where the layout nearly fills the width), it shrinks
+ * the disc to r30 and puts it above the layout rather than hiding
+ * it behind the card. The hit test is per-rect, not against the
+ * union box — the union would wrongly claim the empty sky above
+ * the hero (day/moon at 0.68w) is blocked. A disc that already
+ * clears every rect is returned untouched — sunrise (0.17w) and
+ * day/moon (0.68w) on desktop login, and every disc on portrait
+ * login (where the stacked layout starts at y~460, well below the
+ * disc band), keep their proven positions. */
+export function placeDiscClearOfRect(
+  gx: number,
+  gy: number,
+  r: number,
+  width: number,
+  rects: LoginRect[],
+): { x: number; y: number; r: number } {
+  if (rects.length === 0) return { x: gx, y: gy, r }
+  const m = 8
+  const hits = rects.some(
+    (rc) => gx + r > rc.left - m && gx - r < rc.right + m && gy + r > rc.top - m && gy - r < rc.bottom + m,
+  )
+  if (!hits) return { x: gx, y: gy, r }
+  // Blocking edges come ONLY from the rects that overlap the disc's
+  // own band — the global union would wrongly count the top-controls
+  // row (y16–54) as blocking the disc band (its top=16 makes "above
+  // the layout" impossible) and the hero (y385+) as blocking the
+  // disc's row (its right=1526 would push the disc to the far edge
+  // although the whole strip x1040–1919 is empty sky at y115).
+  const rowBlockers = rects.filter((rc) => gy + r > rc.top - m && gy - r < rc.bottom + m)
+  const colBlockers = rects.filter((rc) => gx + r > rc.left - m && gx - r < rc.right + m)
+  const right = Math.max(...rowBlockers.map((rc) => rc.right))
+  const left = Math.min(...rowBlockers.map((rc) => rc.left))
+  const top = Math.min(...colBlockers.map((rc) => rc.top))
+  // Right zone, centred in the clear strip.
+  const rx = (right + width) / 2
+  if (rx - r >= right + m && rx + r <= width - 8) return { x: rx, y: gy, r }
+  // Left zone, centred in the clear strip.
+  const lx = left / 2
+  if (lx - r >= 8 && lx + r <= left - m) return { x: lx, y: gy, r }
+  // Above the layout.
+  const ay = top - m - r
+  if (ay - r >= 8) return { x: gx, y: ay, r }
+  // No full-radius spot: shrink and go above rather than hide.
+  const r2 = Math.min(r, 30)
+  const ay2 = top - m - r2
+  if (ay2 - r2 >= 8) return { x: gx, y: ay2, r: r2 }
+  return { x: gx, y: gy, r }
+}
+
 /** Round 11 fix-up — how many canvas clouds spawn for a live weather
  * kind. Rain/snow/fog are OVERCAST skies: the user sees clouds, not
  * a bare gradient. Previously only 'cloudy' (7) and storm (4)
@@ -373,6 +442,42 @@ const BROADLEAF_ACCENT: Array<[number, number, number, number?, number?]> = [
 // lightened by the canopy-back / canopy-light brightness filters,
 // so they stay in-season automatically. Positions sit inside the
 // canopy silhouette (x -50..45, y -118..-65).
+// MAPLE LEAF (round 15 realism, user's maple reference): a real
+// maple crown is NOT a smooth blob — it is a mass of distinct
+// 5-lobed star leaves with sky gaps between the clusters and dark
+// limbs threading through. One leaf path (~28w x 30h, stem at the
+// bottom), scattered across the canopy as the TOPMOST layer so the
+// crown's outline breaks into individual leaves instead of a smooth
+// scalloped edge. The scatter uses the per-season tone fills
+// (.canopy-tone-1/2/3: red/orange/gold in autumn, greens in
+// spring/summer, pale blues in winter), so it stays in-season
+// automatically; the pine (variant b) is an evergreen and gets no
+// maple leaves. Edge leaves poke past the blob silhouette on
+// purpose — that broken leaf edge is what reads as a maple crown.
+const MAPLE_LEAF_D =
+  'M 0,-15 L 4,-7 L 12,-11 L 9,-2 L 16,0 L 8,3 L 11,10 L 3,7 L 2,15 L -2,15 L -3,7 L -11,10 L -8,3 L -16,0 L -9,-2 L -12,-11 L -4,-7 Z'
+// Scatter: [x, y, scale, rotateDeg, tone] — dense in the crown
+// mass, sparser toward the edges, with edge leaves at x ±55-68
+// and y -70..-125 breaking the silhouette.
+const MAPLE_SCATTER: Array<[number, number, number, number, number]> = [
+  [-38, -88, 0.85, -18, 1], [-12, -108, 0.95, 8, 2], [14, -100, 0.9, 22, 3],
+  [34, -80, 0.8, -12, 1], [-4, -76, 0.85, 14, 3], [-28, -70, 0.75, -24, 2],
+  [24, -66, 0.7, 18, 2], [-48, -96, 0.8, -30, 3], [44, -96, 0.75, 26, 2],
+  [6, -122, 0.8, -6, 1], [-20, -122, 0.7, 12, 3], [-58, -72, 0.65, -34, 1],
+  [58, -70, 0.65, 30, 3], [-62, -92, 0.6, -20, 2], [60, -90, 0.6, 24, 1],
+  [-8, -92, 0.7, -10, 2], [30, -112, 0.65, 16, 3], [-44, -112, 0.65, -16, 1],
+  [48, -78, 0.6, 28, 2], [-52, -82, 0.6, -28, 3],
+]
+// High limbs (round 15): in the reference the dark limbs fork
+// repeatedly and reach the very top of the crown. These ride OVER
+// the light blobs (the lower branches sit under them), so the
+// limbs thread visibly through the crown instead of hiding behind
+// the foliage.
+const BROADLEAF_TOP_LIMBS = [
+  'M -6,-96 Q -18,-112 -34,-128',
+  'M 8,-100 Q 22,-116 38,-130',
+  'M 0,-92 Q -2,-112 -6,-132',
+]
 const BROADLEAF_SPECKLE_DARK: Array<[number, number, number]> = [
   [-40, -95, 3], [-10, -110, 2.5], [20, -100, 3], [40, -80, 2.5],
   [-25, -70, 3], [5, -75, 2.5], [-50, -70, 2], [30, -115, 2],
@@ -604,6 +709,22 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
                   ))}
                 </g>
                 <path d={FOLIAGE_BLOB_D} transform="translate(0 -82) scale(1.45)" fill="url(#canopyShade)" opacity={0.7} />
+                {/* Maple-leaf scatter (round 15): distinct 5-lobed
+                    leaves as the topmost foliage layer, breaking the
+                    smooth blob silhouette into a real maple crown. */}
+                <g className="maple-scatter">
+                  {MAPLE_SCATTER.map(([x, y, s, r, tone], i) => (
+                    <path key={i} d={MAPLE_LEAF_D} className={`canopy-tone-${tone} maple-leaf`} transform={`translate(${x} ${y}) scale(${s}) rotate(${r})`} />
+                  ))}
+                </g>
+                {/* High limbs threading through the crown (round 15):
+                    drawn over the light blobs so they read against
+                    the foliage instead of hiding behind it. */}
+                <g className="tree-branch">
+                  {BROADLEAF_TOP_LIMBS.map((d, i) => (
+                    <path key={i} d={d} />
+                  ))}
+                </g>
                 <g className="tree-snow" fill="#ffffff">
                   <ellipse cx={-25} cy={-120} rx={22} ry={8} />
                   <ellipse cx={10} cy={-128} rx={24} ry={9} />
@@ -789,6 +910,26 @@ function Scene({ season }: { season: Season }) {
         className="mountain-far"
         d="M -20,208 L 60,160 L 110,175 L 170,130 L 220,95 L 270,150 L 320,125 L 370,160 L 420,175 L 470,120 L 520,82 L 570,140 L 620,150 L 670,115 L 720,145 L 770,168 L 820,105 L 860,68 L 910,130 L 960,140 L 1010,102 L 1060,140 L 1110,162 L 1160,115 L 1200,88 L 1250,130 L 1300,142 L 1350,108 L 1400,130 L 1460,150 L 1460,300 L -20,300 Z"
       />
+      {/* Facet shading, far ridge (round 15): the far range was one
+          flat gradient — every slope the same tone — so it read as a
+          flat backdrop. Each major peak gets a pale sunlit left face
+          and a shaded right face (kept faint so the haze still
+          reads), following the same skyline segments as the ridge
+          path. Painted under the haze veil, which softens them. */}
+      <g fill="#ffffff" opacity={0.14}>
+        <path d="M 170,130 L 220,95 L 216,180 L 178,180 Z" />
+        <path d="M 470,120 L 520,82 L 516,180 L 478,180 Z" />
+        <path d="M 820,105 L 860,68 L 856,180 L 828,180 Z" />
+        <path d="M 960,140 L 1010,102 L 1006,180 L 968,180 Z" />
+        <path d="M 1160,115 L 1200,88 L 1196,180 L 1168,180 Z" />
+      </g>
+      <g fill="#3c1e05" opacity={0.07}>
+        <path d="M 220,95 L 270,150 L 266,180 L 226,180 Z" />
+        <path d="M 520,82 L 570,140 L 566,180 L 526,180 Z" />
+        <path d="M 860,68 L 910,130 L 906,180 L 866,180 Z" />
+        <path d="M 1010,102 L 1060,140 L 1056,180 L 1016,180 Z" />
+        <path d="M 1200,88 L 1250,130 L 1246,180 L 1206,180 Z" />
+      </g>
       {/* Atmospheric haze veil (round 11): a soft pale band in the
           valley between the ridges, so the far range reads as distant
           mountains in haze, not a flat cardboard layer. Painted
@@ -801,6 +942,23 @@ function Scene({ season }: { season: Season }) {
         className="mountain-mid"
         d="M -20,200 L 30,178 L 80,190 L 130,158 L 180,176 L 230,148 L 280,170 L 330,150 L 380,172 L 430,158 L 480,180 L 530,152 L 580,174 L 630,160 L 680,182 L 730,150 L 780,170 L 830,156 L 880,178 L 930,150 L 980,172 L 1030,160 L 1080,180 L 1130,154 L 1180,172 L 1230,158 L 1280,176 L 1330,152 L 1380,170 L 1430,160 L 1460,172 L 1460,300 L -20,300 Z"
       />
+      {/* Facet shading, mid ridge (round 15): same treatment as the
+          far ridge — sunlit left faces, shaded right faces — so the
+          middle distance reads as rock, not a flat band. */}
+      <g fill="#ffffff" opacity={0.13}>
+        <path d="M 180,176 L 230,148 L 226,200 L 188,200 Z" />
+        <path d="M 480,180 L 530,152 L 526,200 L 488,200 Z" />
+        <path d="M 680,182 L 730,150 L 726,200 L 688,200 Z" />
+        <path d="M 880,178 L 930,150 L 926,200 L 888,200 Z" />
+        <path d="M 1080,180 L 1130,154 L 1126,200 L 1088,200 Z" />
+      </g>
+      <g fill="#3c1e05" opacity={0.1}>
+        <path d="M 230,148 L 280,170 L 276,200 L 236,200 Z" />
+        <path d="M 530,152 L 580,174 L 576,200 L 536,200 Z" />
+        <path d="M 730,150 L 780,170 L 776,200 L 736,200 Z" />
+        <path d="M 930,150 L 980,172 L 976,200 L 936,200 Z" />
+        <path d="M 1130,154 L 1180,172 L 1176,200 L 1136,200 Z" />
+      </g>
       <path
         className="mountain-near"
         d="M -20,218 L 40,190 L 90,165 L 140,182 L 190,145 L 240,168 L 290,122 L 340,155 L 390,172 L 440,145 L 490,140 L 540,165 L 590,188 L 640,150 L 690,128 L 740,155 L 790,172 L 840,140 L 890,135 L 940,160 L 990,175 L 1040,145 L 1090,138 L 1140,132 L 1190,158 L 1240,172 L 1290,148 L 1340,142 L 1390,162 L 1440,168 L 1460,175 L 1460,300 L -20,300 Z"
@@ -821,6 +979,11 @@ function Scene({ season }: { season: Season }) {
         <path d="M 640,150 L 690,128 L 686,208 L 648,208 Z" />
         <path d="M 840,140 L 890,135 L 888,208 L 848,208 Z" />
         <path d="M 1090,138 L 1140,132 L 1136,208 L 1096,208 Z" />
+        {/* Round 15 — the remaining high points (90, 1040, 1290)
+            had no facets, so their slopes stayed flat. */}
+        <path d="M 40,190 L 90,165 L 86,208 L 48,208 Z" />
+        <path d="M 990,175 L 1040,145 L 1036,208 L 998,208 Z" />
+        <path d="M 1240,172 L 1290,148 L 1286,208 L 1248,208 Z" />
       </g>
       <g fill="#3c1e05" opacity={0.2}>
         <path d="M 190,145 L 240,168 L 236,208 L 196,208 Z" />
@@ -829,6 +992,9 @@ function Scene({ season }: { season: Season }) {
         <path d="M 690,128 L 740,155 L 736,208 L 696,208 Z" />
         <path d="M 890,135 L 940,160 L 936,208 L 896,208 Z" />
         <path d="M 1140,132 L 1190,158 L 1186,208 L 1146,208 Z" />
+        <path d="M 90,165 L 140,182 L 136,208 L 96,208 Z" />
+        <path d="M 1040,145 L 1090,138 L 1086,208 L 1046,208 Z" />
+        <path d="M 1290,148 L 1340,142 L 1336,208 L 1296,208 Z" />
       </g>
       <path
         d="M -20,218 L 40,190 L 90,165 L 140,182 L 190,145 L 240,168 L 290,122 L 340,155 L 390,172 L 440,145 L 490,140 L 540,165 L 590,188 L 640,150 L 690,128 L 740,155 L 790,172 L 840,140 L 890,135 L 940,160 L 990,175 L 1040,145 L 1090,138 L 1140,132 L 1190,158 L 1240,172 L 1290,148 L 1340,142 L 1390,162 L 1440,168 L 1460,175"
@@ -851,6 +1017,13 @@ function Scene({ season }: { season: Season }) {
         <path d="M 1250,130 L 1256,152" />
         <path d="M 820,105 L 814,130" />
         <path d="M 40,190 L 46,212" />
+        {/* Round 15 — gullies on the newly faceted peaks, so the
+            extra faces read as rocky slopes, not clean triangles. */}
+        <path d="M 90,165 L 96,188" />
+        <path d="M 1040,145 L 1034,168" />
+        <path d="M 1290,148 L 1296,170" />
+        <path d="M 640,150 L 646,172" />
+        <path d="M 840,140 L 834,162" />
       </g>
       <g className="mountain-snow" fill="#ffffff">
         <path d="M 186,121 L 220,95 L 254,121 L 237,111 L 225,117 L 216,111 L 201,118 Z" />
@@ -978,79 +1151,84 @@ function Scene({ season }: { season: Season }) {
         <path d="M 1060,291 L 1056,283 M 1062,291 L 1062,282 M 1065,291 L 1069,284" />
         <path d="M 1290,292 L 1286,284 M 1292,292 L 1292,283 M 1295,292 L 1299,285" />
       </g>
-      {/* Rain puddles (round 12, user's maple reference): the
-          reference's whole foreground is water mirroring the sky,
-          with maple leaves floating on it. Three still pools on the
-          ground — pale sky gradient, a bright sky streak, a sparkle,
-          and a couple of floating leaves (ground-leaves, so they
-          only show in autumn). Shown only while it rains (CSS:
-          .app-bg[data-weather='rain'|'thunder'|'storm'] .puddle);
-          a full mirrored-tree reflection does not fit this scene —
-          the trees fill the frame to the bottom edge, so there is no
-          water band below them to reflect into. */}
       {/* Rain puddles (round 12, user's maple reference; round 13
-          bigger): the reference's whole foreground is water mirroring
-          the sky, with maple leaves floating on it. Three still pools
-          on the ground — pale sky gradient, a bright sky streak, dark
-          trunk-reflection streaks (the front-row trees mirror in the
-          water), a sparkle, and floating leaves (ground-leaves, so
-          they only show in autumn). Shown only while it rains (CSS:
+          bigger; round 15 reworked): the reference's whole
+          foreground is water mirroring the sky, with maple leaves
+          floating on it. Three still pools on the ground — dark
+          sky gradient, a bright sky streak, TALL tapered trunk-
+          reflection spikes (the front-row trees mirror in the
+          water — round 14's short blurred rects read as smudges,
+          not reflections), a warm mirrored-canopy tint, ripple
+          arcs, and 4-point star sparkles big enough to read at
+          dashboard scale (round 14's 2px dots were invisible).
+          Shown only while it rains (CSS:
           .app-bg[data-weather='rain'|'thunder'|'storm'] .puddle).
-          ROUND 13: much bigger (rx 80-110, was 60-74) and higher
-          (cy 272-286, was 288-293) so they read as real pools in the
-          bottom band instead of a 6px sliver at the very edge. A
-          full mirrored-tree reflection does not fit this scene — the
-          trees fill the frame to the bottom edge — so the pools carry
-          trunk-reflection streaks instead. */}
+          Pool 1 sits at SVG x470 — in the dashboard's clear left
+          bottom band (CSS x20–812) under the front-row trees, so
+          it is the pool that actually shows on the dashboard; the
+          other two show fully on the login page (no cards over the
+          ground there). The pools paint BEFORE the trees, so the
+          trunks stand at the waterline over their reflections. */}
       <g className="puddle">
-        <ellipse cx={640} cy={282} rx={92} ry={14} fill="url(#puddleGrad)" />
+        <ellipse cx={470} cy={276} rx={115} ry={19} fill="url(#puddleGrad)" />
         {/* Mirrored canopy: a blurred warm tint along the pool's top
             edge — the maple crown above reflects in the water. */}
-        <ellipse cx={640} cy={276} rx={70} ry={4} fill="#ea580c" opacity={0.3} filter="url(#softBlur)" />
-        <ellipse cx={640} cy={279} rx={66} ry={4.5} fill="#ffffff" opacity={0.65} />
-        <g fill="#0f172a" opacity={0.38} filter="url(#softBlur)">
-          <rect x={596} y={272} width={7} height={22} rx={3} />
-          <rect x={648} y={270} width={6} height={24} rx={3} />
-          <rect x={688} y={273} width={5} height={20} rx={2.5} />
-          <rect x={622} y={274} width={5} height={18} rx={2.5} />
+        <ellipse cx={470} cy={268} rx={72} ry={5} fill="#ea580c" opacity={0.42} filter="url(#softBlur)" />
+        <ellipse cx={470} cy={272} rx={68} ry={5} fill="#ffffff" opacity={0.7} />
+        <g fill="#0f172a" opacity={0.52} filter="url(#softBlur)">
+          <path d="M 416,259 L 424,259 L 421,289 Q 420,292 419,289 Z" />
+          <path d="M 466,258 L 474,258 L 471,291 Q 470,294 469,291 Z" />
+          <path d="M 516,260 L 523,260 L 520,288 Q 519,291 518,288 Z" />
         </g>
-        <circle cx={612} cy={277} r={2.5} fill="#ffffff" opacity={0.9} />
-        <circle cx={668} cy={285} r={1.8} fill="#ffffff" opacity={0.8} />
-        <path d="M 700,276 l 0,7 M 697,279.5 l 6,0" stroke="#ffffff" strokeWidth={1.2} opacity={0.8} />
+        <g fill="none" stroke="#ffffff" strokeWidth={1.5} opacity={0.45} strokeLinecap="round">
+          <path d="M 400,282 Q 470,290 540,282" />
+          <path d="M 420,288 Q 470,294 520,288" />
+        </g>
+        <path className="puddle-star" d="M 0,-7 L 1.8,-1.8 L 7,0 L 1.8,1.8 L 0,7 L -1.8,1.8 L -7,0 L -1.8,-1.8 Z" transform="translate(440 270)" fill="#ffffff" opacity={0.95} />
+        <path d="M 440,260 L 440,280 M 430,270 L 450,270" stroke="#ffffff" strokeWidth={1.4} opacity={0.9} strokeLinecap="round" />
+        <path className="puddle-star" d="M 0,-7 L 1.8,-1.8 L 7,0 L 1.8,1.8 L 0,7 L -1.8,1.8 L -7,0 L -1.8,-1.8 Z" transform="translate(505 282) scale(0.7)" fill="#ffffff" opacity={0.9} />
         <g className="ground-leaves" fill="#c2410c" opacity={0.9}>
-          <ellipse cx={668} cy={282} rx={3.5} ry={1.8} />
-          <ellipse cx={622} cy={284} rx={3} ry={1.6} />
-          <ellipse cx={700} cy={283} rx={3} ry={1.6} />
+          <ellipse cx={440} cy={278} rx={3.5} ry={1.8} />
+          <ellipse cx={500} cy={280} rx={3} ry={1.6} />
+          <ellipse cx={420} cy={282} rx={3} ry={1.6} />
         </g>
-        <ellipse cx={920} cy={286} rx={108} ry={15} fill="url(#puddleGrad)" />
-        <ellipse cx={920} cy={279} rx={82} ry={4.5} fill="#dc2626" opacity={0.28} filter="url(#softBlur)" />
-        <ellipse cx={920} cy={283} rx={76} ry={5} fill="#ffffff" opacity={0.65} />
-        <g fill="#0f172a" opacity={0.38} filter="url(#softBlur)">
-          <rect x={872} y={276} width={7} height={23} rx={3} />
-          <rect x={928} y={274} width={6} height={25} rx={3} />
-          <rect x={972} y={277} width={5} height={21} rx={2.5} />
-          <rect x={900} y={278} width={5} height={19} rx={2.5} />
+        <ellipse cx={920} cy={278} rx={130} ry={20} fill="url(#puddleGrad)" />
+        <ellipse cx={920} cy={270} rx={82} ry={5} fill="#dc2626" opacity={0.42} filter="url(#softBlur)" />
+        <ellipse cx={920} cy={274} rx={76} ry={5} fill="#ffffff" opacity={0.7} />
+        <g fill="#0f172a" opacity={0.52} filter="url(#softBlur)">
+          <path d="M 856,259 L 864,259 L 861,290 Q 860,293 859,290 Z" />
+          <path d="M 916,258 L 924,258 L 921,292 Q 920,295 919,292 Z" />
+          <path d="M 976,260 L 983,260 L 980,289 Q 979,292 978,289 Z" />
         </g>
-        <circle cx={952} cy={281} r={2.5} fill="#ffffff" opacity={0.9} />
-        <circle cx={890} cy={288} r={1.8} fill="#ffffff" opacity={0.8} />
-        <path d="M 986,280 l 0,7 M 983,283.5 l 6,0" stroke="#ffffff" strokeWidth={1.2} opacity={0.8} />
+        <g fill="none" stroke="#ffffff" strokeWidth={1.5} opacity={0.45} strokeLinecap="round">
+          <path d="M 840,284 Q 920,292 1000,284" />
+          <path d="M 865,290 Q 920,296 975,290" />
+        </g>
+        <path className="puddle-star" d="M 0,-7 L 1.8,-1.8 L 7,0 L 1.8,1.8 L 0,7 L -1.8,1.8 L -7,0 L -1.8,-1.8 Z" transform="translate(885 271)" fill="#ffffff" opacity={0.95} />
+        <path d="M 885,261 L 885,281 M 875,271 L 895,271" stroke="#ffffff" strokeWidth={1.4} opacity={0.9} strokeLinecap="round" />
+        <path className="puddle-star" d="M 0,-7 L 1.8,-1.8 L 7,0 L 1.8,1.8 L 0,7 L -1.8,1.8 L -7,0 L -1.8,-1.8 Z" transform="translate(960 284) scale(0.7)" fill="#ffffff" opacity={0.9} />
         <g className="ground-leaves" fill="#b91c1c" opacity={0.9}>
-          <ellipse cx={892} cy={286} rx={3.5} ry={1.8} />
-          <ellipse cx={958} cy={287} rx={3} ry={1.6} />
+          <ellipse cx={880} cy={280} rx={3.5} ry={1.8} />
+          <ellipse cx={950} cy={282} rx={3} ry={1.6} />
         </g>
-        <ellipse cx={1300} cy={280} rx={86} ry={13} fill="url(#puddleGrad)" />
-        <ellipse cx={1300} cy={274} rx={64} ry={4} fill="#d97706" opacity={0.3} filter="url(#softBlur)" />
-        <ellipse cx={1300} cy={277} rx={60} ry={4.2} fill="#ffffff" opacity={0.65} />
-        <g fill="#0f172a" opacity={0.38} filter="url(#softBlur)">
-          <rect x={1262} y={270} width={6} height={22} rx={3} />
-          <rect x={1322} y={269} width={6} height={23} rx={3} />
-          <rect x={1290} y={272} width={5} height={19} rx={2.5} />
+        <ellipse cx={1300} cy={274} rx={105} ry={18} fill="url(#puddleGrad)" />
+        <ellipse cx={1300} cy={266} rx={66} ry={5} fill="#d97706" opacity={0.42} filter="url(#softBlur)" />
+        <ellipse cx={1300} cy={270} rx={62} ry={5} fill="#ffffff" opacity={0.7} />
+        <g fill="#0f172a" opacity={0.52} filter="url(#softBlur)">
+          <path d="M 1251,258 L 1259,258 L 1256,286 Q 1255,289 1254,286 Z" />
+          <path d="M 1296,257 L 1304,257 L 1301,288 Q 1300,291 1299,288 Z" />
+          <path d="M 1341,259 L 1348,259 L 1345,285 Q 1344,288 1343,285 Z" />
         </g>
-        <circle cx={1282} cy={276} r={2.5} fill="#ffffff" opacity={0.9} />
-        <circle cx={1332} cy={283} r={1.8} fill="#ffffff" opacity={0.8} />
+        <g fill="none" stroke="#ffffff" strokeWidth={1.5} opacity={0.45} strokeLinecap="round">
+          <path d="M 1235,280 Q 1300,288 1365,280" />
+          <path d="M 1255,286 Q 1300,292 1345,286" />
+        </g>
+        <path className="puddle-star" d="M 0,-7 L 1.8,-1.8 L 7,0 L 1.8,1.8 L 0,7 L -1.8,1.8 L -7,0 L -1.8,-1.8 Z" transform="translate(1270 268)" fill="#ffffff" opacity={0.95} />
+        <path d="M 1270,258 L 1270,278 M 1260,268 L 1280,268" stroke="#ffffff" strokeWidth={1.4} opacity={0.9} strokeLinecap="round" />
+        <path className="puddle-star" d="M 0,-7 L 1.8,-1.8 L 7,0 L 1.8,1.8 L 0,7 L -1.8,1.8 L -7,0 L -1.8,-1.8 Z" transform="translate(1335 279) scale(0.7)" fill="#ffffff" opacity={0.9} />
         <g className="ground-leaves" fill="#d97706" opacity={0.9}>
-          <ellipse cx={1322} cy={280} rx={3.5} ry={1.8} />
-          <ellipse cx={1288} cy={282} rx={3} ry={1.6} />
+          <ellipse cx={1275} cy={276} rx={3.5} ry={1.8} />
+          <ellipse cx={1330} cy={278} rx={3} ry={1.6} />
         </g>
       </g>
       {/* Back row of trees (smaller, higher on the hill) — mixed
@@ -1355,7 +1533,25 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
     // does not re-run on route change. Null = no measurable band
     // (login / unknown layout): step() falls back to 0.115h.
     let discBand: { gy: number; r: number } | null = null
+    // ROUND 15 — login obstacle rects (item 1): the hero, form,
+    // social panel and top controls are the login page's solid
+    // surfaces; the disc must clear each of them (see
+    // placeDiscClearOfRect). Empty on non-login pages. Re-measured
+    // with the disc band (resize + every 2s) so navigation and
+    // layout shifts are picked up.
+    let loginRects: LoginRect[] = []
     const measureDiscBand = () => {
+      loginRects = []
+      if (document.querySelector('.login-container')) {
+        for (const sel of ['.login-hero', '.login-form', '.social-panel', '.login-top-controls']) {
+          const el = document.querySelector(sel)
+          if (!el) continue
+          const b = el.getBoundingClientRect()
+          if (b.width > 0 && b.height > 0) {
+            loginRects.push({ left: b.left, top: b.top, right: b.right, bottom: b.bottom })
+          }
+        }
+      }
       const topbar = document.querySelector('.layout-topbar')
       const top = topbar ? topbar.getBoundingClientRect().bottom : 0
       let bottom = Number.POSITIVE_INFINITY
@@ -1940,9 +2136,16 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           // disc) so drifting clouds can never hide them — the
           // round-9 sky had 90 tiny dots that the big clouds
           // covered and the pale sky swallowed.
-          const gx = narrow ? width * 0.28 : width * 0.68
-          const gy = bandGy
-          const moonR = Math.min(bandR, Math.max(24, Math.min(44, width * 0.023)))
+          const gx0 = narrow ? width * 0.28 : width * 0.68
+          const gy0 = bandGy
+          const moonR0 = Math.min(bandR, Math.max(24, Math.min(44, width * 0.023)))
+          // ROUND 15 — on login the disc must clear the hero/form/
+          // social panel (placeDiscClearOfRect); elsewhere this is
+          // a no-op returning the same centre.
+          const placed = placeDiscClearOfRect(gx0, gy0, moonR0, width, loginRects)
+          const gx = placed.x
+          const gy = placed.y
+          const moonR = placed.r
           const mglow = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(width, height) * 0.4)
           mglow.addColorStop(0, `rgba(226,232,255,${(0.2 * discAlpha).toFixed(3)})`)
           mglow.addColorStop(1, 'rgba(226,232,255,0)')
@@ -1961,10 +2164,21 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           // (see the placement note above) — the low bottom-strip
           // anchor is gone: no disc can ever fit whole down there.
           const dawnDusk = tod.phase === 'sunrise' || tod.phase === 'sunset'
-          const gx = narrow
+          const gx0 = narrow
             ? tod.phase === 'sunrise' ? width * 0.16 : tod.phase === 'sunset' ? width * 0.45 : width * 0.28
             : tod.phase === 'sunrise' ? width * 0.17 : tod.phase === 'sunset' ? width * 0.4 : width * 0.68
-          const gy = bandGy
+          const gy0 = bandGy
+          // ROUND 15 — on login the disc must clear the hero/form/
+          // social panel (placeDiscClearOfRect); elsewhere this is
+          // a no-op returning the same centre. Desktop sunset moves
+          // from (0.40w, 0.115h) — inside the form card — to the
+          // clear zone right of the layout.
+          const sunR0 = dawnDusk
+            ? Math.min(bandR, Math.max(30, Math.min(52, width * 0.027)))
+            : Math.min(bandR, Math.max(34, Math.min(58, width * 0.03)))
+          const placed = placeDiscClearOfRect(gx0, gy0, sunR0, width, loginRects)
+          const gx = placed.x
+          const gy = placed.y
           // Warm glow: yellow by day, orange at dawn, orange-red at dusk.
           // ROUND 14 — the full-canvas glow is trimmed (0.45, was
           // 0.55, and a tighter radius): the old wash tinted the
@@ -1977,9 +2191,9 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           glow.addColorStop(1, `rgba(${glowCol},0)`)
           ctx.fillStyle = glow
           ctx.fillRect(0, 0, width, height)
-          const sunR = dawnDusk
-            ? Math.min(bandR, Math.max(30, Math.min(52, width * 0.027)))
-            : Math.min(bandR, Math.max(34, Math.min(58, width * 0.03)))
+          // ROUND 15 — the radius is the placed radius (r30 shrink
+          // on narrow desktops); the disc object below carries it.
+          const sunR = placed.r
           const halo = ctx.createRadialGradient(gx, gy, sunR * 0.4, gx, gy, sunR * 3.2)
           halo.addColorStop(0, `rgba(${glowCol},${(light ? 0.95 : 0.85 * discAlpha).toFixed(3)})`)
           halo.addColorStop(0.4, `rgba(${glowCol},${(light ? 0.5 : 0.35 * discAlpha).toFixed(3)})`)

@@ -16,6 +16,7 @@ import WeatherBackground, {
   getWeatherDisplayKind,
   isHeavyWeatherKind,
   isStormWeather,
+  placeDiscClearOfRect,
   swayValue,
   SWAY_PARAMS,
 } from '../components/WeatherBackground'
@@ -116,6 +117,75 @@ describe('round 11: JS-driven sway math (swayValue)', () => {
       expect(SWAY_PARAMS[v].bend.amplitude).toBe(7)
       expect(SWAY_PARAMS[v].canopy.amplitude).toBe(30)
     }
+  })
+})
+
+describe('round 15: login disc placement (placeDiscClearOfRect)', () => {
+  // Measured live-DOM rects, desktop login 1919x998 (r15 diag):
+  // hero x1096–1526 y385–613, form x700–1040 y90–908,
+  // social x394–644 y398–600, controls x16–260 y16–54.
+  const desktopLogin = [
+    { left: 1096, top: 385, right: 1526, bottom: 613 },
+    { left: 700, top: 90, right: 1040, bottom: 908 },
+    { left: 394, top: 398, right: 644, bottom: 600 },
+    { left: 16, top: 16, right: 260, bottom: 54 },
+  ]
+  it('desktop sunset (768,115) moves to the clear right zone, whole disc, same height', () => {
+    expect(placeDiscClearOfRect(768, 115, 52, 1919, desktopLogin)).toEqual({ x: 1479.5, y: 115, r: 52 })
+  })
+  it('desktop sunrise (326,115) and day/moon (1305,115) already clear — untouched', () => {
+    expect(placeDiscClearOfRect(326, 115, 52, 1919, desktopLogin)).toEqual({ x: 326, y: 115, r: 52 })
+    expect(placeDiscClearOfRect(1305, 115, 52, 1919, desktopLogin)).toEqual({ x: 1305, y: 115, r: 52 })
+    expect(placeDiscClearOfRect(1305, 115, 44, 1919, desktopLogin)).toEqual({ x: 1305, y: 115, r: 44 })
+  })
+  it('portrait login discs sit above the stacked layout — untouched', () => {
+    const portraitLogin = [
+      { left: 273, top: 460, right: 613, bottom: 760 },
+      { left: 273, top: 776, right: 613, bottom: 1200 },
+      { left: 273, top: 1216, right: 613, bottom: 1470 },
+      { left: 16, top: 16, right: 260, bottom: 54 },
+    ]
+    expect(placeDiscClearOfRect(399, 221, 52, 886, portraitLogin)).toEqual({ x: 399, y: 221, r: 52 })
+    expect(placeDiscClearOfRect(142, 221, 52, 886, portraitLogin)).toEqual({ x: 142, y: 221, r: 52 })
+    expect(placeDiscClearOfRect(248, 221, 44, 886, portraitLogin)).toEqual({ x: 248, y: 221, r: 44 })
+  })
+  it('no rects (dashboard) — untouched', () => {
+    expect(placeDiscClearOfRect(768, 115, 52, 1919, [])).toEqual({ x: 768, y: 115, r: 52 })
+  })
+  it('left zone when the right zone cannot fit', () => {
+    const rects = [{ left: 800, top: 90, right: 1850, bottom: 908 }]
+    expect(placeDiscClearOfRect(1300, 115, 52, 1919, rects)).toEqual({ x: 400, y: 115, r: 52 })
+  })
+  it('shrinks to r30 above the layout when no full-radius spot fits', () => {
+    // One wide rect spanning almost the whole width: the right zone
+    // cannot fit (right edge 1150 of 1200), the left zone cannot fit
+    // (left edge 60), and above at full radius cannot fit either.
+    const rects = [{ left: 60, top: 90, right: 1150, bottom: 908 }]
+    expect(placeDiscClearOfRect(600, 115, 52, 1200, rects)).toEqual({ x: 600, y: 52, r: 30 })
+  })
+  it('the top-controls row does not poison the zones: sunset still goes right', () => {
+    // Controls (top 16) overlap nothing in the disc band; the form
+    // alone blocks the row, so the right zone is centred on the
+    // strip right of the form — the same answer as without controls.
+    const withoutControls = desktopLogin.filter((rc) => rc.top !== 16)
+    expect(placeDiscClearOfRect(768, 115, 52, 1919, desktopLogin)).toEqual(
+      placeDiscClearOfRect(768, 115, 52, 1919, withoutControls),
+    )
+  })
+})
+
+describe('round 15: maple crown + puddle rework', () => {
+  it('broadleaf canopies carry a maple-leaf scatter (20 leaves each, pines none)', () => {
+    const { container, unmount } = render(<WeatherBackground season="autumn" weather={baseWeather} />)
+    // 6 broadleaf trees (a x4, c x2) x 20 leaves; the 4 pines get none.
+    expect(container.querySelectorAll('.maple-leaf').length).toBe(120)
+    expect(container.querySelectorAll('.tree-canopy-b .maple-leaf').length).toBe(0)
+    unmount()
+  })
+  it('puddles carry tall trunk-reflection spikes and 4-point star sparkles', () => {
+    const { container, unmount } = render(<WeatherBackground season="autumn" weather={baseWeather} />)
+    expect(container.querySelectorAll('.puddle-star').length).toBe(6)
+    unmount()
   })
 })
 

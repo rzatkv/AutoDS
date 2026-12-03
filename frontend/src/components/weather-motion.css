@@ -128,6 +128,14 @@
   stroke-width: 1.6;
 }
 
+/* ROUND 15 — maple-leaf scatter: a thin dark separation stroke so
+ * each leaf reads as an individual leaf against its neighbours,
+ * not one merged mass. */
+.weather-scene .maple-leaf {
+  stroke: rgba(0, 0, 0, 0.28);
+  stroke-width: 1;
+}
+
 /* WHOLE-TREE SWAY (round 7): the trunk + canopy ride together.
  * The canopy-only sway was invisible on the dashboard (rounds 4–6):
  * the canopy is ~90% hidden behind the glass widgets (backdrop

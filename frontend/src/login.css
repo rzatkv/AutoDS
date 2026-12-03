@@ -37,6 +37,27 @@
   opacity: 0.6;
   pointer-events: none;
 }
+/* ROUND 15 — LIGHT-THEME LOGIN DISCS (item 2): the wash above is
+   the layer that pales the sun discs on the login page in LIGHT
+   theme — it is a pastel gradient (#ffb3e2/#c4a8ff/#8ed8ff/#9ff0e4)
+   at 0.6 over the WHOLE page, sitting above the canvas, so every
+   login disc composites to pale peach/pink while the same discs on
+   the dashboard (no wash) stay saturated; the moon is unaffected
+   because it is white/grey already, and dark theme is unaffected
+   because its wash is dark. The night precedent (styles.css: the
+   night wash is dimmed to 0.08) proves the wash is the culprit, but
+   the wash cannot simply be dimmed in light theme — it is what
+   keeps the white hero text readable over the pale sky. So the
+   wash fades out ONLY across the top disc band (fully off through
+   y~150, fully back by y~280): the discs at gy~115 sit in wash-
+   free sky exactly as on the dashboard, while the hero (y385+
+   desktop, y460+ portrait) and the form keep their full wash.
+   The disc halo (r*3.2) reaches into the fade, which is fine —
+   it is a soft glow, not the disc itself. */
+html[data-theme='light'] .login-container::before {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 150px, #000 280px);
+  mask-image: linear-gradient(180deg, transparent 0, transparent 150px, #000 280px);
+}
 
 /* Floating gradient orbs: slow GPU-friendly drift (transform only).
    LMP v3.0.19 values — blur 70px -> 40px, opacity up to 0.65,
