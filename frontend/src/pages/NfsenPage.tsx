@@ -2,7 +2,8 @@ import { apiDelete, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { t } from '../i18n'
+import { formatDateTimeInSystem, t } from '../i18n'
+import { type CalendarSystem } from '../calendar'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
@@ -86,15 +87,18 @@ function splitCollector(value: string): { host: string; port: number } {
 
 type ServerForm = { name: string; flow_version: string; collector: string }
 
-function formatLastPull(value: string | null | undefined, lang: string): string {
+/** Last-pull time in the admin's calendar system (this used a bare
+ * Intl toLocaleString before — Jalali only incidentally in the fa UI,
+ * never the admin's setting). */
+function formatLastPull(value: string | null | undefined, lang: string, system: CalendarSystem): string {
   if (!value) return t(lang as 'fa' | 'en', 'neverPulled')
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return t(lang as 'fa' | 'en', 'neverPulled')
-  return date.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')
+  return formatDateTimeInSystem(value, system, lang as 'fa' | 'en')
 }
 
 export function NfsenPage() {
-  const { lang, navigate } = useApp()
+  const { lang, calendarSystem, navigate } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{
     nfsen_sources: Array<ServerRow | BackendServerRow>
     servers?: Array<ServerRow | BackendServerRow>
@@ -171,7 +175,7 @@ export function NfsenPage() {
                         />
                       </td>
                       <td className="nowrap">
-                        {formatLastPull(server.last_pull_at, lang)}
+                        {formatLastPull(server.last_pull_at, lang, calendarSystem)}
                         {server.last_pull_at && server.last_pull_derived && (
                           <span className="settings-meta"> · {t(lang, 'lastPullDerived')}</span>
                         )}

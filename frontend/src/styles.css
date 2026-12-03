@@ -1396,7 +1396,13 @@ select option { background-color: var(--surface); color: var(--text); }
   display: flex;
   flex-direction: column;
   padding: 12px;
-  z-index: 300;
+  /* Must sit above .modal-root (z-index 400): DatePicker popups open
+   * from inside modals (Reports export modal) as well as plain pages,
+   * and at 300 the popup rendered underneath the modal backdrop —
+   * visible only as a blurred ghost and completely unclickable
+   * (verified live 2026-12-03: elementFromPoint at the popup centre
+   * hit DIV.modal-panel, at the Jalali chip hit the modal's own input). */
+  z-index: 500;
   animation: fadeIn 0.2s ease;
   background: var(--glass-menu);
   border: 1px solid var(--glass-border);

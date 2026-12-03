@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Bell, ChevronDown, ChevronUp, FileText, Gauge, GripVertical } from 'lucide-react'
-import { formatBytes, formatDate, t, type TranslationKey } from '../i18n'
+import { formatBytes, formatDateInSystem, t, type TranslationKey } from '../i18n'
 import { useApp } from '../context'
 import { apiPut } from '../api'
 import {
@@ -588,7 +588,7 @@ export function ServiceStatusWidget() {
 
 /** Recent customers widget (dashboard stats round). */
 export function RecentCustomersWidget() {
-  const { lang, navigate } = useApp()
+  const { lang, calendarSystem, navigate } = useApp()
   const { data } = useLiveQuery<{ customers: Array<{ id: number; full_name: string; email: string; mobile: string; whmcs_user_id: number; created_at: string }> }>(
     '/dashboard/recent-customers', { customers: [] },
   )
@@ -607,7 +607,7 @@ export function RecentCustomersWidget() {
                 onClick={() => navigate('customers')}>
                 <span>{customer.full_name}</span>
                 <span className="key-cell">{customer.email}</span>
-                <span>{formatDate(customer.created_at)}</span>
+                <span>{formatDateInSystem(customer.created_at, calendarSystem, lang)}</span>
               </button>
             </li>
           ))}
@@ -742,12 +742,15 @@ export function HourlyTrafficWidget() {
 
 export type ChartRow = { period: string; bytes_total: number }
 
-/** Usage series chart — the shared Chart in bar form. */
+/** Usage series chart — the shared Chart in bar form. Currently
+ * unused (no call sites), but its period labels are converted like
+ * every other date display — formatDateInSystem falls back to the raw
+ * label for non-date periods (e.g. '2026-W44'). */
 export function UsageChart({ rows, testId }: { rows: ChartRow[]; testId?: string }) {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   return (
     <Chart
-      data={rows.map((row) => ({ label: row.period, value: row.bytes_total }))}
+      data={rows.map((row) => ({ label: formatDateInSystem(row.period, calendarSystem, lang), value: row.bytes_total }))}
       type="bar"
       testId={testId || 'usage-chart'}
       lang={lang}
@@ -757,7 +760,7 @@ export function UsageChart({ rows, testId }: { rows: ChartRow[]; testId?: string
 }
 
 export function ReportsWidget() {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   const { data } = useLiveQuery<{ rows: Array<{ period: string; bytes_total: number }> }>(
     '/reports/usage', { rows: [] },
   )
@@ -768,7 +771,7 @@ export function ReportsWidget() {
       <ul ref={cap.ref} style={cap.style} className="stat-list widget-list-scroll">
         {data.rows.map((row) => (
           <li key={row.period} className="stat-row">
-            <span>{row.period}</span>
+            <span>{formatDateInSystem(row.period, calendarSystem, lang)}</span>
             <span>{formatBytes(row.bytes_total, lang)}</span>
           </li>
         ))}

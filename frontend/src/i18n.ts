@@ -1,3 +1,10 @@
+import {
+  convertDate,
+  formatCalDate,
+  isValidDate,
+  type CalendarSystem,
+} from './calendar'
+
 export type Lang = 'fa' | 'en' | (string & {})
 
 export type CustomLanguage = {
@@ -658,6 +665,19 @@ export const strings = {
   converterDay: { fa: 'روز', en: 'Day' },
   convert: { fa: 'تبدیل', en: 'Convert' },
   converterInvalid: { fa: 'تاریخ واردشده معتبر نیست.', en: 'The entered date is not valid.' },
+  // Shared date picker (user, 2026-12-02): calendar popup for date
+  // inputs — the typed value shows in the picker's system, the stored
+  // value is always a Gregorian ISO date (see DatePicker.tsx).
+  datePickerOpen: { fa: 'انتخاب تاریخ', en: 'Pick a date' },
+  datePickerInvalid: { fa: 'تاریخ واردشده معتبر نیست.', en: 'The entered date is not valid.' },
+  // Display calendar (user, 2026-12-02): the Settings > General
+  // control for the per-admin calendar_system — every date the panel
+  // displays follows this system (default Jalali). The three option
+  // labels reuse the shared jalali/gregorian/hijri keys, so the
+  // Settings control, the header popover and the picker all name the
+  // calendars the same way (en 'Jalali' = Shamsi).
+  displayCalendar: { fa: 'تقویم نمایشی', en: 'Display calendar' },
+  displayCalendarHint: { fa: 'تاریخ‌ها در همه‌جای پنل با این تقویم نمایش داده می‌شوند.', en: 'Dates everywhere in the panel are shown in this calendar.' },
   monthJalali1: { fa: 'فروردین', en: 'Farvardin' },
   monthJalali2: { fa: 'اردیبهشت', en: 'Ordibehesht' },
   monthJalali3: { fa: 'خرداد', en: 'Khordad' },
@@ -1099,19 +1119,68 @@ function toFaDigits(value: string): string {
   return value.replace(/\d/g, (digit) => FA_DIGITS[Number(digit)]).replace('.', '٫')
 }
 
-/** Format an ISO date-time for display: localized, and never
- * "Invalid Date" — an empty or unparsable value renders as —. */
-export function formatDateTime(value: string | null | undefined, lang: Lang): string {
+/** Parse the leading Gregorian date of an ISO value ('YYYY-MM-DD'
+ * or a full ISO date-time); null when the value carries no real
+ * Gregorian calendar date. The literal date is used — never a Date
+ * parse — so a date-only value never shifts a day across timezones. */
+function parseGregorianDate(value: string): { y: number; m: number; d: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
+  if (!match) return null
+  const date = { y: Number(match[1]), m: Number(match[2]), d: Number(match[3]) }
+  return isValidDate('gregorian', date) ? date : null
+}
+
+/** Format an ISO date (YYYY-MM-DD, or a full ISO date-time whose date
+ * part is used) in the admin's calendar system: "۹ آذر ۱۴۰۵" (fa,
+ * Jalali), "9 Azar 1405" (en, Jalali), "3 December 2026" (en,
+ * Gregorian). An empty value renders as —; a value with no real date
+ * falls back to its raw first 10 characters, like the old slice. */
+export function formatDateInSystem(
+  value: string | null | undefined,
+  system: CalendarSystem,
+  lang: Lang,
+): string {
+  if (!value) return '—'
+  const greg = parseGregorianDate(value)
+  if (!greg) return value.slice(0, 10) || '—'
+  return formatCalDate(system, convertDate(greg, 'gregorian', system), lang)
+}
+
+/** Format an ISO date-time in the admin's calendar system: the date
+ * in the chosen system plus the local time (only when the value
+ * carries a time component — a date-only value shows the date alone).
+ * An empty or unparsable value renders as —, never "Invalid Date". */
+export function formatDateTimeInSystem(
+  value: string | null | undefined,
+  system: CalendarSystem,
+  lang: Lang,
+): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')
+  const greg = { y: date.getFullYear(), m: date.getMonth() + 1, d: date.getDate() }
+  const datePart = formatCalDate(system, convertDate(greg, 'gregorian', system), lang)
+  // A date-only value ('YYYY-MM-DD') has no time to show; a full ISO
+  // value shows the local time in the app language (formatTime).
+  if (!/[T ]\d{1,2}:/.test(value)) return datePart
+  return `${datePart} ${formatTime(date, lang)}`
+}
+
+/** Format an ISO date-time for display: localized, and never
+ * "Invalid Date" — an empty or unparsable value renders as —.
+ * Legacy wrapper: the admin's system is passed explicitly at the call
+ * sites (formatDateTimeInSystem); this default (Jalali) is only the
+ * per-admin default, for search haystacks and other non-display uses. */
+export function formatDateTime(value: string | null | undefined, lang: Lang, system: CalendarSystem = 'jalali'): string {
+  return formatDateTimeInSystem(value, system, lang)
 }
 
 /** Format an ISO date (YYYY-MM-DD) for display, never crashing on a
- * missing or short value. */
-export function formatDate(value: string | null | undefined): string {
-  return (value || '').slice(0, 10) || '—'
+ * missing or short value. Legacy wrapper over formatDateInSystem with
+ * the default system (Jalali); display call sites pass the admin's
+ * system explicitly. */
+export function formatDate(value: string | null | undefined, system: CalendarSystem = 'jalali', lang: Lang = 'fa'): string {
+  return formatDateInSystem(value, system, lang)
 }
 
 /** Format a time for display in the app language: Persian uses a

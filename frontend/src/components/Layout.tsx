@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Bell, BookOpen, Check, ChevronDown, ClipboardList, Cpu, Download, FileText, Globe, History, Info, KeyRound, Layers, LayoutDashboard, LogOut, Mail, Moon, Radio, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal, Sun, User, Users, Wallet, X } from 'lucide-react'
 import { useApp, type Route } from '../context'
 import { isDemoMode } from '../config'
-import { listCustomLanguages, t, type Lang, type TranslationKey } from '../i18n'
+import { formatDateTimeInSystem, listCustomLanguages, t, type Lang, type TranslationKey } from '../i18n'
 import { LiveBadge } from '../live/LiveBadge'
 import { useLive } from '../live/LiveProvider'
 import {
@@ -430,7 +430,7 @@ function severityDot(severity: Alert['severity']): string {
  * Alerts come from the live /usage/alerts feed (same source as the
  * AlertsWidget); read state is local only. */
 export function NotificationsBell() {
-  const { lang, navigate } = useApp()
+  const { lang, calendarSystem, navigate } = useApp()
   const { data } = useLiveQuery<{ alerts: Alert[] }>('/usage/alerts', { alerts: [] })
   const [open, setOpen] = useState(false)
   const [readIds, setReadIds] = useState<ReadonlySet<number>>(new Set())
@@ -543,7 +543,7 @@ export function NotificationsBell() {
                       </span>
                       <span className="notif-message">{t(lang, SEVERITY_LABEL[alert.severity])}</span>
                       <span className="notif-time">
-                        {new Date(alert.triggered_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}
+                        {formatDateTimeInSystem(alert.triggered_at, calendarSystem, lang)}
                       </span>
                     </span>
                   </button>

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { formatDate, formatDateTime } from '../i18n'
+import { formatDate, formatDateInSystem, formatDateTime, formatDateTimeInSystem } from '../i18n'
 
 // Same live stub as the other suites (see ./live-stub.ts).
 vi.mock('../live/useLiveData', () => import('./live-stub'))
@@ -27,14 +27,22 @@ describe('tables fix round: safe date helpers', () => {
     expect(formatDateTime('', 'fa')).toBe('—')
     expect(formatDateTime(undefined, 'fa')).toBe('—')
     expect(formatDateTime('not-a-date', 'en')).toBe('—')
-    expect(formatDateTime('2026-11-24T09:00:00Z', 'en')).toContain('2026')
-    expect(formatDateTime('2026-11-24T09:00:00Z', 'en')).not.toContain('T09:00')
+    // Gregorian system: the Gregorian year shows, never raw ISO.
+    expect(formatDateTimeInSystem('2026-11-24T09:00:00Z', 'gregorian', 'en')).toContain('2026')
+    expect(formatDateTimeInSystem('2026-11-24T09:00:00Z', 'gregorian', 'en')).not.toContain('T09:00')
+    // Jalali (the default system): the same instant shows converted.
+    expect(formatDateTime('2026-11-24T09:00:00Z', 'en')).toContain('Azar')
+    expect(formatDateTimeInSystem('2026-11-24T09:00:00Z', 'jalali', 'fa')).toContain('آذر')
   })
 
   it('formatDate never crashes on a missing value', () => {
     expect(formatDate(null)).toBe('—')
     expect(formatDate(undefined)).toBe('—')
-    expect(formatDate('2026-11-30T10:00:00Z')).toBe('2026-11-30')
+    // A date-time value shows its date part in the chosen system now,
+    // not the raw Gregorian slice.
+    expect(formatDateInSystem('2026-11-30T10:00:00Z', 'gregorian', 'en')).toBe('30 November 2026')
+    expect(formatDate('2026-11-30T10:00:00Z')).toBe('۹ آذر ۱۴۰۵')
+    expect(formatDateInSystem('2026-11-30', 'hijri', 'en')).toContain('1448')
   })
 })
 

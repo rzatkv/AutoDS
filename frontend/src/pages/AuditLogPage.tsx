@@ -1,7 +1,8 @@
 import { RowDetailModal } from '../components/Modal'
+import { DatePicker } from '../components/DatePicker'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTime, isValidIsoDate, normalizeIsoDateInput, t, type Lang, type TranslationKey } from '../i18n'
+import { formatDateTimeInSystem, isValidIsoDate, t, type Lang, type TranslationKey } from '../i18n'
 import { type Row } from './shared'
 import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -64,7 +65,7 @@ function normalizeActivity(row: Record<string, unknown>): ActivityItem {
 }
 
 export function AuditLogPage() {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   const [type, setType] = useState('')
   const [user, setUser] = useState('')
   const [from, setFrom] = useState('')
@@ -75,7 +76,7 @@ export function AuditLogPage() {
   // The backend filters `user` by numeric actor_id only (a non-numeric
   // value returns nothing), so free-text user names filter client-side.
   if (user && /^\d+$/.test(user.trim())) params.set('user', user.trim())
-  // Date filters are text inputs now (the native date input showed the
+  // Date filters are DatePickers now (the native date input showed the
   // browser-locale "mm/dd/yyyy" placeholder in the Persian UI): only a
   // valid ISO date is sent, a half-typed value is ignored.
   if (from && isValidIsoDate(from)) params.set('from', from)
@@ -102,7 +103,7 @@ export function AuditLogPage() {
     [t(lang, 'action')]: codeLabel(item.action, ACTION_LABEL, lang),
     [t(lang, 'message')]: item.target,
     // Raw ISO timestamps showed up verbatim in the table; localize.
-    [t(lang, 'time')]: formatDateTime(item.time, lang),
+    [t(lang, 'time')]: formatDateTimeInSystem(item.time, calendarSystem, lang),
   }))
   return (
     <>
@@ -121,11 +122,13 @@ export function AuditLogPage() {
             onChange={(event) => setUser(event.target.value)}
             placeholder={t(lang, 'filterUser')} />
           <label className="settings-meta" htmlFor="activity-from">{t(lang, 'dateFrom')}</label>
-          <input id="activity-from" data-testid="activity-filter-from" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={from}
-            onChange={(event) => setFrom(normalizeIsoDateInput(event.target.value))} />
+          <DatePicker id="activity-from" testId="activity-filter-from" value={from} onChange={setFrom}
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateFrom')}
+            placeholder={t(lang, 'dateIsoPlaceholder')} />
           <label className="settings-meta" htmlFor="activity-to">{t(lang, 'dateTo')}</label>
-          <input id="activity-to" data-testid="activity-filter-to" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={to}
-            onChange={(event) => setTo(normalizeIsoDateInput(event.target.value))} />
+          <DatePicker id="activity-to" testId="activity-filter-to" value={to} onChange={setTo}
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateTo')}
+            placeholder={t(lang, 'dateIsoPlaceholder')} />
           <label className="settings-meta" htmlFor="activity-q">{t(lang, 'filterText')}</label>
           <input id="activity-q" data-testid="activity-filter-q" value={q}
             onChange={(event) => setQ(event.target.value)}

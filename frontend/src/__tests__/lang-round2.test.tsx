@@ -89,7 +89,7 @@ describe('lang-round2: all 40 theme preset names', () => {
 })
 
 describe('lang-round2: audit date inputs', () => {
-  it('fa: from/to are text inputs with a Persian placeholder, Persian digits normalize to Latin', async () => {
+  it('fa: from/to are date pickers with a Persian placeholder; Persian-digit Jalali typing is accepted', async () => {
     renderLang('fa', 'audit')
     const from = await waitFor(() => screen.getByTestId('activity-filter-from'))
     const to = screen.getByTestId('activity-filter-to')
@@ -97,10 +97,24 @@ describe('lang-round2: audit date inputs', () => {
     expect(to).toHaveAttribute('type', 'text')
     expect(from).toHaveAttribute('placeholder', '۲۰۲۶-۱۲-۰۲')
     expect(to).toHaveAttribute('placeholder', '۲۰۲۶-۱۲-۰۲')
-    fireEvent.change(from, { target: { value: '۲۰۲۶-۱۲-۰۲' } })
-    expect(from).toHaveValue('2026-12-02')
-    fireEvent.change(to, { target: { value: '۲۰۲۶/۱۲/۰۲' } })
-    expect(to).toHaveValue('20261202')
+    expect(screen.getByTestId('activity-filter-from-toggle')).toBeInTheDocument()
+    // Typing a Jalali date in Persian digits shows it in Jalali (the
+    // picker's system); the stored value stays Gregorian ISO.
+    fireEvent.change(from, { target: { value: '۱۴۰۵-۰۹-۱۲' } })
+    expect(from).toHaveValue('۱۴۰۵-۰۹-۱۲')
+    // Switching the picker to Gregorian lets the same field take a
+    // Gregorian date; in the fa UI it is displayed with Persian
+    // digits, while the stored value stays Latin Gregorian ISO.
+    fireEvent.focus(from)
+    fireEvent.click(screen.getByTestId('activity-filter-from-system-gregorian'))
+    fireEvent.change(from, { target: { value: '2026-12-02' } })
+    expect(from).toHaveValue('۲۰۲۶-۱۲-۰۲')
+    // An impossible date is rejected inline on blur and applies
+    // nothing (the field reverts to empty).
+    fireEvent.change(to, { target: { value: '۱۴۰۵-۱۳-۴۵' } })
+    fireEvent.blur(to)
+    expect(screen.getByTestId('activity-filter-to-error')).toBeInTheDocument()
+    expect(to).toHaveValue('')
   })
 
   it('en: from/to placeholders show the ISO example', async () => {
@@ -108,41 +122,63 @@ describe('lang-round2: audit date inputs', () => {
     const from = await waitFor(() => screen.getByTestId('activity-filter-from'))
     expect(from).toHaveAttribute('type', 'text')
     expect(from).toHaveAttribute('placeholder', '2026-12-02')
+    expect(screen.getByTestId('activity-filter-from-toggle')).toBeInTheDocument()
   })
 })
 
 describe('lang-round2: other date inputs use the same translated control', () => {
-  it('reports export modal from/to are text inputs with a translated placeholder', async () => {
+  it('reports export modal from/to are date pickers with a translated placeholder', async () => {
     renderLang('fa', 'reports')
     fireEvent.click(await waitFor(() => screen.getByTestId('report-export-open')))
     const from = await waitFor(() => screen.getByTestId('report-from'))
     expect(from).toHaveAttribute('type', 'text')
     expect(from).toHaveAttribute('placeholder', '۲۰۲۶-۱۲-۰۲')
     expect(screen.getByTestId('report-to')).toHaveAttribute('placeholder', '۲۰۲۶-۱۲-۰۲')
+    expect(screen.getByTestId('report-from-toggle')).toBeInTheDocument()
+    // Picking a day in the popup fills the field in the picker system.
+    fireEvent.focus(from)
+    fireEvent.click(screen.getByTestId('report-from-day-2026-12-03'))
+    expect(from).toHaveValue('۱۴۰۵-۰۹-۱۲')
   })
 
-  it('sent-notifications from/to are text inputs with a translated placeholder', async () => {
+  it('sent-notifications from/to are date pickers with a translated placeholder', async () => {
     renderLang('fa', 'sent-notifications')
     const from = await waitFor(() => screen.getByTestId('sent-filter-from'))
     expect(from).toHaveAttribute('type', 'text')
     expect(from).toHaveAttribute('placeholder', '۲۰۲۶-۱۲-۰۲')
     expect(screen.getByTestId('sent-filter-to')).toHaveAttribute('placeholder', '۲۰۲۶-۱۲-۰۲')
+    expect(screen.getByTestId('sent-filter-from-toggle')).toBeInTheDocument()
   })
 
-  it('api-key expiry is a text input; an invalid date is a validation error, not a silent null', async () => {
+  it('api-key expiry is a date picker; an invalid date is rejected inline and never submitted', async () => {
     renderLang('fa', 'settings')
     fireEvent.click(await waitFor(() => screen.getByTestId('settings-tab-api-keys')))
     fireEvent.click(await waitFor(() => screen.getByTestId('api-key-create-open')))
     const expiry = await waitFor(() => screen.getByTestId('api-key-expiry'))
     expect(expiry).toHaveAttribute('type', 'text')
     expect(expiry).toHaveAttribute('placeholder', '۲۰۲۶-۱۲-۰۲')
-    fireEvent.change(expiry, { target: { value: '۲۰۲۶-۱۳-۴۵' } })
-    expect(expiry).toHaveValue('2026-13-45')
-    // jsdom does not submit a form on submit-button click — submit the
-    // form directly, as the other form tests do.
+    expect(screen.getByTestId('api-key-expiry-toggle')).toBeInTheDocument()
+    // An impossible month is rejected inline on blur; the field
+    // reverts to empty, so the key is created with no expiry instead
+    // of failing validation.
+    fireEvent.change(expiry, { target: { value: '۱۴۰۵-۱۳-۴۵' } })
+    fireEvent.blur(expiry)
+    expect(screen.getByTestId('api-key-expiry-error')).toBeInTheDocument()
+    expect(expiry).toHaveValue('')
+    fireEvent.change(screen.getByTestId('api-key-name'), { target: { value: 'No-expiry key' } })
     fireEvent.submit(screen.getByTestId('api-key-create-form'))
-    await waitFor(() => expect(screen.getByTestId('api-key-form-error')).toBeInTheDocument())
-    expect(screen.getByTestId('api-key-form-error')).toHaveTextContent('تاریخ نامعتبر است')
+    await waitFor(() => expect(screen.getByTestId('api-key-secret')).toBeInTheDocument())
+    expect(screen.queryByTestId('api-key-form-error')).not.toBeInTheDocument()
+  })
+
+  it('api-key expiry accepts a valid Jalali date typed in Persian digits', async () => {
+    renderLang('fa', 'settings')
+    fireEvent.click(await waitFor(() => screen.getByTestId('settings-tab-api-keys')))
+    fireEvent.click(await waitFor(() => screen.getByTestId('api-key-create-open')))
+    const expiry = await waitFor(() => screen.getByTestId('api-key-expiry'))
+    fireEvent.change(expiry, { target: { value: '۱۴۰۵-۰۹-۱۲' } })
+    expect(expiry).toHaveValue('۱۴۰۵-۰۹-۱۲')
+    expect(screen.queryByTestId('api-key-expiry-error')).not.toBeInTheDocument()
   })
 })
 

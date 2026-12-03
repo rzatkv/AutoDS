@@ -1,6 +1,6 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDate, t, type Lang, type TranslationKey } from '../i18n'
+import { formatDateInSystem, t, type Lang, type TranslationKey } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
@@ -29,7 +29,7 @@ function logCategoryLabel(category: string, lang: Lang): string {
  * postbuild step). Version comes from modules/whmcs/version.json via
  * GET /whmcs/module/info. */
 export function DownloadsPage() {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ version: string; filename: string; name: string }>(
     '/whmcs/module/info', { version: '1.1.0', filename: 'autods-whmcs-module-1.1.0.zip', name: 'AutoDS Traffic WHMCS Module' },
   )
@@ -100,7 +100,7 @@ export function DownloadsPage() {
                           forcing the table wider. */}
                       <td data-testid={`module-log-category-${row.category}`} style={{ whiteSpace: 'nowrap' }}>{logCategoryLabel(row.category, lang)}</td>
                       <td style={{ overflowWrap: 'anywhere' }}>{row.message}</td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{formatDate(row.created_at)}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{formatDateInSystem(row.created_at, calendarSystem, lang)}</td>
                     </tr>
                   ))}
                 </tbody>

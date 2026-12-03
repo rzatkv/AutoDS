@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { apiGet, apiPost, apiPut } from '../api'
-import { t, type Lang, type TranslationKey } from '../i18n'
+import { useApp } from '../context'
+import { formatDateTimeInSystem, t, type Lang, type TranslationKey } from '../i18n'
 
 /**
  * Sign-in security for the Settings page (admin-only): the brute-force
@@ -19,6 +20,10 @@ type SettingsResponse = { max_failures: number; lock_minutes: number }
 type Ban = { ip: string; banned_until: string; reason: string; identifier: string | null; created_at: string }
 
 export function SecuritySection({ lang }: { lang: Lang }) {
+  // Ban-until times follow the admin's calendar_system from the app
+  // state (same value as the header popover and the Settings >
+  // General control).
+  const { calendarSystem } = useApp()
   const [allowed, setAllowed] = useState<boolean | null>(null)
   const [bans, setBans] = useState<Ban[]>([])
   const [maxFailures, setMaxFailures] = useState('')
@@ -129,7 +134,7 @@ export function SecuritySection({ lang }: { lang: Lang }) {
             <li key={ban.ip} data-testid="security-ban-row" className="ban-row">
               <span className="ban-ip">{ban.ip}</span>
               <span className="muted-text">
-                {t(lang, 'bannedUntil')} {new Date(ban.banned_until).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}
+                {t(lang, 'bannedUntil')} {formatDateTimeInSystem(ban.banned_until, calendarSystem, lang)}
                 {ban.identifier ? ` · ${ban.identifier}` : ''}
               </span>
               <button type="button" data-testid={`security-unban-${ban.ip}`} className="btn-secondary"

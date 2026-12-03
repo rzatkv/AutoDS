@@ -1,8 +1,9 @@
 import { apiGet } from '../api'
+import { DatePicker } from '../components/DatePicker'
 import { Modal } from '../components/Modal'
 import { Card, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatBytes, isValidIsoDate, normalizeIsoDateInput, t } from '../i18n'
+import { formatBytes, formatDateInSystem, isValidIsoDate, t } from '../i18n'
 import { type ServiceItem } from '../mockData'
 import { DataTable, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -13,7 +14,7 @@ type ScopeKind = '' | 'user_group' | 'user' | 'service'
 type ConsumerRow = { public_id: string; bytes_total: number }
 
 export function ReportsPage() {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   const [exported, setExported] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [from, setFrom] = useState('')
@@ -76,8 +77,8 @@ export function ReportsPage() {
       // would break .json()) and build the CSV client-side.
       const params = new URLSearchParams()
       params.set('type', 'top_consumers')
-      // Text date inputs now (native date input showed the
-      // browser-locale "mm/dd/yyyy" placeholder in the Persian UI):
+      // Date filters are DatePickers now (the native date input showed
+      // the browser-locale "mm/dd/yyyy" placeholder in the Persian UI):
       // only a valid ISO date is sent.
       if (from && isValidIsoDate(from)) params.set('from', `${from}T00:00:00`)
       if (to && isValidIsoDate(to)) params.set('to', `${to}T23:59:59`)
@@ -109,7 +110,7 @@ export function ReportsPage() {
         <LoadState loading={peak.loading} error={peak.error} onRetry={peak.retry} />
         {!peak.loading && !peak.error && peakPeriod && (
           <p data-testid="reports-peak" className="peak-line">
-            {peakPeriod}: {formatBytes(peakBytes, lang)}
+            {formatDateInSystem(peakPeriod, calendarSystem, lang)}: {formatBytes(peakBytes, lang)}
           </p>
         )}
       </Card>
@@ -133,11 +134,13 @@ export function ReportsPage() {
         <Modal title={t(lang, 'exportReport')} onClose={() => setExportOpen(false)} testId="report-export-modal">
           <div className="toolbar">
           <label className="settings-meta" htmlFor="report-from">{t(lang, 'dateFrom')}</label>
-          <input id="report-from" data-testid="report-from" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={from}
-            onChange={(event) => setFrom(normalizeIsoDateInput(event.target.value))} />
+          <DatePicker id="report-from" testId="report-from" value={from} onChange={setFrom}
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateFrom')}
+            placeholder={t(lang, 'dateIsoPlaceholder')} />
           <label className="settings-meta" htmlFor="report-to">{t(lang, 'dateTo')}</label>
-          <input id="report-to" data-testid="report-to" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={to}
-            onChange={(event) => setTo(normalizeIsoDateInput(event.target.value))} />
+          <DatePicker id="report-to" testId="report-to" value={to} onChange={setTo}
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateTo')}
+            placeholder={t(lang, 'dateIsoPlaceholder')} />
           <label className="settings-meta" htmlFor="report-scope-kind">{t(lang, 'reportScope')}</label>
           <select id="report-scope-kind" data-testid="report-scope-kind" value={scopeKind}
             onChange={(event) => { setScopeKind(event.target.value as ScopeKind); setScopeId('') }}

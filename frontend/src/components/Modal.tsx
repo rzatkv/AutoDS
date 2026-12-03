@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useApp } from '../context'
-import { formatBytes, t } from '../i18n'
+import { formatBytes, formatDateTimeInSystem, t } from '../i18n'
 import { usedPercentOf, type Alert, type ServiceItem } from '../mockData'
 import { SEVERITY_LABEL, StatusPill } from './widgets'
 
@@ -143,7 +143,7 @@ export function AlertDetailModal({ alert, onClose }: {
   alert: Alert
   onClose: () => void
 }) {
-  const { lang, navigate } = useApp()
+  const { lang, calendarSystem, navigate } = useApp()
   const tone = alert.severity === 'critical'
     ? 'status-expired'
     : alert.severity === 'warning'
@@ -168,7 +168,7 @@ export function AlertDetailModal({ alert, onClose }: {
         )}
         <div className="stat-row">
           <dt>{t(lang, 'triggeredAt')}</dt>
-          <dd>{new Date(alert.triggered_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}</dd>
+          <dd>{formatDateTimeInSystem(alert.triggered_at, calendarSystem, lang)}</dd>
         </div>
       </dl>
       <p className="modal-message">{t(lang, 'alertMessage')}</p>

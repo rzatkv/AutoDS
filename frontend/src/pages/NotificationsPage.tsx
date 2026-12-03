@@ -1,7 +1,7 @@
 import { RowDetailModal } from '../components/Modal'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTime, t, type Lang, type TranslationKey } from '../i18n'
+import { formatDateTimeInSystem, t, type Lang, type TranslationKey } from '../i18n'
 import { type Row } from './shared'
 import { DataTable, EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -41,7 +41,7 @@ function normalizeSent(row: Record<string, unknown>): SentNotification {
 }
 
 export function NotificationsPage() {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   const [server, setServer] = useState('')
   const [owner, setOwner] = useState('')
   const [channel, setChannel] = useState('')
@@ -74,7 +74,7 @@ export function NotificationsPage() {
     [t(lang, 'filterServer')]: item.server,
     [t(lang, 'owner')]: item.owner,
     [t(lang, 'channel')]: channelLabel(item.channel, lang),
-    [t(lang, 'sentAt')]: formatDateTime(item.time, lang),
+    [t(lang, 'sentAt')]: formatDateTimeInSystem(item.time, calendarSystem, lang),
     [t(lang, 'status')]: t(lang, item.status === 'sent' ? 'sent' : 'failed'),
   }))
   return (

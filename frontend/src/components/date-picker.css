@@ -1,0 +1,104 @@
+/* Shared date picker (user, 2026-12-02) — the input row. The popup
+ * itself reuses the header calendar's .cal-* classes from styles.css
+ * (same glass panel, month grid, system chips), so the picker looks
+ * like the calendar popover; only the input row, toggle button, error
+ * line and selected-date line are picker-specific. */
+
+/* The wrapper is inline in the form flow; the popup is portaled to
+ * document.body and NOT rendered while closed, so it never covers
+ * text or blocks clicks when closed. */
+.dp-wrap {
+  position: relative;
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.dp-input {
+  flex: 1;
+  min-width: 0;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  /* Room for the calendar button at the inline-end (right in LTR,
+   * left in RTL) — logical, so it follows the direction. */
+  padding-inline-end: 40px;
+  font-size: 14px;
+  font-family: inherit;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dp-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.dp-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.dp-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.dp-toggle {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  inset-inline-end: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.dp-toggle:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: none;
+  transform: translateY(-50%);
+}
+
+.dp-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dp-error {
+  flex-basis: 100%;
+  margin: 6px 2px 0;
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.dp-selected {
+  margin: 10px 2px 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Days outside min/max: visibly inert. */
+.dp-panel .cal-day:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.dp-panel .cal-day:disabled:hover {
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}

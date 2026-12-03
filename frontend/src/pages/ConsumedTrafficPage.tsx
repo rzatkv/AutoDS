@@ -1,6 +1,6 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatBytes, formatDate, t } from '../i18n'
+import { formatBytes, formatDateInSystem, t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
@@ -12,7 +12,7 @@ type ConsumedRow = {
 /** All NfSen consumed traffic (widgets round): filterable by interface,
  * by a single IP and by an IP range. Source: GET /nfsen/consumed. */
 export function ConsumedTrafficPage() {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   const [iface, setIface] = useState('')
   const [ip, setIp] = useState('')
   const [ipStart, setIpStart] = useState('')
@@ -68,7 +68,7 @@ export function ConsumedTrafficPage() {
                       <td className="key-cell">{row.ip}</td>
                       <td className="nowrap">{formatBytes(row.bytes_total, lang)}</td>
                       <td className="key-cell">{row.service_public_id}</td>
-                      <td>{formatDate(row.created_at)}</td>
+                      <td>{formatDateInSystem(row.created_at, calendarSystem, lang)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -1,6 +1,6 @@
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDate, t } from '../i18n'
+import { formatDateInSystem, t } from '../i18n'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
@@ -13,7 +13,7 @@ type PurchaseRow = {
  * date, status. No price: the panel never shows a traffic price
  * (user, 2026-11-30). Source: GET /traffic/purchased. */
 export function PurchasedTrafficPage() {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ purchases: PurchaseRow[] }>(
     '/traffic/purchased', { purchases: [] },
   )
@@ -62,7 +62,7 @@ export function PurchasedTrafficPage() {
                       <td>{row.package}</td>
                       <td>{row.customer}</td>
                       <td className="key-cell">{row.service_public_id}</td>
-                      <td>{formatDate(row.purchased_at)}</td>
+                      <td>{formatDateInSystem(row.purchased_at, calendarSystem, lang)}</td>
                       <td>{t(lang, row.status === 'active' ? 'active' : 'statusNotRenewed')}</td>
                     </tr>
                   ))}

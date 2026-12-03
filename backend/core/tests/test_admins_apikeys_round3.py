@@ -23,7 +23,7 @@ ensure_test_env()
 
 from django.test import TestCase
 
-from core.models_generated import AdminRoles, Roles
+from core.models_generated import AdminRoles, ApiKeys, Roles
 from core.rate_limit import reset_rate_limits
 
 PW = "Long-Enough-99"
@@ -191,6 +191,20 @@ class ApiKeyPermissionTests(TestCase):
         self.assertNotIn(secret, listed.text)
         for key in listed.json()["keys"]:
             self.assertNotIn("secret", key)
+
+    def test_create_stores_gregorian_expiry_unchanged(self):
+        # Date-picker spec (user, 2026-12-02): dates are STORED as
+        # Gregorian. A Gregorian ISO expiry posted by the panel must
+        # come back — response and DB row — as that same Gregorian
+        # date, never reinterpreted into another calendar.
+        created = self.boss_c.post("/api/v1/settings/api-keys", {
+            "name": "gregorian-expiry", "scopes": ["whmcs"],
+            "expires_at": "2030-06-15T00:00:00Z",
+        }, content_type="application/json")
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(created.json()["expires_at"][:10], "2030-06-15")
+        row = ApiKeys.objects.get(id=created.json()["id"])
+        self.assertEqual(str(row.expires_at.date()), "2030-06-15")
 
     def test_create_without_settings_manage_403(self):
         r = self.staff_c.post("/api/v1/settings/api-keys", {

@@ -65,10 +65,17 @@ describe('sent-notifications tabs round (user, 2026-12-01)', () => {
   it('date range narrows rows in the active tab', async () => {
     await renderWithTable('sent-notifications', 'sent-notifications-list')
     await waitFor(() => expect(screen.getByTestId('sent-tab-email')).toBeInTheDocument())
-    fireEvent.change(screen.getByTestId('sent-filter-from'), { target: { value: '2026-11-24' } })
+    // The from/to fields are date pickers now (default Jalali): pick
+    // the day from the popup grid — typing a raw Gregorian ISO string
+    // would be read as a Jalali date.
+    const from = screen.getByTestId('sent-filter-from')
+    fireEvent.focus(from)
+    fireEvent.click(screen.getByTestId('sent-filter-from-day-2026-11-24'))
     await waitFor(() => expect(screen.getByTestId('sent-notifications-table-email')).toHaveTextContent('ADS-SRV-2026-000005'))
     expect(screen.getByTestId('sent-notifications-table-email')).not.toHaveTextContent('ADS-SRV-2026-000003')
-    fireEvent.change(screen.getByTestId('sent-filter-to'), { target: { value: '2026-11-24' } })
+    const to = screen.getByTestId('sent-filter-to')
+    fireEvent.focus(to)
+    fireEvent.click(screen.getByTestId('sent-filter-to-day-2026-11-24'))
     await waitFor(() => expect(screen.getByTestId('sent-notifications-table-email')).not.toHaveTextContent('ADS-SRV-2026-000001'))
     expect(screen.getByTestId('sent-notifications-table-email')).toHaveTextContent('ADS-SRV-2026-000005')
   })

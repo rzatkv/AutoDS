@@ -1,4 +1,6 @@
 import { apiDelete, apiGet, apiPost, apiPut } from '../api'
+import { CALENDAR_SYSTEMS, type CalendarSystem } from '../calendar'
+import { DatePicker } from '../components/DatePicker'
 import { LocationCascade } from '../components/LocationCascade'
 import { formatWeatherLocation, localizeCityName, saveDefaultLocation } from '../locationPrefs'
 import { TEHRAN_LOCATION, type WeatherLocation } from '../weather'
@@ -8,7 +10,7 @@ import { ThemePicker } from '../components/ThemePicker'
 import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { registerCustomLanguage, strings, type Lang, type TranslationKey, unregisterCustomLanguage } from '../i18n'
-import { isValidIsoDate, normalizeIsoDateInput, t } from '../i18n'
+import { formatDateInSystem, formatDateTimeInSystem, isValidIsoDate, t } from '../i18n'
 import { INBOUND_WEBHOOK_EVENTS, WEBHOOK_EVENTS } from '../mockData'
 import { LoadState, PageIntro } from './shared'
 import { type FormEvent } from 'react'
@@ -714,6 +716,10 @@ function SmsSection({ lang }: { lang: Lang }) {
 }
 
 function WebhooksSection({ lang }: { lang: Lang }) {
+  // Delivery-log times follow the admin's calendar_system from the
+  // app state (same value as the header popover and the Settings >
+  // General control).
+  const { calendarSystem } = useApp()
   // Both directions (brief §9 item 17): outbound AutoDS -> WHMCS and
   // inbound WHMCS -> AutoDS, plus the delivery log for both. Wired to
   // GET/PUT /settings/webhooks (exact path), POST
@@ -999,7 +1005,7 @@ function WebhooksSection({ lang }: { lang: Lang }) {
                           <td>{row.event}</td>
                           <td>{t(lang, row.status === 'delivered' ? 'delivered' : row.status === 'failed' ? 'failed' : 'pending')}</td>
                           <td>{row.attempts}</td>
-                          <td>{new Date(row.created_at).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}</td>
+                          <td>{formatDateTimeInSystem(row.created_at, calendarSystem, lang)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1371,6 +1377,10 @@ const API_KEY_SCOPES = [
  * Source: /settings/api-keys. Rotate uses the real backend contract
  * (POST create with rotate_from — there is no /rotate route). */
 function ApiKeysSection({ lang }: { lang: Lang }) {
+  // Display conversion: expiry/last-used dates follow the admin's
+  // calendar_system from the app state (same value as the header
+  // popover and the Settings > General control).
+  const { calendarSystem } = useApp()
   type ApiKeyRow = { id: number; name: string; scopes: string[]; expires_at: string | null; last_used: string | null; last_used_at?: string | null; created_at: string; prefix?: string; key_id?: string }
   const { data, loading, error, retry } = useLiveQuery<{ keys: ApiKeyRow[] }>('/settings/api-keys', { keys: [] })
   const [createOpen, setCreateOpen] = useState(false)
@@ -1433,10 +1443,11 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
       setFormError(t(lang, 'apiKeyScopes'))
       return
     }
-    // Expiry is a text input now (native date input showed the
-    // browser-locale "mm/dd/yyyy" placeholder in the Persian UI): a
-    // non-empty but invalid date is a validation error, not a silent
-    // null — the admin must notice the typo.
+    // Expiry comes from the DatePicker now, which only ever emits a
+    // valid Gregorian ISO date (or '' when cleared) — an invalid typed
+    // date is rejected inline by the picker and never reaches this
+    // state. The guard below stays as defence-in-depth: a non-empty
+    // but invalid date is a validation error, not a silent null.
     if (expiry && !isValidIsoDate(expiry)) {
       setFormError(t(lang, 'invalidDate'))
       return
@@ -1523,8 +1534,8 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
                     <tr key={key.id}>
                       <td>{key.name} <span className="key-cell">{key.prefix ?? key.key_id?.slice(0, 16) ?? '—'}…</span></td>
                       <td>{key.scopes.join(', ')}</td>
-                      <td>{key.expires_at ? key.expires_at.slice(0, 10) : '—'}</td>
-                      <td>{(key.last_used ?? key.last_used_at) ? (key.last_used ?? key.last_used_at ?? '').slice(0, 10) : t(lang, 'apiKeyNeverUsed')}</td>
+                      <td>{key.expires_at ? formatDateInSystem(key.expires_at, calendarSystem, lang) : '—'}</td>
+                      <td>{(key.last_used ?? key.last_used_at) ? formatDateInSystem(key.last_used ?? key.last_used_at ?? '', calendarSystem, lang) : t(lang, 'apiKeyNeverUsed')}</td>
                       <td>
                         <button type="button" data-testid={`api-key-rotate-${key.id}`}
                           onClick={() => rotate(key)} className="btn-ghost btn-compact">{t(lang, 'rotateApiKey')}</button>
@@ -1599,8 +1610,9 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
               </div>
               <div className="form-group">
                 <label htmlFor="api-key-expiry">{t(lang, 'apiKeyExpiry')}</label>
-                <input id="api-key-expiry" data-testid="api-key-expiry" type="text" inputMode="numeric" autoComplete="off" placeholder={t(lang, 'dateIsoPlaceholder')} value={expiry}
-                  onChange={(event) => setExpiry(normalizeIsoDateInput(event.target.value))} />
+                <DatePicker id="api-key-expiry" testId="api-key-expiry" value={expiry} onChange={setExpiry}
+                  lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'apiKeyExpiry')}
+                  placeholder={t(lang, 'dateIsoPlaceholder')} />
               </div>
               {formError && <p data-testid="api-key-form-error" className="error-state" role="alert">{formError}</p>}
               <button data-testid="api-key-create-submit" type="submit" className="btn-primary" disabled={busy}>{t(lang, 'createApiKey')}</button>
@@ -1628,6 +1640,10 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
  * backend exposes one (last_sync / last_synced_at) — the contract
  * given for this round carries no such field, so none is invented. */
 function SyncIntervalSection({ lang }: { lang: Lang }) {
+  // The last-sync time follows the admin's calendar_system from the
+  // app state (same value as the header popover and the Settings >
+  // General control).
+  const { calendarSystem } = useApp()
   const fallback = { interval_minutes: 5 }
   const { data, loading, error, retry } = useLiveQuery<typeof fallback & { last_sync?: string | null; last_synced_at?: string | null }>(
     '/settings/sync-interval', fallback,
@@ -1666,7 +1682,7 @@ function SyncIntervalSection({ lang }: { lang: Lang }) {
           </div>
           {lastSync && (
             <p data-testid="sync-last" className="settings-meta">
-              {t(lang, 'lastSync')}: {new Date(lastSync).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')}
+              {t(lang, 'lastSync')}: {formatDateTimeInSystem(lastSync, calendarSystem, lang)}
             </p>
           )}
           <button data-testid="sync-interval-save" type="submit" className="btn-primary">{t(lang, 'save')}</button>
@@ -1954,6 +1970,38 @@ function initialSettingsTab(): SettingsTab {
 }
 
 
+/** Display calendar (user, 2026-12-02): the per-admin calendar_system
+ * setting (Jalali/Gregorian/Hijri, default Jalali) as a 3-option
+ * selector in Settings > General. It writes the SAME stored value the
+ * header calendar popover switches — context.setCalendarSystem, which
+ * persists via calendarPrefs (server PUT in real mode, localStorage in
+ * demo/mock mode) — so the two controls can never disagree, and every
+ * date the panel displays follows this system. No new setting key. */
+function DisplayCalendarSection({ lang }: { lang: Lang }) {
+  const { calendarSystem, setCalendarSystem } = useApp()
+  return (
+    <section data-testid="display-calendar-section" className="glass-card chart-card" aria-label={t(lang, 'displayCalendar')}>
+      <h3 className="chart-title">{t(lang, 'displayCalendar')}</h3>
+      <div className="cal-systems" role="group" aria-label={t(lang, 'calendarSystem')}>
+        {CALENDAR_SYSTEMS.map((system: CalendarSystem) => (
+          <button
+            key={system}
+            type="button"
+            data-testid={`display-calendar-${system}`}
+            aria-pressed={system === calendarSystem}
+            className={`cal-chip${system === calendarSystem ? ' active' : ''}`}
+            onClick={() => setCalendarSystem(system)}
+          >
+            {t(lang, system)}
+          </button>
+        ))}
+      </div>
+      <p className="settings-meta">{t(lang, 'displayCalendarHint')}</p>
+    </section>
+  )
+}
+
+
 export function SettingsPage() {
   const { lang, setLang, navigate } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{
@@ -2058,6 +2106,9 @@ export function SettingsPage() {
           </p>
         )}
         {saveError && <p data-testid="settings-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}
+      </div>
+      <div className="col-span-full">
+        <DisplayCalendarSection lang={lang} />
       </div>
       <div className="col-span-full">
         <SiteSection lang={lang} />

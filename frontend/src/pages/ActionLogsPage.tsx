@@ -1,6 +1,6 @@
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTime, t } from '../i18n'
+import { formatDateTimeInSystem, t } from '../i18n'
 import { EmptyState, LoadState, PageIntro, type Row } from './shared'
 
 type ActionLogRow = {
@@ -9,7 +9,7 @@ type ActionLogRow = {
 
 /** Log of executed actions (widgets round). Source: GET /actions/log. */
 export function ActionLogsPage() {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ logs: ActionLogRow[] }>(
     '/actions/log', { logs: [] },
   )
@@ -47,7 +47,7 @@ export function ActionLogsPage() {
                       <td>
                         {t(lang, row.status === 'ok' ? 'statusOk' : 'failed')}
                       </td>
-                      <td>{formatDateTime(row.created_at, lang)}</td>
+                      <td>{formatDateTimeInSystem(row.created_at, calendarSystem, lang)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -88,7 +88,7 @@ export function ActionLogsPage() {
                           label={t(lang, row.status === 'ok' ? 'statusOk' : 'failed')}
                         />
                       </td>
-                      <td>{formatDateTime(String(row.created_at ?? ''), lang)}</td>
+                      <td>{formatDateTimeInSystem(String(row.created_at ?? ''), calendarSystem, lang)}</td>
                     </tr>
                   ))}
                 </tbody>
