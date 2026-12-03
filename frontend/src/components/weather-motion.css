@@ -263,6 +263,19 @@
   }
 }
 
+/* JS-DRIVEN MOTION (round 11): when the canvas loop drives the scene
+ * transforms from rAF (WeatherBackground.tsx), the CSS animations
+ * must be off or the two drivers would fight. The .js-sway class is
+ * added to the svg by the canvas effect (after the reduced-motion
+ * check), so reduced-motion users never get it — their kill-switch
+ * below still applies. */
+.weather-scene.js-sway .tree-sway,
+.weather-scene.js-sway .tree-bend,
+.weather-scene.js-sway .tree-canopy,
+.weather-scene.js-sway .scene-cloud {
+  animation: none;
+}
+
 /* Reduced-motion kill-switch: no scene motion at all. */
 @media (prefers-reduced-motion: reduce) {
   .weather-scene .tree-canopy,

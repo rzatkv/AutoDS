@@ -10,8 +10,13 @@ beforeAll(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
 })
 import WeatherBackground, {
+  getDiscAlpha,
+  getStarBaseAlpha,
   getWeatherDisplayKind,
+  isHeavyWeatherKind,
   isStormWeather,
+  swayValue,
+  SWAY_PARAMS,
 } from '../components/WeatherBackground'
 import type { WeatherState } from '../weather'
 
@@ -43,6 +48,63 @@ describe('isStormWeather / getWeatherDisplayKind', () => {
   it('plain kinds pass through', () => {
     expect(getWeatherDisplayKind({ ...baseWeather, kind: 'snow' })).toBe('snow')
     expect(getWeatherDisplayKind({ ...baseWeather, kind: 'fog' })).toBe('fog')
+  })
+})
+
+describe('round 11: disc/stars are never hidden by heavy weather', () => {
+  it('rain/snow/thunder/fog are heavy; cloudy/clear are not', () => {
+    for (const kind of ['rain', 'snow', 'thunder', 'fog'] as const) {
+      expect(isHeavyWeatherKind(kind)).toBe(true)
+    }
+    expect(isHeavyWeatherKind('cloudy')).toBe(false)
+    expect(isHeavyWeatherKind('clear')).toBe(false)
+  })
+  it('disc shows dimmed (0.45) under heavy weather, softened (0.9) through cloud, full (1) when clear', () => {
+    expect(getDiscAlpha('rain')).toBe(0.45)
+    expect(getDiscAlpha('snow')).toBe(0.45)
+    expect(getDiscAlpha('thunder')).toBe(0.45)
+    expect(getDiscAlpha('fog')).toBe(0.45)
+    expect(getDiscAlpha('cloudy')).toBe(0.9)
+    expect(getDiscAlpha('clear')).toBe(1)
+  })
+  it('stars show faint (0.3) under heavy weather, dimmed (0.55) through cloud, full (0.95) when clear', () => {
+    expect(getStarBaseAlpha('rain')).toBe(0.3)
+    expect(getStarBaseAlpha('snow')).toBe(0.3)
+    expect(getStarBaseAlpha('cloudy')).toBe(0.55)
+    expect(getStarBaseAlpha('clear')).toBe(0.95)
+  })
+})
+
+describe('round 11: JS-driven sway math (swayValue)', () => {
+  it('oscillates 0 → +amplitude → 0 → -amplitude over 2 periods', () => {
+    const p = { period: 7, delay: 0, amplitude: 28 }
+    expect(swayValue(p, 0)).toBeCloseTo(0, 9)
+    expect(swayValue(p, 3.5)).toBeCloseTo(28, 9)
+    expect(swayValue(p, 7)).toBeCloseTo(0, 9)
+    expect(swayValue(p, 10.5)).toBeCloseTo(-28, 9)
+    expect(swayValue(p, 14)).toBeCloseTo(0, 9)
+  })
+  it('negative delay shifts the phase', () => {
+    const p = { period: 8.5, delay: -3, amplitude: 28 }
+    // t + delay = 0 → sin(0) = 0; t + delay = period/2 → sin(pi/2) = +1
+    expect(swayValue(p, 3)).toBeCloseTo(0, 9)
+    expect(swayValue(p, 3 + 8.5 / 2)).toBeCloseTo(28, 9)
+  })
+  it('every variant has sway/bend/canopy params with the CSS-matching periods', () => {
+    expect(SWAY_PARAMS.a.sway.period).toBe(7)
+    expect(SWAY_PARAMS.a.bend.period).toBe(9)
+    expect(SWAY_PARAMS.a.canopy.period).toBe(5)
+    expect(SWAY_PARAMS.b.sway.period).toBe(8.5)
+    expect(SWAY_PARAMS.b.bend.period).toBe(10.5)
+    expect(SWAY_PARAMS.b.canopy.period).toBe(6)
+    expect(SWAY_PARAMS.c.sway.period).toBe(6)
+    expect(SWAY_PARAMS.c.bend.period).toBe(8)
+    expect(SWAY_PARAMS.c.canopy.period).toBe(4.2)
+    for (const v of ['a', 'b', 'c'] as const) {
+      expect(SWAY_PARAMS[v].sway.amplitude).toBe(28)
+      expect(SWAY_PARAMS[v].bend.amplitude).toBe(3.5)
+      expect(SWAY_PARAMS[v].canopy.amplitude).toBe(26)
+    }
   })
 })
 

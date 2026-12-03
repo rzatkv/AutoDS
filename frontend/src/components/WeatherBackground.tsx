@@ -124,6 +124,84 @@ export function getWeatherDisplayKind(weather: WeatherState): WeatherDisplayKind
   return isStormWeather(weather) ? 'storm' : weather.kind
 }
 
+/** Round 11: heavy weather (rain/snow/thunder/fog) used to HIDE the
+ * sun/moon/stars entirely — the live check found no moon, no sun, no
+ * stars in any phase under live rain. The user's spec is
+ * unconditional (night = moon + stars, day = sun, dawn/dusk = low
+ * sun), so under heavy weather the disc shows DIMMED/SOFTENED
+ * (veiled by cloud/rain) and the stars show fewer/dimmer — but
+ * always visible. */
+export function isHeavyWeatherKind(kind: WeatherKind): boolean {
+  return kind === 'rain' || kind === 'snow' || kind === 'thunder' || kind === 'fog'
+}
+
+/** Celestial-disc opacity: full in clear skies, slightly softened
+ * through cloud, dimmed (but visible) under heavy weather. */
+export function getDiscAlpha(kind: WeatherKind): number {
+  if (isHeavyWeatherKind(kind)) return 0.45
+  if (kind === 'cloudy') return 0.9
+  return 1
+}
+
+/** Night-star base brightness: full in clear skies, dimmed through
+ * cloud, faint (but present) under heavy weather. */
+export function getStarBaseAlpha(kind: WeatherKind): number {
+  if (isHeavyWeatherKind(kind)) return 0.3
+  if (kind === 'cloudy') return 0.55
+  return 0.95
+}
+
+/** Round 11 — JS-driven scene motion: the CSS animations on the SVG
+ * trees/clouds run in Playwright (bounding rects move ±18–59px in
+ * 10s) but the cloud browser's screenshots show pixel-identical
+ * trees 10s apart, so the CSS animation does not reliably reach a
+ * real browser's painted frames. The sway is therefore driven here,
+ * from the same rAF loop that paints the canvas (which demonstrably
+ * updates in every browser): each frame sets the transform attribute
+ * on the sway/bend/canopy/cloud groups. Periods match the CSS
+ * animations they replace (weather-motion.css), so the look is
+ * unchanged — only the driver is. `swayValue` is the shared
+ * oscillation: amplitude * sin(pi * (t + delay) / period), i.e. a
+ * smooth alternate cycle of 2 * period, matching CSS
+ * `ease-in-out infinite alternate`. */
+export interface SwayParams {
+  period: number
+  delay: number
+  amplitude: number
+}
+export function swayValue(p: SwayParams, tSeconds: number): number {
+  return p.amplitude * Math.sin((Math.PI * (tSeconds + p.delay)) / p.period)
+}
+/** Per-variant motion params (a/b/c = the tree-sway-* variants):
+ * sway = whole-tree slide (px), bend = trunk flex about the base
+ * (deg), canopy = canopy lean (px/deg). Clouds drift ±260px. */
+export const SWAY_PARAMS: Record<
+  'a' | 'b' | 'c',
+  { sway: SwayParams; bend: SwayParams; canopy: SwayParams }
+> = {
+  a: {
+    sway: { period: 7, delay: 0, amplitude: 28 },
+    bend: { period: 9, delay: 0, amplitude: 3.5 },
+    canopy: { period: 5, delay: 0, amplitude: 26 },
+  },
+  b: {
+    sway: { period: 8.5, delay: -3, amplitude: 28 },
+    bend: { period: 10.5, delay: -4, amplitude: 3.5 },
+    canopy: { period: 6, delay: -2, amplitude: 26 },
+  },
+  c: {
+    sway: { period: 6, delay: -1, amplitude: 28 },
+    bend: { period: 8, delay: -2, amplitude: 3.5 },
+    canopy: { period: 4.2, delay: -1.5, amplitude: 26 },
+  },
+}
+export const CLOUD_DRIFT: Array<{ period: number; delay: number; amplitude: number }> = [
+  { period: 30, delay: 0, amplitude: 260 },
+  { period: 42, delay: -12, amplitude: 260 },
+  { period: 48, delay: -20, amplitude: 260 },
+  { period: 55, delay: -30, amplitude: 260 },
+]
+
 type ParticleKind =
   | 'flake'
   | 'drop'
@@ -208,6 +286,13 @@ const FOLIAGE_BLOB_D =
   'M -38,-8 C -44,-18 -38,-30 -27,-31 C -30,-42 -17,-49 -6,-43 ' +
   'C -1,-54 14,-52 18,-42 C 30,-45 39,-35 33,-25 C 41,-17 35,-5 ' +
   '25,-6 C 27,5 15,11 5,7 C -3,14 -17,12 -21,4 C -31,6 -40,0 -38,-8 Z'
+// Second blob variant (round 11): a different bump pattern so the
+// light layer's silhouette does not repeat the main layer's outline
+// — a real canopy is not one shape stamped nine times.
+const FOLIAGE_BLOB_D2 =
+  'M -36,-6 C -42,-16 -36,-28 -25,-29 C -28,-40 -15,-47 -4,-41 ' +
+  'C 1,-52 16,-50 20,-40 C 32,-43 41,-33 35,-23 C 43,-15 37,-3 ' +
+  '27,-4 C 29,7 17,13 7,9 C -1,16 -15,14 -19,6 C -29,8 -38,2 -36,-6 Z'
 // Cluster layouts: [x, y, scale, rotateDeg?] per foliage blob,
 // tree-local. Rotations are deliberately varied (±8–28°) so the
 // blobs never line up into a uniform balloon — a real canopy is an
@@ -239,10 +324,13 @@ const BROADLEAF_ACCENT: Array<[number, number, number, number?]> = [
 const BROADLEAF_SPECKLE_DARK: Array<[number, number, number]> = [
   [-40, -95, 3], [-10, -110, 2.5], [20, -100, 3], [40, -80, 2.5],
   [-25, -70, 3], [5, -75, 2.5], [-50, -70, 2], [30, -115, 2],
+  [-55, -88, 2.5], [12, -88, 2], [-2, -98, 2.5], [48, -95, 2],
+  [-18, -118, 2], [38, -68, 2.5],
 ]
 const BROADLEAF_SPECKLE_LIGHT: Array<[number, number, number]> = [
   [-30, -105, 2.5], [0, -118, 2], [25, -92, 2.5], [-15, -85, 2],
   [45, -68, 2], [-45, -82, 2], [10, -65, 2.5],
+  [-38, -112, 2], [18, -112, 2], [-8, -72, 2], [32, -104, 2], [-52, -96, 2],
 ]
 const BROADLEAF_BRANCHES = [
   'M 0,-60 Q -16,-84 -34,-100',
@@ -255,6 +343,11 @@ const BROADLEAF_BRANCHES = [
   'M 0,-60 Q -22,-96 -44,-118',
   'M 0,-60 Q 24,-100 40,-122',
   'M -4,-58 Q -30,-70 -48,-76',
+  // Forked sub-branches (round 11): short forks off the long limbs
+  // so the branching reads as a real forked limb, not a single line.
+  'M -22,-96 Q -30,-104 -38,-108',
+  'M 24,-100 Q 32,-108 40,-112',
+  'M -30,-70 Q -38,-74 -46,-76',
 ]
 // Bare twig tips poking out of the silhouette edge (autumn trees
 // show their twigs); drawn last so they read against the sky.
@@ -297,11 +390,11 @@ const PINE_TWIGS = [
   'M 0,-128 Q -2,-136 -6,-142',
 ]
 
-function Cluster({ blobs, className }: { blobs: Array<[number, number, number, number?]>; className?: string }) {
+function Cluster({ blobs, className, d = FOLIAGE_BLOB_D }: { blobs: Array<[number, number, number, number?]>; className?: string; d?: string }) {
   return (
     <g className={className ? `${className} foliage-cluster` : 'foliage-cluster'}>
       {blobs.map(([x, y, s, r], i) => (
-        <path key={i} d={FOLIAGE_BLOB_D} transform={`translate(${x} ${y}) scale(${s})${r ? ` rotate(${r})` : ''}`} />
+        <path key={i} d={d} transform={`translate(${x} ${y}) scale(${s})${r ? ` rotate(${r})` : ''}`} />
       ))}
     </g>
   )
@@ -349,7 +442,17 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
         {variant === 'b' ? (
           <>
             <path className="tree-trunk" d="M -6,2 L -4,-30 L -2,-58 L 0,-66 L 2,-58 L 4,-30 L 6,2 Q 0,6 -6,2 Z" />
+            {/* Bark roundness on the narrow pine trunk: light stripe
+                lit side, dark stripe shaded side (round 11). */}
+            <path d="M -5,0 Q -4,-28 -2,-56 L 0,-56 Q -2,-28 -3,0 Z" fill="rgba(255,255,255,0.15)" />
+            <path d="M 2,0 Q 3,-28 1,-56 L 3,-56 Q 5,-28 4,0 Z" fill="rgba(0,0,0,0.28)" />
             <g className="tree-canopy tree-canopy-b">
+            {/* ROUND 11 — CONE LIFT: the cone's wavy bottom edge sat
+                at y≈+2, hiding all but ~10 units of trunk. The cone
+                rides 26 units higher now, so ~26 units of tapered
+                trunk show below it; the trunk top (-66) still reaches
+                far into the cone, so it never detaches. */}
+            <g transform="translate(0 -26)">
             {/* ONE tapered conifer silhouette (round 10): the pine is
                 a single continuous cone with a wavy needle edge —
                 never a stack of separate tiers. The dark underlay
@@ -381,32 +484,50 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
                 <path key={i} d={d} />
               ))}
             </g>
+            </g>
           </g>
         </>
       ) : (
         <>
           {/* Tapered trunk with a gentle curve and a root flare at
               the base — a real trunk narrows as it rises and is
-              never a straight-sided wedge. The dark shade stripe
-              on the shaded side gives it roundness. */}
+              never a straight-sided wedge. Light bark stripe on the
+              lit (left) side + dark shade stripe on the shaded
+              (right) side + two bark strokes give it roundness, so
+              it reads as a round trunk, not a flat black rectangle. */}
           <path className="tree-trunk" d="M -12,2 Q -10,-30 -6,-56 L -2,-68 L 3,-66 Q 7,-40 9,-18 Q 11,-6 12,2 Q 4,8 -4,7 Q -11,6 -12,2 Z" />
-          <path d="M -8,-2 Q -6,-30 -3,-56 L 0,-56 Q -3,-28 -4,-2 Z" fill="rgba(0,0,0,0.22)" />
-          {/* The canopy group sways (weather-motion.css, transform
-              only); the seasonal dressing lives INSIDE it so snow /
-              fruit / blossom move with the canopy instead of
-              detaching from it. */}
+          <path d="M -9,-2 Q -7,-30 -4,-56 L -1,-56 Q -4,-28 -5,-2 Z" fill="rgba(255,255,255,0.16)" />
+          <path d="M 4,-2 Q 6,-30 3,-56 L 0,-56 Q 3,-28 2,-2 Z" fill="rgba(0,0,0,0.28)" />
+          <g stroke="rgba(0,0,0,0.28)" strokeWidth={1.2} fill="none" strokeLinecap="round">
+            <path d="M -6,-12 L -5,-26" />
+            <path d="M 5,-20 L 6,-36" />
+          </g>
+          {/* The canopy group sways (JS-driven from the canvas rAF
+              loop, round 11); the seasonal dressing lives INSIDE it
+              so snow / fruit / blossom move with the canopy instead
+              of detaching from it. ROUND 11 — CANOPY LIFT: the
+              canopy sat so low that only ~30 units of trunk showed
+              below it, reading as a short black rectangle. The
+              canopy rides 18 units higher now, so ~50 units of
+              tapered trunk show; the trunk top (-68) still reaches
+              20 units into the canopy, so it never detaches. */}
           <g className={`tree-canopy tree-canopy-${variant}`}>
+            <g transform="translate(0 -18)">
             {cluster(
               <>
                 <Cluster blobs={BROADLEAF_BACK} className="canopy-back" />
+                <Cluster blobs={BROADLEAF_MAIN} className="canopy-main" />
+                {/* Branches ride OVER the main mass (round 11): drawn
+                    before it they were hidden behind the blobs; now
+                    the limbs show through the crown and poke past the
+                    silhouette edge, under the light layer. */}
                 <g className="tree-branch">
                   {BROADLEAF_BRANCHES.map((d, i) => (
                     <path key={i} d={d} />
                   ))}
                 </g>
-                <Cluster blobs={BROADLEAF_MAIN} className="canopy-main" />
                 <Cluster blobs={BROADLEAF_ACCENT} className={accent} />
-                <Cluster blobs={BROADLEAF_LIGHT} className="canopy-light" />
+                <Cluster blobs={BROADLEAF_LIGHT} className="canopy-light" d={FOLIAGE_BLOB_D2} />
                 {/* Foliage speckles: texture on top of the flat fill. */}
                 <g className="canopy-back">
                   {BROADLEAF_SPECKLE_DARK.map(([cx, cy, r], i) => (
@@ -447,6 +568,7 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
                 </g>
               </>,
             )}
+            </g>
           </g>
         </>
         )}
@@ -551,6 +673,11 @@ function Scene({ season }: { season: Season }) {
           <stop offset="0.72" stopColor="#000000" stopOpacity="0.1" />
           <stop offset="1" stopColor="#000000" stopOpacity="0.34" />
         </radialGradient>
+        {/* Soft blur for the atmospheric haze veil between the
+            mountain ridges (round 11). */}
+        <filter id="softBlur" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="7" />
+        </filter>
       </defs>
       {/* Layered mountain ridges behind everything (user, 2026-12-02):
           a farther, lighter ridge and a nearer, deeper one for
@@ -569,10 +696,34 @@ function Scene({ season }: { season: Season }) {
         className="mountain-far"
         d="M -20,208 L 60,160 L 110,175 L 170,130 L 220,95 L 270,150 L 320,125 L 370,160 L 420,175 L 470,120 L 520,82 L 570,140 L 620,150 L 670,115 L 720,145 L 770,168 L 820,105 L 860,68 L 910,130 L 960,140 L 1010,102 L 1060,140 L 1110,162 L 1160,115 L 1200,88 L 1250,130 L 1300,142 L 1350,108 L 1400,130 L 1460,150 L 1460,300 L -20,300 Z"
       />
+      {/* Atmospheric haze veil (round 11): a soft pale band in the
+          valley between the ridges, so the far range reads as distant
+          mountains in haze, not a flat cardboard layer. Painted
+          between the ridges — the near ridge covers its lower half. */}
+      <rect x={-20} y={132} width={1500} height={52} fill="#ffffff" opacity={0.16} filter="url(#softBlur)" />
       <path
         className="mountain-near"
         d="M -20,218 L 40,190 L 90,165 L 140,182 L 190,145 L 240,168 L 290,122 L 340,155 L 390,172 L 440,145 L 490,140 L 540,165 L 590,188 L 640,150 L 690,128 L 740,155 L 790,172 L 840,140 L 890,135 L 940,160 L 990,175 L 1040,145 L 1090,138 L 1140,132 L 1190,158 L 1240,172 L 1290,148 L 1340,142 L 1390,162 L 1440,168 L 1460,175 L 1460,300 L -20,300 Z"
       />
+      {/* Sunlit skyline + rock gullies on the near ridge (round 11):
+          a pale highlight along the ridge top and short dark gully
+          strokes descending from the peaks, so the flat tan slope
+          reads as a real rocky mountainside. */}
+      <path
+        d="M -20,218 L 40,190 L 90,165 L 140,182 L 190,145 L 240,168 L 290,122 L 340,155 L 390,172 L 440,145 L 490,140 L 540,165 L 590,188 L 640,150 L 690,128 L 740,155 L 790,172 L 840,140 L 890,135 L 940,160 L 990,175 L 1040,145 L 1090,138 L 1140,132 L 1190,158 L 1240,172 L 1290,148 L 1340,142 L 1390,162 L 1440,168 L 1460,175"
+        fill="none"
+        stroke="#e8c491"
+        strokeOpacity={0.5}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+      <g stroke="rgba(90,50,10,0.25)" strokeWidth={3} fill="none" strokeLinecap="round">
+        <path d="M 290,122 L 296,148" />
+        <path d="M 690,128 L 684,152" />
+        <path d="M 890,135 L 898,158" />
+        <path d="M 1140,132 L 1134,156" />
+        <path d="M 490,140 L 496,162" />
+      </g>
       <g className="mountain-snow" fill="#ffffff">
         <path d="M 186,121 L 220,95 L 254,121 L 237,111 L 225,117 L 216,111 L 201,118 Z" />
         <path d="M 486,108 L 520,82 L 554,108 L 537,97 L 525,102 L 514,96 L 501,105 Z" />
@@ -583,52 +734,64 @@ function Scene({ season }: { season: Season }) {
         <path d="M 860,155 L 890,135 L 920,155 L 905,147 L 895,152 L 884,146 L 873,152 Z" />
         <path d="M 1110,152 L 1140,132 L 1170,152 L 1155,142 L 1145,147 L 1134,141 L 1123,147 Z" />
       </g>
-      {/* Soft sky clouds drifting slowly across the scene (weather-
-          motion.css, transform only). REALISM (round 10): each cloud
-          is an irregular cumulus — puffs of varied sizes, one side
-          taller than the other, a small satellite puff drifting
-          off the main mass, a flat-ish shaded base — never a row of
-          equal ellipses. The ellipses carry absolute coordinates;
-          the CSS animation only translates the group, so the drift
-          never fights a transform attribute. Decorative sky band
-          above the hills; they never sit over content. */}
+      {/* Soft sky clouds drifting slowly across the scene (JS-driven
+          from the canvas rAF loop, round 11 — see driveScene; the CSS
+          drift is the fallback). REALISM (round 10 + 11): each cloud
+          is an irregular cumulus — a domed crown of varied circles,
+          mid puffs, a flat shaded base, satellite puffs — never a
+          row of equal ellipses. The old smooth ellipses read as flat
+          white ovals, and the crowns sat above the visible band at
+          wide viewports (the slice crop hides viewBox y < 75 at
+          1919px), so the clusters sit low enough for the crown to
+          show. Decorative sky band above the hills; they never sit
+          over content. */}
       <g className="scene-cloud scene-cloud-1" fill="url(#cloudGrad)">
-        <ellipse cx={300} cy={66} rx={66} ry={19} />
-        <ellipse cx={248} cy={74} rx={44} ry={14} />
-        <ellipse cx={352} cy={73} rx={48} ry={15} />
-        <ellipse cx={306} cy={48} rx={42} ry={15} />
-        <ellipse cx={272} cy={56} rx={26} ry={11} />
-        <ellipse cx={336} cy={54} rx={30} ry={13} />
-        <ellipse cx={300} cy={78} rx={70} ry={10} />
-        <ellipse cx={196} cy={70} rx={18} ry={8} />
-        <ellipse cx={392} cy={64} rx={15} ry={7} />
+        <circle cx={288} cy={84} r={14} />
+        <circle cx={316} cy={86} r={12} />
+        <circle cx={262} cy={98} r={19} />
+        <circle cx={296} cy={94} r={23} />
+        <circle cx={330} cy={98} r={18} />
+        <circle cx={240} cy={106} r={12} />
+        <circle cx={352} cy={106} r={11} />
+        <ellipse cx={298} cy={112} rx={72} ry={9} />
+        <ellipse cx={298} cy={116} rx={64} ry={6} fill="#d7dee9" />
+        <circle cx={196} cy={98} r={8} />
+        <circle cx={394} cy={96} r={7} />
       </g>
       <g className="scene-cloud scene-cloud-2" fill="url(#cloudGrad)">
-        <ellipse cx={900} cy={42} rx={54} ry={15} />
-        <ellipse cx={860} cy={50} rx={36} ry={11} />
-        <ellipse cx={942} cy={49} rx={38} ry={12} />
-        <ellipse cx={896} cy={28} rx={34} ry={12} />
-        <ellipse cx={922} cy={36} rx={22} ry={9} />
-        <ellipse cx={900} cy={56} rx={56} ry={8} />
-        <ellipse cx={818} cy={46} rx={14} ry={6} />
+        <circle cx={888} cy={92} r={13} />
+        <circle cx={914} cy={94} r={11} />
+        <circle cx={862} cy={104} r={16} />
+        <circle cx={896} cy={100} r={20} />
+        <circle cx={930} cy={104} r={15} />
+        <circle cx={842} cy={110} r={10} />
+        <circle cx={950} cy={110} r={9} />
+        <ellipse cx={896} cy={116} rx={58} ry={8} />
+        <ellipse cx={896} cy={119} rx={52} ry={5} fill="#d7dee9" />
+        <circle cx={818} cy={102} r={7} />
       </g>
       <g className="scene-cloud scene-cloud-3" fill="url(#cloudGrad)">
-        <ellipse cx={1250} cy={100} rx={82} ry={21} />
-        <ellipse cx={1190} cy={111} rx={52} ry={16} />
-        <ellipse cx={1312} cy={110} rx={54} ry={17} />
-        <ellipse cx={1246} cy={80} rx={48} ry={16} />
-        <ellipse cx={1214} cy={90} rx={30} ry={12} />
-        <ellipse cx={1288} cy={88} rx={34} ry={13} />
-        <ellipse cx={1250} cy={116} rx={84} ry={11} />
-        <ellipse cx={1136} cy={104} rx={20} ry={9} />
-        <ellipse cx={1368} cy={98} rx={16} ry={7} />
+        <circle cx={1240} cy={92} r={16} />
+        <circle cx={1270} cy={94} r={13} />
+        <circle cx={1212} cy={106} r={20} />
+        <circle cx={1248} cy={102} r={24} />
+        <circle cx={1286} cy={106} r={19} />
+        <circle cx={1188} cy={114} r={12} />
+        <circle cx={1310} cy={114} r={11} />
+        <ellipse cx={1248} cy={122} rx={84} ry={10} />
+        <ellipse cx={1248} cy={126} rx={76} ry={6} fill="#d7dee9" />
+        <circle cx={1136} cy={110} r={9} />
+        <circle cx={1368} cy={108} r={8} />
       </g>
       <g className="scene-cloud scene-cloud-4" fill="url(#cloudGrad)" opacity={0.5}>
-        <ellipse cx={620} cy={120} rx={40} ry={11} />
-        <ellipse cx={592} cy={126} rx={26} ry={8} />
-        <ellipse cx={650} cy={125} rx={28} ry={9} />
-        <ellipse cx={620} cy={110} rx={24} ry={8} />
-        <ellipse cx={620} cy={130} rx={42} ry={6} />
+        <circle cx={612} cy={124} r={10} />
+        <circle cx={632} cy={126} r={8} />
+        <circle cx={594} cy={134} r={14} />
+        <circle cx={620} cy={130} r={17} />
+        <circle cx={646} cy={134} r={13} />
+        <ellipse cx={620} cy={142} rx={42} ry={6} />
+        <ellipse cx={620} cy={145} rx={38} ry={4} fill="#d7dee9" />
+        <circle cx={566} cy={132} r={6} />
       </g>
       {/* Rolling hills: back row first, front row over it. */}
       <path className="ground-back" d="M0,215 Q360,155 720,208 T1440,198 V300 H0 Z" />
@@ -840,6 +1003,66 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
     // loop, no particles (the canvas stays blank and transparent).
     if (reduced.matches) return undefined
 
+    // JS-DRIVEN SCENE MOTION (round 11): the CSS animations on the
+    // SVG trees/clouds run in Playwright (bounding rects move
+    // ±18–59px in 10s) but the cloud browser's screenshots show
+    // pixel-identical trees 10s apart — the CSS animation does not
+    // reliably reach a real browser's painted frames. So the sway is
+    // driven here, from the same rAF loop that paints the canvas
+    // (which demonstrably updates in every browser): each frame sets
+    // the transform attribute on the sway/bend/canopy/cloud groups.
+    // The CSS animations are switched off for these groups
+    // (weather-motion.css `.js-sway`) so the two drivers never fight.
+    // The class is added once and left on: the effect re-runs on
+    // season/weather change and re-queries the groups below.
+    const sceneEl = document.querySelector('.weather-scene')
+    if (sceneEl) sceneEl.classList.add('js-sway')
+    const variantOf = (el: Element): 'a' | 'b' | 'c' => {
+      const cls = el.getAttribute('class') ?? ''
+      if (cls.includes('-b')) return 'b'
+      if (cls.includes('-c')) return 'c'
+      return 'a'
+    }
+    const swayEls = Array.from(document.querySelectorAll('.weather-scene .tree-sway')).map((el) => ({
+      el: el as SVGGElement,
+      params: SWAY_PARAMS[variantOf(el)].sway,
+    }))
+    const bendEls = Array.from(document.querySelectorAll('.weather-scene .tree-bend')).map((el) => ({
+      el: el as SVGGElement,
+      params: SWAY_PARAMS[variantOf(el)].bend,
+    }))
+    const canopyEls = Array.from(document.querySelectorAll('.weather-scene .tree-canopy')).map((el) => ({
+      el: el as SVGGElement,
+      params: SWAY_PARAMS[variantOf(el)].canopy,
+    }))
+    const cloudEls = Array.from(document.querySelectorAll('.weather-scene .scene-cloud')).map((el, i) => ({
+      el: el as SVGGElement,
+      params: CLOUD_DRIFT[i % CLOUD_DRIFT.length],
+    }))
+    const driveScene = (now: number) => {
+      const t = now / 1000
+      for (const g of swayEls) {
+        g.el.setAttribute('transform', `translate(${swayValue(g.params, t).toFixed(2)} 0)`)
+      }
+      for (const g of bendEls) {
+        // Rotate about the trunk base (local origin 0,0).
+        g.el.setAttribute('transform', `rotate(${swayValue(g.params, t).toFixed(2)})`)
+      }
+      for (const g of canopyEls) {
+        // Lean: slide + bob + rotate about the trunk top (0,-60),
+        // all in phase so the canopy leans as one mass.
+        const s = swayValue(g.params, t) // ±26px slide
+        const u = s / 26 // -1..1, same phase
+        g.el.setAttribute(
+          'transform',
+          `translate(${s.toFixed(2)} ${(-9 * u).toFixed(2)}) rotate(${(13 * u).toFixed(2)} 0 -60)`,
+        )
+      }
+      for (const c of cloudEls) {
+        c.el.setAttribute('transform', `translate(${swayValue(c.params, t).toFixed(2)} 0)`)
+      }
+    }
+
     const storm = isStormWeather(weather)
     let raf = 0
     let running = false
@@ -955,18 +1178,30 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           // cloud gets its own irregular lobe layout at spawn (7–9
           // puffs of varied size, asymmetric), so no two clouds
           // share a silhouette and none reads as a flat white blob.
+          // ROUND 11: the layout is DOMED, not flat — a tall crown
+          // puff on top, mid puffs, a base row, and tiny satellite
+          // puffs at the silhouette edges that break the smooth oval
+          // outline (the live check read the old layout as small
+          // flat ovals). The draw() pass adds a satellite bump per
+          // lobe for a ragged cumulus edge.
           base.size = Math.random() < 0.45 ? rand(200, 300) : rand(360, 520)
           base.y = rand(0, height * 0.38)
           base.vx = rand(38, 58) * (wind.x >= 0 ? 1 : -1) + wind.x * 0.25
           base.vy = 0
           // Storm clouds are darker and heavier.
           base.alpha = storm ? rand(0.6, 0.75) : base.size < 300 ? rand(0.4, 0.5) : rand(0.55, 0.7)
-          base.lobes = Array.from({ length: 8 }, (_, i) => ({
-            dx: rand(-0.48, 0.48),
-            dy: rand(-0.2, 0.06) - (i === 0 ? 0.08 : 0),
-            r: rand(0.1, 0.24),
-          }))
-          base.lobes[0] = { dx: 0, dy: -0.1, r: rand(0.2, 0.26) }
+          base.lobes = [
+            { dx: 0, dy: -0.3, r: rand(0.2, 0.27) },
+            { dx: -0.22, dy: -0.18, r: rand(0.15, 0.22) },
+            { dx: 0.24, dy: -0.16, r: rand(0.14, 0.21) },
+            { dx: -0.42, dy: -0.05, r: rand(0.12, 0.18) },
+            { dx: 0.42, dy: -0.04, r: rand(0.12, 0.18) },
+            { dx: -0.14, dy: -0.02, r: rand(0.13, 0.19) },
+            { dx: 0.16, dy: 0, r: rand(0.12, 0.18) },
+            { dx: 0, dy: 0.02, r: rand(0.14, 0.2) },
+            { dx: -0.55, dy: -0.08, r: rand(0.05, 0.08) },
+            { dx: 0.56, dy: -0.02, r: rand(0.05, 0.08) },
+          ]
           break
         case 'fogbank':
           base.size = rand(280, 520)
@@ -1139,9 +1374,24 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         ]
         const pass = (scale: number, alpha: number) => {
           ctx.fillStyle = `rgba(${col},${(p.alpha * alpha).toFixed(3)})`
-          for (const l of lobes) {
+          for (let li = 0; li < lobes.length; li++) {
+            const l = lobes[li]
             ctx.beginPath()
             ctx.arc(p.x + l.dx * s * scale, p.y + l.dy * s * scale, l.r * s * scale, 0, Math.PI * 2)
+            ctx.fill()
+            // Satellite bump on the lobe's upper edge (alternating
+            // sides so no directional pattern forms) — it breaks the
+            // smooth circular arc, so the silhouette reads as ragged
+            // cumulus instead of a row of perfect circles.
+            const dir = li % 2 === 0 ? 1 : -1
+            ctx.beginPath()
+            ctx.arc(
+              p.x + (l.dx + dir * l.r * 0.5) * s * scale,
+              p.y + (l.dy - l.r * 0.3) * s * scale,
+              l.r * 0.55 * s * scale,
+              0,
+              Math.PI * 2,
+            )
             ctx.fill()
           }
           // Flat-ish base tying the puffs together.
@@ -1153,8 +1403,8 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         pass(1.14, 0.38)
         pass(1, 1)
         // Shaded base: the underside of a real cloud is greyer than
-        // its sunlit top.
-        ctx.fillStyle = `rgba(${baseCol},${(p.alpha * 0.5).toFixed(3)})`
+        // its sunlit top — stronger now so the cloud has real depth.
+        ctx.fillStyle = `rgba(${baseCol},${(p.alpha * 0.62).toFixed(3)})`
         ctx.beginPath()
         ctx.ellipse(p.x, p.y + s * 0.1, s * 0.42, s * 0.08, 0, 0, Math.PI * 2)
         ctx.fill()
@@ -1300,6 +1550,10 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       last = now
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
+      // Round 11: drive the SVG tree/cloud motion from this same rAF
+      // loop (see the driver setup above) so it reaches the painted
+      // frames in every browser, not just in probes.
+      driveScene(now)
 
       // DAY & NIGHT (user, 2026-12-02): the sky follows the ACTUAL
       // time of day at the admin's city (todRef — latitude +
@@ -1308,9 +1562,12 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // high, blue sky, NO moon. Sunrise: the sun sits LOW on the
       // horizon (east) with a warm orange/pink dawn glow. Sunset:
       // the sun sits LOW (west) with an orange/red dusk glow. The
-      // disc hides under heavy weather (rain/snow/thunder/fog) and
-      // shows softened through cloud; in season-only mode the kind
-      // is 'clear', so the disc still follows the clock. REALISM:
+      // disc is NEVER hidden by weather — under heavy weather
+      // (rain/snow/thunder/fog) it shows dimmed / softened through
+      // the cloud (round 11: the live check found no moon, no sun
+      // and no stars at all under live rain, because the old code
+      // hid them by design); in season-only mode the kind is
+      // 'clear', so the disc still follows the clock. REALISM:
       // the sun/moon are real discs with shading, not just a glow.
       //
       // DISC PLACEMENT (dashboard geometry): the dashboard's widget
@@ -1325,12 +1582,13 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // loop below, so drifting clouds can never hide it — the user
       // must always see the moon at night and the sun by day.
       const tod = todRef.current
-      const heavy =
-        weather.kind === 'rain' || weather.kind === 'snow' || weather.kind === 'thunder' || weather.kind === 'fog'
-      const dimmed = weather.kind === 'cloudy'
-      const discAlpha = dimmed ? 0.9 : 1
+      const heavy = isHeavyWeatherKind(weather.kind)
+      // Round 11: the disc is NEVER hidden — under heavy weather it
+      // shows dimmed (discAlpha 0.45, soft glow through cloud/rain),
+      // because the spec is unconditional: night = moon + stars.
+      const discAlpha = getDiscAlpha(weather.kind)
       let disc: { kind: 'sun' | 'moon'; x: number; y: number; r: number; dawnDusk: boolean } | null = null
-      if (!heavy) {
+      {
         if (tod.phase === 'night') {
           // Moon high in the top sky band, with a cool glow.
           // The STARS paint after the particle loop below (with the
@@ -1445,26 +1703,31 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // Stars: many, bright, twinkling on their own slow cycles,
       // the brightest dozen with a cross sparkle — a real night sky
       // is full of stars, not three faint dots.
-      if (tod.phase === 'night' && !heavy) {
-        const starBase = dimmed ? 0.55 : 0.95
+      if (tod.phase === 'night') {
+        // Round 11: stars are NEVER hidden — under heavy weather
+        // they show faint and slightly smaller (fewer/dimmer), but
+        // always visible, like the disc above.
+        const starBase = getStarBaseAlpha(weather.kind)
+        const starScale = heavy ? 0.8 : 1
         for (const s of stars) {
           const tw = 0.55 + 0.45 * Math.sin((now / 1000) * s.speed + s.phase)
           const a = starBase * tw
           const sx = s.x * width
           const sy = s.y * height
+          const sr = s.r * starScale
           ctx.fillStyle = `rgba(226,232,255,${a.toFixed(3)})`
           ctx.beginPath()
-          ctx.arc(sx, sy, s.r, 0, Math.PI * 2)
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2)
           ctx.fill()
           if (s.bright) {
             // Cross sparkle on the brightest stars.
             ctx.strokeStyle = `rgba(226,232,255,${(a * 0.7).toFixed(3)})`
             ctx.lineWidth = 1
             ctx.beginPath()
-            ctx.moveTo(sx - s.r * 3, sy)
-            ctx.lineTo(sx + s.r * 3, sy)
-            ctx.moveTo(sx, sy - s.r * 3)
-            ctx.lineTo(sx, sy + s.r * 3)
+            ctx.moveTo(sx - sr * 3, sy)
+            ctx.lineTo(sx + sr * 3, sy)
+            ctx.moveTo(sx, sy - sr * 3)
+            ctx.lineTo(sx, sy + sr * 3)
             ctx.stroke()
           }
         }
