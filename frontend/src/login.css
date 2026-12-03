@@ -83,7 +83,7 @@
    moved on paper but read as zero visible change. */
 .login-orbs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .login-orb { position: absolute; border-radius: 50%; filter: blur(40px); opacity: 0.65; will-change: transform; }
-.login-orb-1 { width: 420px; height: 420px; background: var(--accent); top: -120px; inset-inline-start: -80px; animation: login-orb-drift 7s ease-in-out infinite alternate; }
+.login-orb-1 { width: 420px; height: 420px; background: var(--accent); top: -120px; inset-inline-start: -80px; opacity: 0.22; animation: login-orb-drift 7s ease-in-out infinite alternate; } /* 2026-12-03 user: dim the orb — at 0.65 it tinted the login top-right corner purple in light theme */
 .login-orb-2 { width: 360px; height: 360px; background: var(--accent-2); bottom: -140px; inset-inline-end: -60px; animation: login-orb-drift 8s ease-in-out infinite alternate-reverse; }
 .login-orb-3 { width: 200px; height: 200px; background: #8ed8ff; top: 55%; inset-inline-start: 55%; opacity: 0.5; animation: login-orb-drift 6s ease-in-out infinite alternate; }
 @keyframes login-orb-drift {
