@@ -1304,10 +1304,14 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         // under rain read as a handful of tiny faint dots, not a
         // starfield. Bigger (1.5-4.0px), more bright ones with
         // sparkles (30, was 20), and a wider sky band.
-        r: rand(1.5, 4.0),
+        // ROUND 13 fix-up — the deployed check still read them as
+        // a few faint dots: bigger again (2.0-5.0px), 50 bright
+        // ones, so DOZENS are clearly visible in an enlarged sky
+        // crop even through live rain.
+        r: rand(2.0, 5.0),
         phase: rand(0, Math.PI * 2),
         speed: rand(0.4, 1.2),
-        bright: i < 30,
+        bright: i < 50,
       }))
       build()
     }
@@ -1966,7 +1970,10 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           // ROUND 13 — the twinkle floor was 0.55, so half the
           // stars spent half their cycle near-invisible. Floor 0.7
           // keeps the field present at every moment.
-          const tw = 0.7 + 0.3 * Math.sin((now / 1000) * s.speed + s.phase)
+          // ROUND 13 fix-up — floor 0.85: the deployed check still
+          // read the field as faint, so no star ever dips below
+          // 70% of its base brightness.
+          const tw = 0.85 + 0.15 * Math.sin((now / 1000) * s.speed + s.phase)
           const a = starBase * tw
           const sx = s.x * width
           const sy = s.y * height

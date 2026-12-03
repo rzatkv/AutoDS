@@ -2530,6 +2530,22 @@ html[data-season] .layout-logout-btn[data-accent-slot='3']::after {
   inset-inline-end: auto;
   inset-inline-start: 4px;
 }
+/* ROUND 13 fix-up — dashboard buttons: the settled leaf STRADDLES
+ * the edge (half on the face, half overhanging) instead of perching
+ * almost entirely above/below it, so it reads as a leaf RESTING ON
+ * the button face. The top/bottom 7px of these buttons is padding,
+ * so the leaf still never touches a glyph. Other Group A hosts keep
+ * the -10px overhang. */
+html[data-season] .service-status-row-btn[data-accent-slot='1']::after,
+html[data-season] .summary-box[data-accent-slot='1']::after {
+  top: -7px;
+}
+html[data-season] .service-status-row-btn[data-accent-slot='2']::after,
+html[data-season] .summary-box[data-accent-slot='2']::after,
+html[data-season] .service-status-row-btn[data-accent-slot='3']::after,
+html[data-season] .summary-box[data-accent-slot='3']::after {
+  bottom: -7px;
+}
 html[data-season] .glass-card.chart-card[data-accent-slot='3']::after,
 html[data-season] .profile-trigger-card[data-accent-slot='3']::after,
 html[data-season] .about-hero[data-accent-slot='3']::after,
