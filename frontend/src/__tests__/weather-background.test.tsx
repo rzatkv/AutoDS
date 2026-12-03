@@ -10,6 +10,8 @@ beforeAll(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
 })
 import WeatherBackground, {
+  CANOPY_LAG_FRACTION,
+  CANOPY_LAG_MAX_DEG,
   getCloudCount,
   getDiscAlpha,
   getStarBaseAlpha,
@@ -19,6 +21,8 @@ import WeatherBackground, {
   placeDiscClearOfRect,
   swayValue,
   SWAY_PARAMS,
+  windBendAmplitudeDeg,
+  windSwaySpeedFactor,
 } from '../components/WeatherBackground'
 import type { WeatherState } from '../weather'
 
@@ -102,7 +106,7 @@ describe('round 11: JS-driven sway math (swayValue)', () => {
     expect(swayValue(p, 3)).toBeCloseTo(0, 9)
     expect(swayValue(p, 3 + 8.5 / 2)).toBeCloseTo(28, 9)
   })
-  it('every variant has sway/bend/canopy params with the CSS-matching periods', () => {
+  it('every variant has sway/bend/canopy params with the CSS-matching periods; slide and canopy lean are 0 (round 16 follow-up: removed)', () => {
     expect(SWAY_PARAMS.a.sway.period).toBe(7)
     expect(SWAY_PARAMS.a.bend.period).toBe(9)
     expect(SWAY_PARAMS.a.canopy.period).toBe(5)
@@ -113,10 +117,30 @@ describe('round 11: JS-driven sway math (swayValue)', () => {
     expect(SWAY_PARAMS.c.bend.period).toBe(8)
     expect(SWAY_PARAMS.c.canopy.period).toBe(4.2)
     for (const v of ['a', 'b', 'c'] as const) {
-      expect(SWAY_PARAMS[v].sway.amplitude).toBe(38)
-      expect(SWAY_PARAMS[v].bend.amplitude).toBe(7)
-      expect(SWAY_PARAMS[v].canopy.amplitude).toBe(30)
+      expect(SWAY_PARAMS[v].sway.amplitude).toBe(0)
+      expect(SWAY_PARAMS[v].bend.amplitude).toBe(1.5)
+      expect(SWAY_PARAMS[v].canopy.amplitude).toBe(0)
     }
+  })
+})
+
+describe('round 16 follow-up: wind-coupled bend (user correction 2026-12-03)', () => {
+  it('calm air bends ±1.5°, 20 km/h ≈ ±4.25°, 40 km/h ±7°, stronger wind clamps at ±7°', () => {
+    expect(windBendAmplitudeDeg(0)).toBeCloseTo(1.5, 9)
+    expect(windBendAmplitudeDeg(20)).toBeCloseTo(4.25, 9)
+    expect(windBendAmplitudeDeg(40)).toBeCloseTo(7, 9)
+    expect(windBendAmplitudeDeg(80)).toBeCloseTo(7, 9)
+    expect(windBendAmplitudeDeg(-5)).toBeCloseTo(1.5, 9)
+  })
+  it('gust quickening: 1.0x calm, 1.15x at 20 km/h, 1.3x at 40+ km/h', () => {
+    expect(windSwaySpeedFactor(0)).toBeCloseTo(1, 9)
+    expect(windSwaySpeedFactor(20)).toBeCloseTo(1.15, 9)
+    expect(windSwaySpeedFactor(40)).toBeCloseTo(1.3, 9)
+    expect(windSwaySpeedFactor(90)).toBeCloseTo(1.3, 9)
+  })
+  it('canopy lag never exceeds ±1.5° even in a 40+ km/h wind', () => {
+    const lag = CANOPY_LAG_FRACTION * windBendAmplitudeDeg(80)
+    expect(lag).toBeLessThanOrEqual(CANOPY_LAG_MAX_DEG)
   })
 })
 

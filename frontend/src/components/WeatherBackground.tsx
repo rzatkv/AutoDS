@@ -263,55 +263,73 @@ export interface SwayParams {
 export function swayValue(p: SwayParams, tSeconds: number): number {
   return p.amplitude * Math.sin((Math.PI * (tSeconds + p.delay)) / p.period)
 }
-/** Per-variant motion params (a/b/c = the tree-sway-* variants):
- * sway = whole-tree slide (px), bend = trunk flex about the base
- * (deg), canopy = canopy lean (px/deg). Clouds drift ±260px.
- * ROUND 13 — DIAGNOSIS (measured 2026-12-03 on the deployed demo
- * with a Playwright probe): the driver was never the problem. The
- * transform attributes DO change every frame (e.g. -36.97 -> 1.20 ->
- * 37.91 in 10s), the computed transform matches them, CSS animations
- * are off (js-sway), and the trunk rects swing +/-30-60px in 10s.
- * The front-row trees in the clear bottom band DO visibly move
- * (verified in enlarged bottom-band crops: a pine shifts ~100px in
- * 10s). The live check's "static tree" was the BACK-row tree at SVG
- * (760,210), which sits BEHIND the "recent customers" widget card
- * (x828-1216, y282-912, blurred glass) — its painted pixels can
- * never change there, no matter how far its rect swings. So the fix
- * is NOT a new driver: it is a MORE PROMINENT bottom-band treeline
- * (bigger trees, thicker trunks, stronger bend so the top moves
- * clearly more than the base — a real bend, not a rigid slide) plus
- * verifying with crops of the FRONT-ROW tree, not the card-covered
- * back-row one. Slide stays +/-38; bend is +/-7deg now (was +/-5)
- * and the canopy lean +/-30 (was +/-26) so the bend reads. */
+/** Per-variant motion params (a/b/c = the tree-sway-* variants).
+ * ROUND 16 FOLLOW-UP — USER CORRECTION 2026-12-03 16:36: the old
+ * model (whole-tree slide ±52px + canopy slide ±30px on its own
+ * 5s sine + bend ±10°) made the trees drift off their planted
+ * spot and the canopy slide off the trunk — exactly what the user
+ * reported ("trunks separate from the leaves, trees change
+ * position"). ROOT CAUSE: three independent transforms with
+ * different periods/phases (sway 7s, bend 9s, canopy 5s) — the
+ * canopy's ±30px slide and the trunk's ±52px slide go out of
+ * phase, so their relative displacement reaches ~80px, far more
+ * than the ~20-unit trunk-into-canopy overlap. NEW MODEL — ONE
+ * motion only: the whole tree rotates about its trunk base
+ * (bend), the canopy rides rigidly inside the bend group, and the
+ * slide + independent canopy lean are REMOVED (amplitude 0).
+ * The bend amplitude follows the LIVE wind speed — see
+ * windBendAmplitudeDeg below (calm ±1.5° → ±7° at 40 km/h).
+ * bend.amplitude here is the CALM base (1.5°); driveScene scales
+ * it by the wind. Periods stay staggered per variant so trees
+ * never move in lockstep. */
 export const SWAY_PARAMS: Record<
   'a' | 'b' | 'c',
   { sway: SwayParams; bend: SwayParams; canopy: SwayParams }
 > = {
   a: {
-    sway: { period: 7, delay: 0, amplitude: 38 },
-    bend: { period: 9, delay: 0, amplitude: 7 },
-    canopy: { period: 5, delay: 0, amplitude: 30 },
+    sway: { period: 7, delay: 0, amplitude: 0 },
+    bend: { period: 9, delay: 0, amplitude: 1.5 },
+    canopy: { period: 5, delay: 0, amplitude: 0 },
   },
   b: {
-    sway: { period: 8.5, delay: -3, amplitude: 38 },
-    bend: { period: 10.5, delay: -4, amplitude: 7 },
-    canopy: { period: 6, delay: -2, amplitude: 30 },
+    sway: { period: 8.5, delay: -3, amplitude: 0 },
+    bend: { period: 10.5, delay: -4, amplitude: 1.5 },
+    canopy: { period: 6, delay: -2, amplitude: 0 },
   },
   c: {
-    sway: { period: 6, delay: -1, amplitude: 38 },
-    bend: { period: 8, delay: -2, amplitude: 7 },
-    canopy: { period: 4.2, delay: -1.5, amplitude: 30 },
+    sway: { period: 6, delay: -1, amplitude: 0 },
+    bend: { period: 8, delay: -2, amplitude: 1.5 },
+    canopy: { period: 4.2, delay: -1.5, amplitude: 0 },
   },
 }
-/** ROUND 14 — NARROW-SCREEN SWAY BOOST: on narrow viewports the
- * visible tree band is a short sliver above the fixed bottom nav,
- * so the desktop amplitudes read as a near-invisible tremble
- * there. driveScene() multiplies the sway/bend/canopy travel on
- * widths < 1024px (sway/bend x1.6, canopy slide x1.6, canopy lean
- * x1.3) so a trunk/canopy outline shift is unmistakable inside the
- * sliver. SWAY_PARAMS themselves are unchanged (unit-tested). */
-export const NARROW_SWAY_BOOST = 1.6
-export const NARROW_CANOPY_ROT_BOOST = 1.3
+/** WIND-COUPLED BEND (round 16 follow-up): sway strength follows
+ * the LIVE wind speed from the weather data the app already
+ * fetches (Open-Meteo wind_speed_10m → weather.windSpeedKmh).
+ * Calm air bends the tree only ±1.5° (gentle, barely
+ * perceptible); a 40 km/h wind bends it ±7° — clearly more, but
+ * still a real tree bending, never thrashing. Linear between,
+ * clamped above 40 km/h. Rain + wind therefore sways the trees
+ * more exactly when the wind is up; calm or dry weather stays
+ * gentle. Pure function of wind speed — unit-tested below. */
+export function windBendAmplitudeDeg(windSpeedKmh: number): number {
+  const w = Math.max(0, windSpeedKmh || 0)
+  return Math.min(7, 1.5 + (w / 40) * 5.5)
+}
+/** Gust quickening: the bend period shortens slightly as the wind
+ * rises (1.0x calm → 1.3x at 40+ km/h) so strong wind reads as
+ * gusts, not just a bigger slow swing. */
+export function windSwaySpeedFactor(windSpeedKmh: number): number {
+  const w = Math.max(0, windSpeedKmh || 0)
+  return 1 + Math.min(1, w / 40) * 0.3
+}
+/** Canopy lag: the foliage flexes a little behind the trunk — a
+ * fraction of the bend angle, evaluated 0.7s earlier in the cycle,
+ * so the crown trails the trunk like real foliage. Rotation-only
+ * about the trunk top (0,-60) and capped at ±1.5°, so it can never
+ * slide the canopy off the trunk. */
+export const CANOPY_LAG_FRACTION = 0.15
+export const CANOPY_LAG_SECONDS = 0.7
+export const CANOPY_LAG_MAX_DEG = 1.5
 export const CLOUD_DRIFT: Array<{ period: number; delay: number; amplitude: number }> = [
   { period: 30, delay: 0, amplitude: 260 },
   { period: 42, delay: -12, amplitude: 260 },
@@ -571,36 +589,27 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
     variant === 'c' ? <g transform="translate(0 -6) scale(1.1 0.72)">{inner}</g> : <>{inner}</>
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`} aria-hidden="true">
-      {/* WHOLE-TREE SWAY (round 7): the trunk + canopy ride in one
-          .tree-sway group (weather-motion.css) so the WHOLE tree —
-          not just the canopy — shifts side to side. The canopy-only
-          sway (rounds 4–6) was invisible on the dashboard: the
-          canopy is ~90% hidden behind the glass widgets (which blur
-          it to a uniform wash), the visible sliver sits next to the
-          rotation pivot where rotation moves ~nothing, and its edges
-          sit at widget boundaries (static). The trunk is a sharp,
-          dark, high-contrast vertical — when the whole tree shifts,
-          the trunk moves with it, and that movement is unmistakable
-          even where the canopy is only a wash. The ground shadow
-          rides inside the sway group so the trunk never slides off
-          it. The canopy keeps its own lean on top (so the total
-          canopy travel is whole-tree ±38 plus canopy ±26, round 12).
-          ROUND 8 — TRUNK VISIBILITY: the sway moves, but the trunks
-          were still behind the widgets. The front-row trees are now
-          repositioned (see Scene) so their trunks + lower canopies
-          sit in the clear bottom band below the widget grid instead
-          of behind it, and the trunks are THICKER (wider path, so
-          the vertical reads unmistakably even at a glance). */}
+      {/* ROUND 16 FOLLOW-UP (user correction 2026-12-03 16:36): the
+          tree does NOT slide any more. The old whole-tree translate
+          (±52px) moved the planted position and the canopy's own
+          ±30px slide detached it from the trunk. Now the .tree-sway
+          group is pinned to identity (see driveScene) and the ONLY
+          motion is the bend below: the whole tree rotates about its
+          trunk base, trunk + canopy as one unit, amplitude coupled
+          to the live wind speed. The ground shadow rides inside the
+          sway group so it stays glued to the trunk base. */}
       <g className={`tree-sway tree-sway-${variant}`}>
         {/* Soft ground shadow so the tree sits on the ground. */}
         <ellipse cx={0} cy={1} rx={26} ry={5} fill="#000000" opacity={0.16} />
-        {/* NATURAL BEND (round 10): the trunk + canopy flex about the
-            trunk base (weather-motion.css .tree-bend, rotate ±5°,
-            round 12) on top of the whole-tree slide — so the top of
-            the tree moves more than the base, like a real tree
-            bending in the wind, not a rigid cardboard cutout
-            sliding sideways. The shadow stays outside the bend
-            group so it never slides off the trunk base. */}
+        {/* NATURAL BEND (round 10, reworked round 16 follow-up):
+            the trunk + canopy flex about the trunk base — the top
+            of the tree moves more than the base, like a real tree
+            bending in the wind. The bend angle follows the live
+            wind speed (±1.5° calm → ±7° at 40 km/h, see
+            windBendAmplitudeDeg); the canopy rides INSIDE this
+            group with only a tiny phase-lagged flex, so trunk and
+            canopy can never separate. The shadow stays outside the
+            bend group so it never slides off the trunk base. */}
         <g className={`tree-bend tree-bend-${variant}`}>
         {variant === 'b' ? (
           <>
@@ -671,17 +680,25 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
             <path d="M -8,-12 L -7,-26" />
             <path d="M 7,-20 L 8,-36" />
           </g>
-          {/* The canopy group sways (JS-driven from the canvas rAF
-              loop, round 11); the seasonal dressing lives INSIDE it
-              so snow / fruit / blossom move with the canopy instead
-              of detaching from it. ROUND 11 — CANOPY LIFT: the
-              canopy sat so low that only ~30 units of trunk showed
-              below it, reading as a short black rectangle. The
-              canopy rides 18 units higher now, so ~50 units of
+          {/* The canopy group rides inside the bend group (round 16
+              follow-up): it flexes only a little behind the trunk
+              (phase-lagged, rotation-only, ≤±1.5° — see driveScene),
+              so the crown trails the trunk like real foliage and can
+              never slide off it. The seasonal dressing lives INSIDE
+              it so snow / fruit / blossom move with the canopy
+              instead of detaching from it. ROUND 11 — CANOPY LIFT:
+              the canopy sat so low that only ~30 units of trunk
+              showed below it, reading as a short black rectangle.
+              The canopy rides 18 units higher now, so ~50 units of
               tapered trunk show; the trunk top (-68) still reaches
               20 units into the canopy, so it never detaches. */}
           <g className={`tree-canopy tree-canopy-${variant}`}>
-            <g transform="translate(0 -18)">
+            {/* ROUND 16 — canopy crispness: the canopy group carries
+                the #canopyCrisp saturate filter (see defs) so the
+                leaf colours stay vivid through the page-level wash.
+                The pine branch above has no such group — the
+                evergreen is untouched. */}
+            <g transform="translate(0 -18)" filter="url(#canopyCrisp)">
             {cluster(
               <>
                 <Cluster blobs={BROADLEAF_BACK} className="canopy-back" />
@@ -708,7 +725,7 @@ function Tree({ x, y, s, variant }: { x: number; y: number; s: number; variant: 
                     <circle key={i} cx={cx} cy={cy} r={r} />
                   ))}
                 </g>
-                <path d={FOLIAGE_BLOB_D} transform="translate(0 -82) scale(1.45)" fill="url(#canopyShade)" opacity={0.7} />
+                <path d={FOLIAGE_BLOB_D} transform="translate(0 -82) scale(1.45)" fill="url(#canopyShade)" opacity={0.55} />
                 {/* Maple-leaf scatter (round 15): distinct 5-lobed
                     leaves as the topmost foliage layer, breaking the
                     smooth blob silhouette into a real maple crown. */}
@@ -809,13 +826,18 @@ function Scene({ season }: { season: Season }) {
             the near ridge has real top-to-bottom contrast, so the
             range reads as mountains with depth, not two flat tan
             triangles. The old far/near autumn stops were so close
-            in hue that the ridges merged into one flat shape. */}
+            in hue that the ridges merged into one flat shape.
+            ROUND 16: the mid + near gradients gain a middle stop so
+            the vertical falloff deepens smoothly instead of jumping
+            from a pale top to a dark base — the near ridge reads as
+            a lit slope falling into shadow. */}
         <linearGradient id="mountainFar-spring" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#cfe3c8" />
           <stop offset="1" stopColor="#b5d0ae" />
         </linearGradient>
         <linearGradient id="mountainNear-spring" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#7ba878" />
+          <stop offset="0.55" stopColor="#6d9f6a" />
           <stop offset="1" stopColor="#5f915c" />
         </linearGradient>
         <linearGradient id="mountainFar-summer" x1="0" y1="0" x2="0" y2="1">
@@ -824,6 +846,7 @@ function Scene({ season }: { season: Season }) {
         </linearGradient>
         <linearGradient id="mountainNear-summer" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#639754" />
+          <stop offset="0.55" stopColor="#568a49" />
           <stop offset="1" stopColor="#4a7d40" />
         </linearGradient>
         <linearGradient id="mountainFar-autumn" x1="0" y1="0" x2="0" y2="1">
@@ -832,6 +855,7 @@ function Scene({ season }: { season: Season }) {
         </linearGradient>
         <linearGradient id="mountainNear-autumn" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#b97a38" />
+          <stop offset="0.55" stopColor="#9a6428" />
           <stop offset="1" stopColor="#7a4d18" />
         </linearGradient>
         <linearGradient id="mountainFar-winter" x1="0" y1="0" x2="0" y2="1">
@@ -840,6 +864,7 @@ function Scene({ season }: { season: Season }) {
         </linearGradient>
         <linearGradient id="mountainNear-winter" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#93a8c2" />
+          <stop offset="0.55" stopColor="#879cb6" />
           <stop offset="1" stopColor="#7c90ab" />
         </linearGradient>
         {/* Mid ridge gradients (round 13): a third ridge between the
@@ -847,18 +872,22 @@ function Scene({ season }: { season: Season }) {
             mountains in haze — not two flat triangles. */}
         <linearGradient id="mountainMid-spring" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#a8cf9e" />
+          <stop offset="0.55" stopColor="#97c28e" />
           <stop offset="1" stopColor="#86b57e" />
         </linearGradient>
         <linearGradient id="mountainMid-summer" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#9cc184" />
+          <stop offset="0.55" stopColor="#89b370" />
           <stop offset="1" stopColor="#77a45c" />
         </linearGradient>
         <linearGradient id="mountainMid-autumn" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#d9a75f" />
+          <stop offset="0.55" stopColor="#c7934a" />
           <stop offset="1" stopColor="#b57e35" />
         </linearGradient>
         <linearGradient id="mountainMid-winter" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#c3d2e6" />
+          <stop offset="0.55" stopColor="#b6c7de" />
           <stop offset="1" stopColor="#a9bcd4" />
         </linearGradient>
         {/* Cloud: bright top, soft grey base — a real cloud is
@@ -870,13 +899,30 @@ function Scene({ season }: { season: Season }) {
           <stop offset="1" stopColor="#d7dee9" />
         </radialGradient>
         {/* Canopy light/shade: sunlit top-left, shadowed bottom-right
-            — the overlay that makes a flat fill read as lit foliage. */}
+            — the overlay that makes a flat fill read as lit foliage.
+            ROUND 16: softened (white 0.45→0.30, black 0.42→0.30) —
+            the old overlay was a grey veil over the whole canopy
+            that dulled the leaf colours further under the
+            page-level sky wash, so the leaves read hazy. */}
         <radialGradient id="canopyShade" cx="0.32" cy="0.18" r="0.95">
-          <stop offset="0" stopColor="#ffffff" stopOpacity="0.45" />
-          <stop offset="0.4" stopColor="#ffffff" stopOpacity="0.06" />
-          <stop offset="0.72" stopColor="#000000" stopOpacity="0.14" />
-          <stop offset="1" stopColor="#000000" stopOpacity="0.42" />
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.3" />
+          <stop offset="0.4" stopColor="#ffffff" stopOpacity="0.04" />
+          <stop offset="0.72" stopColor="#000000" stopOpacity="0.1" />
+          <stop offset="1" stopColor="#000000" stopOpacity="0.3" />
         </radialGradient>
+        {/* Canopy crispness (round 16): the blue-purple page-level
+            sky wash + aurora blobs (styles.css — another agent's
+            territory) veil the canopy band, so the leaves read hazy.
+            This scene-internal filter lifts the broadleaf canopy's
+            saturation back up (feColorMatrix is a per-pixel colour
+            operation — no blur, no spread, so it cannot soften an
+            edge). Applied to the canopy group only: the trunk and
+            branches sit outside it, and snow/white/grey are
+            unaffected by a saturate matrix. The pine is an
+            evergreen and gets no filter. */}
+        <filter id="canopyCrisp" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+          <feColorMatrix type="saturate" values="1.25" />
+        </filter>
         {/* Puddle water (round 12, user's maple reference; round 14
             deeper): rain leaves standing water that mirrors the sky
             — a DARK blue gradient (pale lavender read as flat mist,
@@ -905,30 +951,42 @@ function Scene({ season }: { season: Season }) {
           of a few wide flat triangles — so the range reads as real
           mountains, not cardboard cutouts. The snow caps sit on the
           four tallest far-ridge peaks and the four tallest near-ridge
-          peaks (updated to match these paths). */}
+          peaks (updated to match these paths).
+          ROUND 16: the skylines were still triangular — every slope
+          one straight edge, every peak a symmetric Λ. Each slope is
+          now kinked into 2–3 segments with a distinct slope break,
+          and the main descents carry a shallow shoulder ledge
+          before the steep drop, so no peak is a clean triangle.
+          The four tallest apexes per ridge keep their exact
+          coordinates, so the snow caps and the facet quads below
+          stay valid; the facets now trace the kinked slopes
+          instead of spanning straight chords. */}
       <path
         className="mountain-far"
-        d="M -20,208 L 60,160 L 110,175 L 170,130 L 220,95 L 270,150 L 320,125 L 370,160 L 420,175 L 470,120 L 520,82 L 570,140 L 620,150 L 670,115 L 720,145 L 770,168 L 820,105 L 860,68 L 910,130 L 960,140 L 1010,102 L 1060,140 L 1110,162 L 1160,115 L 1200,88 L 1250,130 L 1300,142 L 1350,108 L 1400,130 L 1460,150 L 1460,300 L -20,300 Z"
+        d="M -20,208 L 26,190 L 60,160 L 86,172 L 110,175 L 140,154 L 170,130 L 192,116 L 220,95 L 234,104 L 244,126 L 270,150 L 296,136 L 320,125 L 346,142 L 370,160 L 398,172 L 420,175 L 446,148 L 470,120 L 492,104 L 520,82 L 536,96 L 552,124 L 570,140 L 596,148 L 620,150 L 646,134 L 670,115 L 694,132 L 720,145 L 748,158 L 770,168 L 796,138 L 820,105 L 840,86 L 860,68 L 876,88 L 892,112 L 910,130 L 936,136 L 960,140 L 986,120 L 1010,102 L 1032,120 L 1060,140 L 1086,152 L 1110,162 L 1136,140 L 1160,115 L 1180,102 L 1200,88 L 1216,100 L 1232,118 L 1250,130 L 1276,136 L 1300,142 L 1326,124 L 1350,108 L 1374,120 L 1400,130 L 1432,142 L 1460,150 L 1460,300 L -20,300 Z"
       />
       {/* Facet shading, far ridge (round 15): the far range was one
           flat gradient — every slope the same tone — so it read as a
           flat backdrop. Each major peak gets a pale sunlit left face
           and a shaded right face (kept faint so the haze still
           reads), following the same skyline segments as the ridge
-          path. Painted under the haze veil, which softens them. */}
-      <g fill="#ffffff" opacity={0.14}>
-        <path d="M 170,130 L 220,95 L 216,180 L 178,180 Z" />
-        <path d="M 470,120 L 520,82 L 516,180 L 478,180 Z" />
-        <path d="M 820,105 L 860,68 L 856,180 L 828,180 Z" />
-        <path d="M 960,140 L 1010,102 L 1006,180 L 968,180 Z" />
-        <path d="M 1160,115 L 1200,88 L 1196,180 L 1168,180 Z" />
+          path. Painted under the haze veil, which softens them.
+          ROUND 16: the faces trace the kinked slopes (apex → kink →
+          valley) instead of straight chords, so they read as rock
+          faces following the ridgeline. */}
+      <g fill="#ffffff" opacity={0.16}>
+        <path d="M 170,130 L 192,116 L 220,95 L 216,180 L 178,180 Z" />
+        <path d="M 470,120 L 492,104 L 520,82 L 516,180 L 478,180 Z" />
+        <path d="M 820,105 L 840,86 L 860,68 L 856,180 L 828,180 Z" />
+        <path d="M 960,140 L 986,120 L 1010,102 L 1006,180 L 968,180 Z" />
+        <path d="M 1160,115 L 1180,102 L 1200,88 L 1196,180 L 1168,180 Z" />
       </g>
-      <g fill="#3c1e05" opacity={0.07}>
-        <path d="M 220,95 L 270,150 L 266,180 L 226,180 Z" />
-        <path d="M 520,82 L 570,140 L 566,180 L 526,180 Z" />
-        <path d="M 860,68 L 910,130 L 906,180 L 866,180 Z" />
-        <path d="M 1010,102 L 1060,140 L 1056,180 L 1016,180 Z" />
-        <path d="M 1200,88 L 1250,130 L 1246,180 L 1206,180 Z" />
+      <g fill="#3c1e05" opacity={0.09}>
+        <path d="M 220,95 L 234,104 L 244,126 L 270,150 L 266,180 L 226,180 Z" />
+        <path d="M 520,82 L 536,96 L 552,124 L 570,140 L 566,180 L 526,180 Z" />
+        <path d="M 860,68 L 876,88 L 892,112 L 910,130 L 906,180 L 866,180 Z" />
+        <path d="M 1010,102 L 1032,120 L 1060,140 L 1056,180 L 1016,180 Z" />
+        <path d="M 1200,88 L 1216,100 L 1232,118 L 1250,130 L 1246,180 L 1206,180 Z" />
       </g>
       {/* Atmospheric haze veil (round 11): a soft pale band in the
           valley between the ridges, so the far range reads as distant
@@ -940,28 +998,29 @@ function Scene({ season }: { season: Season }) {
           gradient, so the mountains read as a real range with depth. */}
       <path
         className="mountain-mid"
-        d="M -20,200 L 30,178 L 80,190 L 130,158 L 180,176 L 230,148 L 280,170 L 330,150 L 380,172 L 430,158 L 480,180 L 530,152 L 580,174 L 630,160 L 680,182 L 730,150 L 780,170 L 830,156 L 880,178 L 930,150 L 980,172 L 1030,160 L 1080,180 L 1130,154 L 1180,172 L 1230,158 L 1280,176 L 1330,152 L 1380,170 L 1430,160 L 1460,172 L 1460,300 L -20,300 Z"
+        d="M -20,200 L 6,188 L 30,178 L 56,184 L 80,190 L 106,172 L 130,158 L 156,168 L 180,176 L 206,160 L 230,148 L 252,158 L 280,170 L 306,158 L 330,150 L 356,162 L 380,172 L 406,164 L 430,158 L 456,170 L 480,180 L 506,164 L 530,152 L 554,162 L 580,174 L 606,166 L 630,160 L 656,172 L 680,182 L 706,164 L 730,150 L 754,160 L 780,170 L 806,162 L 830,156 L 856,168 L 880,178 L 906,162 L 930,150 L 954,160 L 980,172 L 1006,165 L 1030,160 L 1056,171 L 1080,180 L 1106,166 L 1130,154 L 1154,162 L 1180,172 L 1206,164 L 1230,158 L 1256,168 L 1280,176 L 1306,162 L 1330,152 L 1356,162 L 1380,170 L 1406,164 L 1430,160 L 1446,166 L 1460,172 L 1460,300 L -20,300 Z"
       />
       {/* Facet shading, mid ridge (round 15): same treatment as the
           far ridge — sunlit left faces, shaded right faces — so the
-          middle distance reads as rock, not a flat band. */}
-      <g fill="#ffffff" opacity={0.13}>
-        <path d="M 180,176 L 230,148 L 226,200 L 188,200 Z" />
-        <path d="M 480,180 L 530,152 L 526,200 L 488,200 Z" />
-        <path d="M 680,182 L 730,150 L 726,200 L 688,200 Z" />
-        <path d="M 880,178 L 930,150 L 926,200 L 888,200 Z" />
-        <path d="M 1080,180 L 1130,154 L 1126,200 L 1088,200 Z" />
+          middle distance reads as rock, not a flat band.
+          ROUND 16: faces trace the kinked slopes (see far ridge). */}
+      <g fill="#ffffff" opacity={0.15}>
+        <path d="M 180,176 L 206,160 L 230,148 L 226,200 L 188,200 Z" />
+        <path d="M 480,180 L 506,164 L 530,152 L 526,200 L 488,200 Z" />
+        <path d="M 680,182 L 706,164 L 730,150 L 726,200 L 688,200 Z" />
+        <path d="M 880,178 L 906,162 L 930,150 L 926,200 L 888,200 Z" />
+        <path d="M 1080,180 L 1106,166 L 1130,154 L 1126,200 L 1088,200 Z" />
       </g>
-      <g fill="#3c1e05" opacity={0.1}>
-        <path d="M 230,148 L 280,170 L 276,200 L 236,200 Z" />
-        <path d="M 530,152 L 580,174 L 576,200 L 536,200 Z" />
-        <path d="M 730,150 L 780,170 L 776,200 L 736,200 Z" />
-        <path d="M 930,150 L 980,172 L 976,200 L 936,200 Z" />
-        <path d="M 1130,154 L 1180,172 L 1176,200 L 1136,200 Z" />
+      <g fill="#3c1e05" opacity={0.12}>
+        <path d="M 230,148 L 252,158 L 280,170 L 276,200 L 236,200 Z" />
+        <path d="M 530,152 L 554,162 L 580,174 L 576,200 L 536,200 Z" />
+        <path d="M 730,150 L 754,160 L 780,170 L 776,200 L 736,200 Z" />
+        <path d="M 930,150 L 954,160 L 980,172 L 976,200 L 936,200 Z" />
+        <path d="M 1130,154 L 1154,162 L 1180,172 L 1176,200 L 1136,200 Z" />
       </g>
       <path
         className="mountain-near"
-        d="M -20,218 L 40,190 L 90,165 L 140,182 L 190,145 L 240,168 L 290,122 L 340,155 L 390,172 L 440,145 L 490,140 L 540,165 L 590,188 L 640,150 L 690,128 L 740,155 L 790,172 L 840,140 L 890,135 L 940,160 L 990,175 L 1040,145 L 1090,138 L 1140,132 L 1190,158 L 1240,172 L 1290,148 L 1340,142 L 1390,162 L 1440,168 L 1460,175 L 1460,300 L -20,300 Z"
+        d="M -20,218 L 12,202 L 40,190 L 66,176 L 90,165 L 114,174 L 140,182 L 166,162 L 190,145 L 214,156 L 240,168 L 266,144 L 290,122 L 312,136 L 340,155 L 366,164 L 390,172 L 416,158 L 440,145 L 466,142 L 490,140 L 514,152 L 540,165 L 566,178 L 590,188 L 616,168 L 640,150 L 666,138 L 690,128 L 714,140 L 740,155 L 766,164 L 790,172 L 816,155 L 840,140 L 866,137 L 890,135 L 914,146 L 940,160 L 966,168 L 990,175 L 1016,160 L 1040,145 L 1066,141 L 1090,138 L 1116,134 L 1140,132 L 1164,144 L 1190,158 L 1216,166 L 1240,172 L 1266,160 L 1290,148 L 1316,144 L 1340,142 L 1366,152 L 1390,162 L 1416,166 L 1440,168 L 1460,175 L 1460,300 L -20,300 Z"
       />
       {/* Sunlit skyline + rock gullies on the near ridge (round 11):
           a pale highlight along the ridge top and short dark gully
@@ -972,32 +1031,33 @@ function Scene({ season }: { season: Season }) {
           major peak now gets a sunlit left slope (pale) and a shaded
           right slope (dark) — the same jagged skyline, but the faces
           read as three-dimensional rock instead of a flat cutout. */}
-      <g fill="#ffffff" opacity={0.1}>
-        <path d="M 140,182 L 190,145 L 186,208 L 148,208 Z" />
-        <path d="M 240,168 L 290,122 L 284,208 L 248,208 Z" />
-        <path d="M 440,145 L 490,140 L 488,208 L 448,208 Z" />
-        <path d="M 640,150 L 690,128 L 686,208 L 648,208 Z" />
-        <path d="M 840,140 L 890,135 L 888,208 L 848,208 Z" />
-        <path d="M 1090,138 L 1140,132 L 1136,208 L 1096,208 Z" />
+      <g fill="#ffffff" opacity={0.12}>
+        <path d="M 140,182 L 166,162 L 190,145 L 186,208 L 148,208 Z" />
+        <path d="M 240,168 L 266,144 L 290,122 L 284,208 L 248,208 Z" />
+        <path d="M 440,145 L 466,142 L 490,140 L 488,208 L 448,208 Z" />
+        <path d="M 640,150 L 666,138 L 690,128 L 686,208 L 648,208 Z" />
+        <path d="M 840,140 L 866,137 L 890,135 L 888,208 L 848,208 Z" />
+        <path d="M 1090,138 L 1116,134 L 1140,132 L 1136,208 L 1096,208 Z" />
         {/* Round 15 — the remaining high points (90, 1040, 1290)
-            had no facets, so their slopes stayed flat. */}
-        <path d="M 40,190 L 90,165 L 86,208 L 48,208 Z" />
-        <path d="M 990,175 L 1040,145 L 1036,208 L 998,208 Z" />
-        <path d="M 1240,172 L 1290,148 L 1286,208 L 1248,208 Z" />
+            had no facets, so their slopes stayed flat.
+            ROUND 16: faces trace the kinked slopes (see far ridge). */}
+        <path d="M 40,190 L 66,176 L 90,165 L 86,208 L 48,208 Z" />
+        <path d="M 990,175 L 1016,160 L 1040,145 L 1036,208 L 998,208 Z" />
+        <path d="M 1240,172 L 1266,160 L 1290,148 L 1286,208 L 1248,208 Z" />
       </g>
       <g fill="#3c1e05" opacity={0.2}>
-        <path d="M 190,145 L 240,168 L 236,208 L 196,208 Z" />
-        <path d="M 290,122 L 340,155 L 336,208 L 296,208 Z" />
-        <path d="M 490,140 L 540,165 L 536,208 L 496,208 Z" />
-        <path d="M 690,128 L 740,155 L 736,208 L 696,208 Z" />
-        <path d="M 890,135 L 940,160 L 936,208 L 896,208 Z" />
-        <path d="M 1140,132 L 1190,158 L 1186,208 L 1146,208 Z" />
-        <path d="M 90,165 L 140,182 L 136,208 L 96,208 Z" />
-        <path d="M 1040,145 L 1090,138 L 1086,208 L 1046,208 Z" />
-        <path d="M 1290,148 L 1340,142 L 1336,208 L 1296,208 Z" />
+        <path d="M 190,145 L 214,156 L 240,168 L 236,208 L 196,208 Z" />
+        <path d="M 290,122 L 312,136 L 340,155 L 336,208 L 296,208 Z" />
+        <path d="M 490,140 L 514,152 L 540,165 L 536,208 L 496,208 Z" />
+        <path d="M 690,128 L 714,140 L 740,155 L 736,208 L 696,208 Z" />
+        <path d="M 890,135 L 914,146 L 940,160 L 936,208 L 896,208 Z" />
+        <path d="M 1140,132 L 1164,144 L 1190,158 L 1186,208 L 1146,208 Z" />
+        <path d="M 90,165 L 114,174 L 140,182 L 136,208 L 96,208 Z" />
+        <path d="M 1040,145 L 1066,141 L 1090,138 L 1086,208 L 1046,208 Z" />
+        <path d="M 1290,148 L 1316,144 L 1340,142 L 1336,208 L 1296,208 Z" />
       </g>
       <path
-        d="M -20,218 L 40,190 L 90,165 L 140,182 L 190,145 L 240,168 L 290,122 L 340,155 L 390,172 L 440,145 L 490,140 L 540,165 L 590,188 L 640,150 L 690,128 L 740,155 L 790,172 L 840,140 L 890,135 L 940,160 L 990,175 L 1040,145 L 1090,138 L 1140,132 L 1190,158 L 1240,172 L 1290,148 L 1340,142 L 1390,162 L 1440,168 L 1460,175"
+        d="M -20,218 L 12,202 L 40,190 L 66,176 L 90,165 L 114,174 L 140,182 L 166,162 L 190,145 L 214,156 L 240,168 L 266,144 L 290,122 L 312,136 L 340,155 L 366,164 L 390,172 L 416,158 L 440,145 L 466,142 L 490,140 L 514,152 L 540,165 L 566,178 L 590,188 L 616,168 L 640,150 L 666,138 L 690,128 L 714,140 L 740,155 L 766,164 L 790,172 L 816,155 L 840,140 L 866,137 L 890,135 L 914,146 L 940,160 L 966,168 L 990,175 L 1016,160 L 1040,145 L 1066,141 L 1090,138 L 1116,134 L 1140,132 L 1164,144 L 1190,158 L 1216,166 L 1240,172 L 1266,160 L 1290,148 L 1316,144 L 1340,142 L 1366,152 L 1390,162 L 1416,166 L 1440,168 L 1460,175"
         fill="none"
         stroke="#e8c491"
         strokeOpacity={0.5}
@@ -1448,50 +1508,62 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       if (cls.includes('-c')) return 'c'
       return 'a'
     }
-    const swayEls = Array.from(document.querySelectorAll('.weather-scene .tree-sway')).map((el) => ({
-      el: el as SVGGElement,
-      params: SWAY_PARAMS[variantOf(el)].sway,
-    }))
+    const swayEls = Array.from(document.querySelectorAll('.weather-scene .tree-sway')).map((el) => el as SVGGElement)
     const bendEls = Array.from(document.querySelectorAll('.weather-scene .tree-bend')).map((el) => ({
       el: el as SVGGElement,
       params: SWAY_PARAMS[variantOf(el)].bend,
     }))
     const canopyEls = Array.from(document.querySelectorAll('.weather-scene .tree-canopy')).map((el) => ({
       el: el as SVGGElement,
-      params: SWAY_PARAMS[variantOf(el)].canopy,
+      // The lag trails ITS OWN tree's bend (same variant, same
+      // period/delay), evaluated 0.7s earlier in the cycle.
+      params: SWAY_PARAMS[variantOf(el)].bend,
     }))
     const cloudEls = Array.from(document.querySelectorAll('.weather-scene .scene-cloud')).map((el, i) => ({
       el: el as SVGGElement,
       params: CLOUD_DRIFT[i % CLOUD_DRIFT.length],
     }))
+    // The slide is gone for good: pin every .tree-sway group to
+    // identity once, so the tree base can never drift even if a
+    // stale transform lingers (e.g. after a hot reload).
+    for (const el of swayEls) el.setAttribute('transform', 'translate(0 0)')
     const driveScene = (now: number) => {
       const t = now / 1000
-      // ROUND 14 — narrow screens get a bigger sway (see
-      // NARROW_SWAY_BOOST): the visible tree band above the fixed
-      // bottom nav is a short sliver, so desktop amplitudes read as
-      // a tremble there. Width is the live canvas width in px.
-      const narrow = width < 1024
-      const sBoost = narrow ? NARROW_SWAY_BOOST : 1
-      const rBoost = narrow ? NARROW_CANOPY_ROT_BOOST : 1
-      for (const g of swayEls) {
-        g.el.setAttribute('transform', `translate(${(swayValue(g.params, t) * sBoost).toFixed(2)} 0)`)
-      }
+      // ROUND 16 FOLLOW-UP (user correction 2026-12-03 16:36) — ONE
+      // motion only: the whole tree rotates about its trunk base
+      // (bend). NO slide (the old ±52px whole-tree translate moved
+      // the planted position) and NO independent canopy slide/lean
+      // (the old ±30px canopy translate on its own 5s sine slid the
+      // crown off the trunk). The bend amplitude follows the LIVE
+      // wind speed (weather.windSpeedKmh, Open-Meteo wind_speed_10m):
+      // ±1.5° calm → ±7° at 40 km/h, clamped. The canopy rides
+      // inside the bend group and only flexes a little behind the
+      // trunk (phase-lagged, rotation-only, ≤±1.5°), so it can
+      // never detach.
+      const windAmp = windBendAmplitudeDeg(weather.windSpeedKmh)
+      const speed = windSwaySpeedFactor(weather.windSpeedKmh)
       for (const g of bendEls) {
         // Rotate about the trunk base (local origin 0,0).
-        g.el.setAttribute('transform', `rotate(${(swayValue(g.params, t) * sBoost).toFixed(2)})`)
-      }
-      for (const g of canopyEls) {
-        // Lean: slide + bob + rotate about the trunk top (0,-60),
-        // all in phase so the canopy leans as one mass. ROUND 13:
-        // +/-30 slide, +/-10 bob, +/-16deg — the canopy top moves
-        // clearly more than the trunk base, so the bend reads as a
-        // real tree bending, not a rigid slide.
-        const s = swayValue(g.params, t) * sBoost // ±30px slide (x1.6 narrow)
-        const u = s / (30 * sBoost) // -1..1, same phase
         g.el.setAttribute(
           'transform',
-          `translate(${s.toFixed(2)} ${(-10 * u * sBoost).toFixed(2)}) rotate(${(16 * u * rBoost).toFixed(2)} 0 -60)`,
+          `rotate(${swayValue({ ...g.params, amplitude: windAmp }, t * speed).toFixed(2)})`,
         )
+      }
+      for (const g of canopyEls) {
+        // Lag: the crown trails the trunk — same sine, 0.7s earlier
+        // in the cycle, a fraction of the bend angle, rotation-only
+        // about the trunk top (0,-60). It flexes; it never slides.
+        const lag = Math.max(
+          -CANOPY_LAG_MAX_DEG,
+          Math.min(
+            CANOPY_LAG_MAX_DEG,
+            swayValue(
+              { ...g.params, amplitude: windAmp * CANOPY_LAG_FRACTION },
+              (t - CANOPY_LAG_SECONDS) * speed,
+            ),
+          ),
+        )
+        g.el.setAttribute('transform', `rotate(${lag.toFixed(2)} 0 -60)`)
       }
       for (const c of cloudEls) {
         c.el.setAttribute('transform', `translate(${swayValue(c.params, t).toFixed(2)} 0)`)

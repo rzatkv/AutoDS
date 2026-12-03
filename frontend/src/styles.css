@@ -2022,6 +2022,30 @@ html[data-timeofday='night'] .app-bg { background: linear-gradient(180deg, rgba(
 html[data-timeofday='sunrise'] .app-bg { background: linear-gradient(180deg, rgba(249, 115, 22, 0.34), rgba(236, 72, 153, 0.2) 45%, transparent 78%); }
 html[data-timeofday='sunset'] .app-bg { background: linear-gradient(180deg, rgba(234, 88, 12, 0.36), rgba(220, 38, 38, 0.2) 45%, transparent 78%); }
 html[data-timeofday='night'] .app-bg[data-season] .app-bg-blob { opacity: 0.03; animation: none; }
+/* ROUND 16 — DAY SKY GLOW: the parent live check (round 15) found an
+ * orange/pink sunset glow at the top corners in DAY phase. Cause: the
+ * seasonal aurora blobs are children of .app-bg, painted ABOVE its
+ * background — the blue day wash (html[data-timeofday='day'] .app-bg,
+ * specificity 0,2,1) does beat the seasonal wash (0,2,0), so the wash
+ * itself is blue in day, but the blobs keep their warm seasonal
+ * tints in every phase: autumn blob-1 #ea580c orange straddles the
+ * top of the viewport (44vw, top -12%, blur 90px, opacity 0.28) and
+ * drifts across it, blob-3 #dc2626 red sits mid-sky, and spring
+ * (#ec4899 pink) / summer (#f59e0b amber, #fbbf24) are warm at the
+ * top too. The canvas sun glow is yellow (253,224,71) and local to
+ * the disc, and the login hero wash is masked off the top 200px —
+ * neither is the glow. Fix: in DAY phase only, re-tint all three
+ * blobs to cool sky blues, season-agnostic, so the day sky reads
+ * clean blue corner to corner in both themes on login and dashboard.
+ * Only `background` is set — opacity stays with the existing
+ * dark-theme / heavy-weather dim rules, and the drift animation
+ * keeps running (blue aurora, not a dead sky). Specificity 0,3,1
+ * beats the seasonal blob rules (0,3,0). Sunrise/sunset keep their
+ * warm blobs (these rules match day only) and night keeps its
+ * blob-kill above. */
+html[data-timeofday='day'] .app-bg .app-bg-blob-1 { background: #38bdf8; }
+html[data-timeofday='day'] .app-bg .app-bg-blob-2 { background: #7dd3fc; }
+html[data-timeofday='day'] .app-bg .app-bg-blob-3 { background: #93c5fd; }
 /* ROUND 14 — NIGHT ON LOGIN (sky-wash rule): the login page sits
  * ABOVE .app-bg, and its own hero wash (::before, opacity 0.6)
  * plus the big blurred orbs paint warm pink/purple/orange light

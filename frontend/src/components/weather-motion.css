@@ -136,60 +136,27 @@
   stroke-width: 1;
 }
 
-/* WHOLE-TREE SWAY (round 7): the trunk + canopy ride together.
- * The canopy-only sway was invisible on the dashboard (rounds 4–6):
- * the canopy is ~90% hidden behind the glass widgets (backdrop
- * blur turns it into a uniform wash), the visible sliver sits next
- * to the rotation pivot where rotation moves ~nothing, and its
- * edges sit at widget boundaries (static). The trunk is a sharp,
- * dark, high-contrast vertical — when the WHOLE tree shifts, the
- * trunk moves with it, and that movement is unmistakable even
- * where the canopy is only a wash. ±38 tree-local units (≈ ±30 CSS
- * px back row, ±51 front row) on top of the canopy's own
- * ±26 lean, so the total canopy travel is up to ±64 units. Slow
- * periods, staggered per variant, so the trees never move in
- * lockstep. The outer tree <g> holds the positioning transform
- * attribute, so this animation lives on a nested <g> — a CSS
- * transform on the outer <g> would override its attribute and
- * throw the tree to the origin. Round 12: ±38 units (≈ ±30 CSS px
- * back row, ±51 front row) — the bigger slide makes the trunk
- * motion unmistakable in the clear bottom band below the widgets. */
+/* WHOLE-TREE SWAY — REMOVED (round 16 follow-up, user correction
+ * 2026-12-03 16:36): the old ±52px horizontal slide (±83px narrow)
+ * moved the tree off its planted spot, and the canopy's own ±30px
+ * slide on a different sine slid the crown off the trunk. The new
+ * model has ONE motion only — the bend below, rotating about the
+ * trunk base. The .tree-sway group is pinned to identity by the JS
+ * driver (driveScene); the CSS fallback must agree, so there is no
+ * slide animation any more. The class stays as a structural hook. */
 .weather-scene .tree-sway {
-  animation: weather-tree-sway-whole 7s ease-in-out infinite alternate;
+  animation: none;
 }
 
-.weather-scene .tree-sway-b {
-  animation-duration: 8.5s;
-  animation-delay: -3s;
-}
-
-.weather-scene .tree-sway-c {
-  animation-duration: 6s;
-  animation-delay: -1s;
-}
-
-@keyframes weather-tree-sway-whole {
-  /* Round 12 — ±38px (was ±28px) to match SWAY_PARAMS: the bigger
-     slide makes the trunk motion unmistakable in the clear bottom
-     band below the widget grid. */
-  from {
-    transform: translateX(-38px);
-  }
-  to {
-    transform: translateX(38px);
-  }
-}
-
-/* NATURAL BEND (round 10): the trunk + canopy flex about the trunk
- * base — the top of the tree moves more than the base, like a real
- * tree bending in the wind. It rides on top of the whole-tree slide
- * (.tree-sway) and under the canopy's own lean (.tree-canopy), so
- * the three motions compose into a bend instead of a rigid sideways
- * slide. transform-box: fill-box + origin 50% 100% pivots at the
- * trunk base; staggered periods keep the trees out of lockstep.
- * Round 12: ±5° (was ±3.5°). Round 13: ±7° to match SWAY_PARAMS —
- * the bend must read as a real tree bending, with the canopy top
- * moving clearly more than the trunk base. */
+/* NATURAL BEND (round 10, reworked round 16 follow-up): the trunk
+ * + canopy flex about the trunk base — the top of the tree moves
+ * more than the base, like a real tree bending in the wind. This is
+ * now the ONLY tree motion: rotation about the base, never a slide.
+ * transform-box: fill-box + origin 50% 100% pivots at the trunk
+ * base; staggered periods keep the trees out of lockstep. The CSS
+ * fallback is the calm-weather bend (±2°); the JS driver
+ * (driveScene) couples the amplitude to the live wind speed
+ * (±1.5° calm → ±7° at 40 km/h, see windBendAmplitudeDeg). */
 .weather-scene .tree-bend {
   transform-box: fill-box;
   transform-origin: 50% 100%;
@@ -207,56 +174,24 @@
 }
 
 @keyframes weather-tree-bend {
-  /* Round 13 — ±7° (was ±5°) to match SWAY_PARAMS. */
   from {
-    transform: rotate(-7deg);
+    transform: rotate(-2deg);
   }
   to {
-    transform: rotate(7deg);
+    transform: rotate(2deg);
   }
 }
 
+/* CANOPY — LOCKED TO THE TRUNK (round 16 follow-up): the canopy
+ * rides inside the bend group and has NO independent motion in the
+ * CSS fallback. The old ±30px slide + ±16° lean on its own 5s sine
+ * slid the crown off the trunk. The JS driver adds only a tiny
+ * phase-lagged flex (rotation-only, ≤±1.5° about the trunk top),
+ * so the foliage trails the trunk without ever detaching. */
 .weather-scene .tree-canopy {
   transform-box: fill-box;
   transform-origin: 50% 100%;
-  animation: weather-tree-sway 5s ease-in-out infinite alternate;
-}
-
-.weather-scene .tree-canopy-b {
-  animation-duration: 6s;
-  animation-delay: -2s;
-}
-
-.weather-scene .tree-canopy-c {
-  animation-duration: 4.2s;
-  animation-delay: -1.5s;
-}
-
-@keyframes weather-tree-sway {
-  /* ±30px horizontal + ±10px vertical + ±16° lean (was ±26px / ±9px /
-     ±13°). The rotation alone is real — the canopy transforms flip
-     ±10° — but it is INVISIBLE on the dashboard: the widgets cover
-     almost the whole scene, so only a thin sliver of canopy shows
-     at the bottom, right next to the rotation pivot (trunk top),
-     where rotation moves ~nothing, and the canopy tops (which move
-     most) hide behind the glass. The uniform translate is the only
-     motion that reaches the visible sliver — and ±16px (±21 CSS px)
-     was too subtle: the live check measured the visible outline
-     shifting at most ~2.5px, because the sliver's edges sit at
-     widget boundaries and the pivot region barely moves. ±30px
-     (±40 CSS px) slides the visible sliver clearly side to side,
-     and the ±10px vertical bob moves its top edge up/down so the
-     outline shift is unmistakable at a fixed column. The canopy
-     stays on the trunk: the trunk top extends ~32 units into the
-     canopy and the canopy is ~134 units wide, so a ±30 shift keeps
-     the trunk well covered — the canopy leans, it never detaches.
-     Still a gentle sway; the canopy stays on the trunk. */
-  from {
-    transform: translate(-30px, 10px) rotate(-16deg);
-  }
-  to {
-    transform: translate(30px, -10px) rotate(16deg);
-  }
+  animation: none;
 }
 
 .weather-scene .scene-cloud {
@@ -300,34 +235,10 @@
   }
 }
 
-/* ROUND 14 — NARROW SWAY BOOST (see NARROW_SWAY_BOOST in
- * WeatherBackground.tsx): the JS driver multiplies the transforms
- * on widths < 1024px. These CSS keyframes are the same boost for
- * the CSS-driven fallback (when the canvas loop is not driving):
- * ±61px slide, ±11deg bend, ±48px canopy slide with ±21deg lean. */
-@media (max-width: 1023px) {
-  .weather-scene .tree-sway {
-    animation-name: weather-tree-sway-whole-narrow;
-  }
-  .weather-scene .tree-bend {
-    animation-name: weather-tree-bend-narrow;
-  }
-  .weather-scene .tree-canopy {
-    animation-name: weather-tree-sway-narrow;
-  }
-}
-@keyframes weather-tree-sway-whole-narrow {
-  from { transform: translateX(-61px); }
-  to { transform: translateX(61px); }
-}
-@keyframes weather-tree-bend-narrow {
-  from { transform: rotate(-11deg); }
-  to { transform: rotate(11deg); }
-}
-@keyframes weather-tree-sway-narrow {
-  from { transform: translate(-48px, 16px) rotate(-21deg); }
-  to { transform: translate(48px, -16px) rotate(21deg); }
-}
+/* NARROW SCREENS — REMOVED (round 16 follow-up): the old narrow
+ * boost (±83px slide, ±16° bend, ±48px canopy slide) was the
+ * worst of the drift/detachment on phones. The new model has the
+ * same gentle bend at every width — no boost anywhere. */
 
 /* JS-DRIVEN MOTION (round 11): when the canvas loop drives the scene
  * transforms from rAF (WeatherBackground.tsx), the CSS animations
