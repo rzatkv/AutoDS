@@ -1,8 +1,9 @@
 import { apiDelete, apiPost, apiPut } from '../api'
+import { DatePicker } from '../components/DatePicker'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatBytes, t, type Lang, type TranslationKey } from '../i18n'
+import { formatBytes, formatDateInSystem, t, type Lang, type TranslationKey } from '../i18n'
 import type { TrafficBasisResolved } from '../mockData'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { basisLabel, resolvedFromLabel } from './ServicesPage'
@@ -14,21 +15,26 @@ export type CustomerRow = {
   full_name: string; email: string; mobile: string; status: string
   service_count: number; total_quota_bytes: number; used_bytes: number
   used_percent: number; created_at: string
+  /** Birth date (date-picker follow-up, 2026-12-03): Gregorian ISO
+   * 'YYYY-MM-DD' or null — stored on the customer's individual
+   * profile (backend), displayed per the admin's calendar system. */
+  birth_date?: string | null
   /** Traffic basis (round 3, 2026-12-01): the customer's own setting —
    * download / upload / both / inherit from the customer group. */
   traffic_basis?: 'download' | 'upload' | 'both' | 'inherit_group'
 }
 
-type CustomerForm = { full_name: string; email: string; mobile: string; whmcs_user_id: string; status: string; traffic_basis: 'download' | 'upload' | 'both' | 'inherit_group' }
+type CustomerForm = { full_name: string; email: string; mobile: string; birth_date: string; whmcs_user_id: string; status: string; traffic_basis: 'download' | 'upload' | 'both' | 'inherit_group' }
 
 function emptyForm(): CustomerForm {
-  return { full_name: '', email: '', mobile: '', whmcs_user_id: '', status: 'active', traffic_basis: 'both' }
+  return { full_name: '', email: '', mobile: '', birth_date: '', whmcs_user_id: '', status: 'active', traffic_basis: 'both' }
 }
 
 function formOf(customer: CustomerRow): CustomerForm {
   return {
     full_name: customer.full_name || customer.display_name,
     email: customer.email, mobile: customer.mobile || '',
+    birth_date: customer.birth_date ?? '',
     whmcs_user_id: String(customer.whmcs_user_id ?? customer.whmcs_client_id ?? ''),
     status: customer.status,
     traffic_basis: customer.traffic_basis ?? 'both',
@@ -55,7 +61,7 @@ function actionLabel(value: unknown, lang: Lang): string {
  * popup confirmation, full search + table filters, and per-user action
  * assignment (POST /customers/<id>/actions). */
 export function CustomersPage() {
-  const { lang } = useApp()
+  const { lang, calendarSystem } = useApp()
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const params = new URLSearchParams()
@@ -99,6 +105,11 @@ export function CustomersPage() {
     try {
       const body = {
         full_name: form.full_name, email: form.email, mobile: form.mobile,
+        // Date-picker follow-up (2026-12-03): Gregorian ISO, like
+        // every other picker field; null when empty — on update an
+        // explicit null clears the stored date, on create null means
+        // "none" (see _set_customer_birth_date on the backend).
+        birth_date: form.birth_date || null,
         whmcs_user_id: form.whmcs_user_id ? Number(form.whmcs_user_id) : undefined,
         status: form.status,
         traffic_basis: form.traffic_basis,
@@ -168,6 +179,7 @@ export function CustomersPage() {
                     <th scope="col">{t(lang, 'fullName')}</th>
                     <th scope="col">{t(lang, 'email')}</th>
                     <th scope="col">{t(lang, 'mobile')}</th>
+                    <th scope="col">{t(lang, 'birthDate')}</th>
                     <th scope="col">{t(lang, 'whmcsUserId')}</th>
                     <th scope="col">{t(lang, 'serviceCount')}</th>
                     <th scope="col">{t(lang, 'used')}</th>
@@ -183,6 +195,7 @@ export function CustomersPage() {
                       <td>{customer.full_name || customer.display_name}</td>
                       <td className="key-cell">{customer.email}</td>
                       <td className="key-cell">{customer.mobile || '—'}</td>
+                      <td className="nowrap">{formatDateInSystem(customer.birth_date ?? '', calendarSystem, lang)}</td>
                       <td>{customer.whmcs_user_id ?? customer.whmcs_client_id}</td>
                       <td>{customer.service_count}</td>
                       <td className="nowrap">{formatBytes(customer.used_bytes, lang)}</td>
@@ -285,6 +298,12 @@ export function CustomersPage() {
               <label htmlFor="customer-form-mobile">{t(lang, 'mobile')}</label>
               <input id="customer-form-mobile" data-testid="customer-form-mobile" value={form.mobile}
                 onChange={(event) => setForm({ ...form, mobile: event.target.value })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="customer-form-birth-date">{t(lang, 'birthDate')}</label>
+              <DatePicker id="customer-form-birth-date" testId="customer-form-birth-date"
+                value={form.birth_date} onChange={(iso) => setForm({ ...form, birth_date: iso })}
+                lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'birthDate')} />
             </div>
             <div className="form-group">
               <label htmlFor="customer-form-whmcs">{t(lang, 'whmcsUserId')}</label>

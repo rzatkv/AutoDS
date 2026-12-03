@@ -1611,8 +1611,7 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
               <div className="form-group">
                 <label htmlFor="api-key-expiry">{t(lang, 'apiKeyExpiry')}</label>
                 <DatePicker id="api-key-expiry" testId="api-key-expiry" value={expiry} onChange={setExpiry}
-                  lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'apiKeyExpiry')}
-                  placeholder={t(lang, 'dateIsoPlaceholder')} />
+                  lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'apiKeyExpiry')} />
               </div>
               {formError && <p data-testid="api-key-form-error" className="error-state" role="alert">{formError}</p>}
               <button data-testid="api-key-create-submit" type="submit" className="btn-primary" disabled={busy}>{t(lang, 'createApiKey')}</button>

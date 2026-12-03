@@ -31,6 +31,7 @@ from core.models import (
 )
 from core.models_generated import (
     CommandTemplateVersions,
+    CustomerIndividualProfiles,
     Customers,
     Devices,
     NetworkPolicies,
@@ -1049,6 +1050,16 @@ def customer_out(customer, with_services=False):
             mobile = decrypt(bytes(customer.mobile_enc)).decode("utf-8")
         except Exception:
             mobile = None
+    # Date-picker follow-up (2026-12-03): birth date lives on the
+    # individual profile, not on Customers; None when the customer has
+    # no profile or no date stored. Gregorian ISO, like every other
+    # date the panel reads.
+    profile = CustomerIndividualProfiles.objects.filter(
+        customer_id=customer.id).first()
+    birth_date = (
+        profile.birth_date.isoformat()
+        if profile is not None and profile.birth_date is not None else None
+    )
     row = {
         "id": customer.id,
         "whmcs_client_id": int(customer.whmcs_client_id),
@@ -1057,6 +1068,7 @@ def customer_out(customer, with_services=False):
         "full_name": customer.display_name,
         "email": customer.email,
         "mobile": mobile,
+        "birth_date": birth_date,
         "customer_type": customer.customer_type,
         "whmcs_status": customer.whmcs_status,
         # Round 3 (2026-12-01, traffic basis cascade).

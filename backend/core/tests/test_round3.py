@@ -390,6 +390,46 @@ class CustomerTests(BaseRound3):
             {"action_id": 999999}, content_type="application/json")
         self.assertEqual(bad.status_code, 404, bad.content)
 
+    def test_birth_date_create_update_clear(self):
+        # Date-picker follow-up (2026-12-03): birth date is stored on
+        # the individual profile as a Gregorian ISO date, returned by
+        # customer_out, and cleared by an explicit null.
+        resp = self.client.post("/api/v1/customers", {
+            "full_name": "R3 Birth", "email": "birth@example.invalid",
+            "birth_date": "1990-05-14",
+        }, content_type="application/json")
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(resp.json()["birth_date"], "1990-05-14")
+        created_id = resp.json()["id"]
+        # Updating the date persists; the list read shows it too.
+        put = self.client.put("/api/v1/customers/%d" % created_id, {
+            "birth_date": "1992-11-30",
+        }, content_type="application/json")
+        self.assertEqual(put.status_code, 200, put.content)
+        self.assertEqual(put.json()["birth_date"], "1992-11-30")
+        listed = self.client.get("/api/v1/customers")
+        mine = [c for c in listed.json()["customers"]
+                if c["id"] == created_id]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(mine[0]["birth_date"], "1992-11-30")
+        # Explicit null clears the stored date (profile row stays).
+        cleared = self.client.put("/api/v1/customers/%d" % created_id, {
+            "birth_date": None,
+        }, content_type="application/json")
+        self.assertEqual(cleared.status_code, 200, cleared.content)
+        self.assertIsNone(cleared.json()["birth_date"])
+        # A customer with no birth date at all reads back null.
+        plain = self.client.post("/api/v1/customers", {
+            "full_name": "R3 No Birth",
+        }, content_type="application/json")
+        self.assertEqual(plain.status_code, 201, plain.content)
+        self.assertIsNone(plain.json()["birth_date"])
+        # An impossible date is rejected by the serializer.
+        bad = self.client.post("/api/v1/customers", {
+            "full_name": "R3 Bad Birth", "birth_date": "1990-02-30",
+        }, content_type="application/json")
+        self.assertEqual(bad.status_code, 400, bad.content)
+
     def test_notifications_sent_filters(self):
         NotificationDelivery.objects.create(
             service=self.service, customer=self.customer, channel="email",

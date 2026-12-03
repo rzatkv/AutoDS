@@ -123,12 +123,10 @@ export function AuditLogPage() {
             placeholder={t(lang, 'filterUser')} />
           <label className="settings-meta" htmlFor="activity-from">{t(lang, 'dateFrom')}</label>
           <DatePicker id="activity-from" testId="activity-filter-from" value={from} onChange={setFrom}
-            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateFrom')}
-            placeholder={t(lang, 'dateIsoPlaceholder')} />
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateFrom')} />
           <label className="settings-meta" htmlFor="activity-to">{t(lang, 'dateTo')}</label>
           <DatePicker id="activity-to" testId="activity-filter-to" value={to} onChange={setTo}
-            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateTo')}
-            placeholder={t(lang, 'dateIsoPlaceholder')} />
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateTo')} />
           <label className="settings-meta" htmlFor="activity-q">{t(lang, 'filterText')}</label>
           <input id="activity-q" data-testid="activity-filter-q" value={q}
             onChange={(event) => setQ(event.target.value)}

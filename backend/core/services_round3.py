@@ -44,6 +44,7 @@ from core.models import (
 from core.models_generated import (
     ApiKeys,
     CustomerGroups,
+    CustomerIndividualProfiles,
     Customers,
     Devices,
     NetworkPolicies,
@@ -360,6 +361,32 @@ def _next_manual_client_id():
     return int(last.whmcs_client_id) + 1
 
 
+def _set_customer_birth_date(customer, birth_date):
+    """Persist the customer's birth date on their individual profile.
+
+    birth_date lives on CustomerIndividualProfiles, not on Customers —
+    the profile row is keyed by the customer and also holds the
+    (encrypted) national id, so first_name/last_name are required
+    there; they are derived from the display name (first token + rest)
+    because the panel collects a single full name, and are only set on
+    create so an existing profile's names are never overwritten.
+    Passing None clears the stored date but keeps the profile row (it
+    may hold a national id). The date arrives as a Gregorian ISO date
+    from the picker and is stored verbatim, never converted."""
+    if birth_date is None:
+        CustomerIndividualProfiles.objects.filter(
+            customer_id=customer).update(birth_date=None)
+        return
+    name = (customer.display_name or "").strip()
+    first, _, rest = name.partition(" ")
+    profile, _ = CustomerIndividualProfiles.objects.get_or_create(
+        customer_id=customer,
+        defaults={"first_name": first or name, "last_name": rest},
+    )
+    profile.birth_date = birth_date
+    profile.save(update_fields=["birth_date"])
+
+
 def customer_create(data, admin=None):
     name = (data.get("full_name") or "").strip()
     if not name:
@@ -377,7 +404,7 @@ def customer_create(data, admin=None):
     else:
         client_id = _next_manual_client_id()
     mobile = (data.get("mobile") or "").strip() or None
-    return Customers.objects.create(
+    customer = Customers.objects.create(
         uuid=uuid.uuid4().bytes,
         whmcs_client_id=int(client_id),
         whmcs_user_id=whmcs_user_id,
@@ -389,6 +416,10 @@ def customer_create(data, admin=None):
         mobile_enc=encrypt(mobile.encode("utf-8")) if mobile else None,
         mobile_hash=blind_index(normalize_mobile(mobile)) if mobile else None,
     )
+    # Date-picker follow-up (2026-12-03): birth date from the panel form.
+    if data.get("birth_date") is not None:
+        _set_customer_birth_date(customer, data["birth_date"])
+    return customer
 
 
 def customer_update(customer, data):
@@ -418,6 +449,9 @@ def customer_update(customer, data):
         # Round 3 (2026-12-01, traffic basis cascade): the customer's
         # own basis, or 'inherit_group' for the customer's group.
         customer.traffic_basis = data["traffic_basis"]
+    if "birth_date" in data:
+        # Date-picker follow-up (2026-12-03): null clears the date.
+        _set_customer_birth_date(customer, data.get("birth_date"))
     customer.save()
     return customer
 

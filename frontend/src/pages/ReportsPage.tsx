@@ -135,12 +135,10 @@ export function ReportsPage() {
           <div className="toolbar">
           <label className="settings-meta" htmlFor="report-from">{t(lang, 'dateFrom')}</label>
           <DatePicker id="report-from" testId="report-from" value={from} onChange={setFrom}
-            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateFrom')}
-            placeholder={t(lang, 'dateIsoPlaceholder')} />
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateFrom')} />
           <label className="settings-meta" htmlFor="report-to">{t(lang, 'dateTo')}</label>
           <DatePicker id="report-to" testId="report-to" value={to} onChange={setTo}
-            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateTo')}
-            placeholder={t(lang, 'dateIsoPlaceholder')} />
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateTo')} />
           <label className="settings-meta" htmlFor="report-scope-kind">{t(lang, 'reportScope')}</label>
           <select id="report-scope-kind" data-testid="report-scope-kind" value={scopeKind}
             onChange={(event) => { setScopeKind(event.target.value as ScopeKind); setScopeId('') }}

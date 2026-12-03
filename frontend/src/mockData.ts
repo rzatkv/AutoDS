@@ -515,12 +515,12 @@ let mockResetTokens: Record<string, string> = {}
 // truth in production; the demo shows one customer per service). Quotas
 // and used bytes follow the same single-source totals as the services.
 const customers = [
-  { id: 1, whmcs_client_id: 810001, display_name: 'Demo Customer 01', display_name_fa: 'مشتری نمایشی ۰۱', display_name_en: 'Demo Customer 01', full_name: 'Demo Customer 01', full_name_fa: 'مشتری نمایشی ۰۱', full_name_en: 'Demo Customer 01', email: 'customer01@example.test', mobile: '09120000001', whmcs_user_id: 810001, created_at: '2026-11-21T08:00:00Z', status: 'active', traffic_basis: 'upload' },
-  { id: 2, whmcs_client_id: 810002, display_name: 'Demo Customer 02', display_name_fa: 'مشتری نمایشی ۰۲', display_name_en: 'Demo Customer 02', full_name: 'Demo Customer 02', full_name_fa: 'مشتری نمایشی ۰۲', full_name_en: 'Demo Customer 02', email: 'customer02@example.test', mobile: '09120000002', whmcs_user_id: 810002, created_at: '2026-11-22T08:00:00Z', status: 'suspended', traffic_basis: 'download' },
-  { id: 3, whmcs_client_id: 810003, display_name: 'Demo Customer 03', display_name_fa: 'مشتری نمایشی ۰۳', display_name_en: 'Demo Customer 03', full_name: 'Demo Customer 03', full_name_fa: 'مشتری نمایشی ۰۳', full_name_en: 'Demo Customer 03', email: 'customer03@example.test', mobile: '09120000003', whmcs_user_id: 810003, created_at: '2026-11-23T08:00:00Z', status: 'active', traffic_basis: 'both' },
-  { id: 4, whmcs_client_id: 810004, display_name: 'Demo Customer 04', display_name_fa: 'مشتری نمایشی ۰۴', display_name_en: 'Demo Customer 04', full_name: 'Demo Customer 04', full_name_fa: 'مشتری نمایشی ۰۴', full_name_en: 'Demo Customer 04', email: 'customer04@example.test', mobile: '09120000004', whmcs_user_id: 810004, created_at: '2026-11-24T08:00:00Z', status: 'active', traffic_basis: 'inherit_group' },
-  { id: 5, whmcs_client_id: 810005, display_name: 'Demo Customer 05', display_name_fa: 'مشتری نمایشی ۰۵', display_name_en: 'Demo Customer 05', full_name: 'Demo Customer 05', full_name_fa: 'مشتری نمایشی ۰۵', full_name_en: 'Demo Customer 05', email: 'customer05@example.test', mobile: '09120000005', whmcs_user_id: 810005, created_at: '2026-11-25T08:00:00Z', status: 'suspended', traffic_basis: 'both' },
-  { id: 6, whmcs_client_id: 810006, display_name: 'Demo Customer 06', display_name_fa: 'مشتری نمایشی ۰۶', display_name_en: 'Demo Customer 06', full_name: 'Demo Customer 06', full_name_fa: 'مشتری نمایشی ۰۶', full_name_en: 'Demo Customer 06', email: 'customer06@example.test', mobile: '09120000006', whmcs_user_id: 810006, created_at: '2026-11-26T08:00:00Z', status: 'active', traffic_basis: 'download' },
+  { id: 1, whmcs_client_id: 810001, display_name: 'Demo Customer 01', display_name_fa: 'مشتری نمایشی ۰۱', display_name_en: 'Demo Customer 01', full_name: 'Demo Customer 01', full_name_fa: 'مشتری نمایشی ۰۱', full_name_en: 'Demo Customer 01', email: 'customer01@example.test', mobile: '09120000001', birth_date: '1990-05-14', whmcs_user_id: 810001, created_at: '2026-11-21T08:00:00Z', status: 'active', traffic_basis: 'upload' },
+  { id: 2, whmcs_client_id: 810002, display_name: 'Demo Customer 02', display_name_fa: 'مشتری نمایشی ۰۲', display_name_en: 'Demo Customer 02', full_name: 'Demo Customer 02', full_name_fa: 'مشتری نمایشی ۰۲', full_name_en: 'Demo Customer 02', email: 'customer02@example.test', mobile: '09120000002', birth_date: '1985-11-02', whmcs_user_id: 810002, created_at: '2026-11-22T08:00:00Z', status: 'suspended', traffic_basis: 'download' },
+  { id: 3, whmcs_client_id: 810003, display_name: 'Demo Customer 03', display_name_fa: 'مشتری نمایشی ۰۳', display_name_en: 'Demo Customer 03', full_name: 'Demo Customer 03', full_name_fa: 'مشتری نمایشی ۰۳', full_name_en: 'Demo Customer 03', email: 'customer03@example.test', mobile: '09120000003', birth_date: '1998-03-21', whmcs_user_id: 810003, created_at: '2026-11-23T08:00:00Z', status: 'active', traffic_basis: 'both' },
+  { id: 4, whmcs_client_id: 810004, display_name: 'Demo Customer 04', display_name_fa: 'مشتری نمایشی ۰۴', display_name_en: 'Demo Customer 04', full_name: 'Demo Customer 04', full_name_fa: 'مشتری نمایشی ۰۴', full_name_en: 'Demo Customer 04', email: 'customer04@example.test', mobile: '09120000004', birth_date: '1979-08-30', whmcs_user_id: 810004, created_at: '2026-11-24T08:00:00Z', status: 'active', traffic_basis: 'inherit_group' },
+  { id: 5, whmcs_client_id: 810005, display_name: 'Demo Customer 05', display_name_fa: 'مشتری نمایشی ۰۵', display_name_en: 'Demo Customer 05', full_name: 'Demo Customer 05', full_name_fa: 'مشتری نمایشی ۰۵', full_name_en: 'Demo Customer 05', email: 'customer05@example.test', mobile: '09120000005', birth_date: '1995-01-17', whmcs_user_id: 810005, created_at: '2026-11-25T08:00:00Z', status: 'suspended', traffic_basis: 'both' },
+  { id: 6, whmcs_client_id: 810006, display_name: 'Demo Customer 06', display_name_fa: 'مشتری نمایشی ۰۶', display_name_en: 'Demo Customer 06', full_name: 'Demo Customer 06', full_name_fa: 'مشتری نمایشی ۰۶', full_name_en: 'Demo Customer 06', email: 'customer06@example.test', mobile: '09120000006', birth_date: '1988-06-25', whmcs_user_id: 810006, created_at: '2026-11-26T08:00:00Z', status: 'active', traffic_basis: 'download' },
 ]
 
 function customerRow(customer: (typeof customers)[number]) {
@@ -1474,7 +1474,7 @@ function mockGetRaw(path: string, body?: unknown): unknown {
     const c = customers.find((x) => x.id === id) as unknown as Record<string, unknown> | undefined
     if (c) {
       const b = body as Record<string, unknown>
-      for (const key of ['full_name', 'display_name', 'email', 'mobile', 'whmcs_user_id', 'whmcs_client_id', 'status', 'traffic_basis']) {
+      for (const key of ['full_name', 'display_name', 'email', 'mobile', 'birth_date', 'whmcs_user_id', 'whmcs_client_id', 'status', 'traffic_basis']) {
         if (b[key] !== undefined) c[key] = b[key]
       }
       if (b.full_name !== undefined) c.display_name = b.full_name
@@ -1487,13 +1487,13 @@ function mockGetRaw(path: string, body?: unknown): unknown {
     return {}
   }
   if (clean === '/customers' && body) {
-    const b = body as { full_name?: string; display_name?: string; email?: string; mobile?: string; whmcs_user_id?: number; whmcs_client_id?: number; status?: string; traffic_basis?: string }
+    const b = body as { full_name?: string; display_name?: string; email?: string; mobile?: string; birth_date?: string | null; whmcs_user_id?: number; whmcs_client_id?: number; status?: string; traffic_basis?: string }
     const id = Math.max(0, ...customers.map((c) => c.id)) + 1
     const row = {
       id, whmcs_client_id: b.whmcs_client_id ?? b.whmcs_user_id ?? 810000 + id,
       display_name: b.full_name ?? b.display_name ?? '', display_name_fa: b.full_name ?? b.display_name ?? '', display_name_en: b.full_name ?? b.display_name ?? '',
       full_name: b.full_name ?? b.display_name ?? '', full_name_fa: b.full_name ?? b.display_name ?? '', full_name_en: b.full_name ?? b.display_name ?? '',
-      email: b.email ?? '', mobile: b.mobile ?? '', whmcs_user_id: b.whmcs_user_id ?? b.whmcs_client_id ?? 810000 + id,
+      email: b.email ?? '', mobile: b.mobile ?? '', birth_date: b.birth_date ?? '', whmcs_user_id: b.whmcs_user_id ?? b.whmcs_client_id ?? 810000 + id,
       created_at: new Date().toISOString(), status: b.status ?? 'active',
       traffic_basis: b.traffic_basis ?? 'both',
     }

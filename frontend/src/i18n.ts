@@ -817,12 +817,11 @@ export const strings = {
   time: { fa: 'زمان', en: 'Time' },
   dateFrom: { fa: 'از تاریخ', en: 'From date' },
   dateTo: { fa: 'تا تاریخ', en: 'To date' },
-  // Language-purity round 2: the native <input type="date"> showed the
-  // browser-locale placeholder ("mm/dd/yyyy") in the Persian UI, so
-  // date filters use a text input with a translated placeholder
-  // instead. The placeholder is a Gregorian example date (the value
-  // the API expects is ISO YYYY-MM-DD), rendered in the app language.
-  dateIsoPlaceholder: { fa: '۲۰۲۶-۱۲-۰۲', en: '2026-12-02' },
+  // Date-picker follow-up (2026-12-03): the hardcoded Gregorian
+  // example placeholder is gone — an empty DatePicker now shows
+  // TODAY in the picker's current system via its own fallback
+  // (formatTypedDate(todayIn(system))), so the hint always follows
+  // the admin's display setting instead of showing a raw ISO date.
   invalidDate: { fa: 'تاریخ نامعتبر است (قالب: سال-ماه-روز)', en: 'Invalid date (format: YYYY-MM-DD)' },
   scope: { fa: 'دامنه', en: 'Scope' },
   scopeProductGroup: { fa: 'گروه محصول', en: 'Product group' },
@@ -938,6 +937,9 @@ export const strings = {
   whmcsUserId: { fa: 'شناسه کاربر در WHMCS', en: 'WHMCS user ID' },
   addCustomer: { fa: 'افزودن مشتری', en: 'Add customer' },
   editCustomer: { fa: 'ویرایش مشتری', en: 'Edit customer' },
+  // Date-picker follow-up (2026-12-03): birth date on the customer
+  // form + table, formatted per the admin's display setting.
+  birthDate: { fa: 'تاریخ تولد', en: 'Date of birth' },
   customerCreated: { fa: 'مشتری ایجاد شد', en: 'Customer created' },
   customerUpdated: { fa: 'مشتری به‌روز شد', en: 'Customer updated' },
   customerDeleted: { fa: 'مشتری حذف شد', en: 'Customer deleted' },

@@ -91,12 +91,10 @@ export function SentNotificationsPage() {
           </select>
           <label htmlFor="sent-from" className="settings-meta">{t(lang, 'dateFrom')}</label>
           <DatePicker id="sent-from" testId="sent-filter-from" value={from} onChange={setFrom}
-            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateFrom')}
-            placeholder={t(lang, 'dateIsoPlaceholder')} />
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateFrom')} />
           <label htmlFor="sent-to" className="settings-meta">{t(lang, 'dateTo')}</label>
           <DatePicker id="sent-to" testId="sent-filter-to" value={to} onChange={setTo}
-            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateTo')}
-            placeholder={t(lang, 'dateIsoPlaceholder')} />
+            lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'dateTo')} />
         </div>
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (

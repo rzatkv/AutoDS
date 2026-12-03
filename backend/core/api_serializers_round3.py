@@ -32,6 +32,11 @@ class CustomerCreateSerializer(serializers.Serializer):
     traffic_basis = serializers.ChoiceField(
         choices=("download", "upload", "both", "inherit_group"),
         required=False, default="both")
+    # Date-picker follow-up (2026-12-03): the customer's birth date.
+    # Stored on CustomerIndividualProfiles (see services_round3), never
+    # converted — it arrives as a Gregorian ISO date, like every other
+    # picker field, and is stored verbatim.
+    birth_date = serializers.DateField(required=False, allow_null=True)
 
 
 class CustomerUpdateSerializer(serializers.Serializer):
@@ -44,6 +49,9 @@ class CustomerUpdateSerializer(serializers.Serializer):
     traffic_basis = serializers.ChoiceField(
         choices=("download", "upload", "both", "inherit_group"),
         required=False)
+    # Date-picker follow-up (2026-12-03): birth date, see the create
+    # serializer above; null clears the stored date.
+    birth_date = serializers.DateField(required=False, allow_null=True)
 
 
 class CustomerActionSerializer(serializers.Serializer):

@@ -8,8 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { formatDateInSystem, formatDateTimeInSystem } from '../i18n'
-import { convertDate, formatCalDate } from '../calendar'
-import { resetMockRound } from '../mockData'
+import { convertDate, formatCalDate, fromJdn, toLocaleDigits, todayJdn } from '../calendar'
+import { mockGet, resetMockRound } from '../mockData'
 
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,FAKEQR' } }))
@@ -174,5 +174,90 @@ describe('picker wiring: sent-notifications date filter', () => {
     // Clearing the field restores the full list.
     fireEvent.change(from, { target: { value: '' } })
     await waitFor(() => expect(screen.getByTestId('sent-notifications-table-email')).toHaveTextContent('ADS-SRV-2026-000003'))
+  })
+})
+
+describe('follow-up: empty pickers show today in the display system', () => {
+  // The placeholder is the component's own fallback
+  // (formatTypedDate(todayIn(system))) once the hardcoded ISO
+  // placeholder is gone — today in the picker's current system.
+  function todayTyped(system: 'jalali' | 'gregorian' | 'hijri', lang: 'fa' | 'en'): string {
+    const d = fromJdn(system, todayJdn())
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return [toLocaleDigits(d.y, lang), toLocaleDigits(pad(d.m), lang), toLocaleDigits(pad(d.d), lang)].join('-')
+  }
+
+  it('fa: reports from/to placeholders are today in Jalali, not a raw ISO date', async () => {
+    renderLang('fa', 'reports')
+    fireEvent.click(screen.getByTestId('report-export-open'))
+    const from = await waitFor(() => screen.getByTestId('report-from'))
+    expect(from).toHaveValue('')
+    expect(from).toHaveAttribute('placeholder', todayTyped('jalali', 'fa'))
+    expect(from.getAttribute('placeholder')).not.toContain('2026-12-02')
+    expect(screen.getByTestId('report-to')).toHaveAttribute('placeholder', todayTyped('jalali', 'fa'))
+  })
+
+  it('en: with a stored Gregorian setting the placeholder is today in Gregorian', async () => {
+    window.localStorage.setItem('autods.calendar.system', 'gregorian')
+    renderLang('en', 'reports')
+    fireEvent.click(screen.getByTestId('report-export-open'))
+    const from = await waitFor(() => screen.getByTestId('report-from'))
+    expect(from).toHaveAttribute('placeholder', todayTyped('gregorian', 'en'))
+  })
+})
+
+describe('follow-up: customers birth_date picker + column', () => {
+  it('fa: table shows the birth date in Jalali by default', async () => {
+    renderLang('fa', 'customers')
+    const table = await waitFor(() => screen.getByTestId('customers-table'))
+    expect(table).toHaveTextContent('تاریخ تولد')
+    // Demo customer 01: birth_date 1990-05-14 = 24 Ordibehesht 1369.
+    expect(table).toHaveTextContent('۲۴ اردیبهشت ۱۳۶۹')
+    expect(table.textContent).not.toContain('1990-05-14')
+  })
+
+  it('en: table shows the birth date in Gregorian when stored', async () => {
+    window.localStorage.setItem('autods.calendar.system', 'gregorian')
+    renderLang('en', 'customers')
+    const table = await waitFor(() => screen.getByTestId('customers-table'))
+    expect(table).toHaveTextContent('14 May 1990')
+  })
+
+  it('fa: editing a birth date through the picker saves the Gregorian ISO', async () => {
+    renderLang('fa', 'customers')
+    await waitFor(() => expect(screen.getByTestId('customers-table')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('customer-edit-1'))
+    await waitFor(() => expect(screen.getByTestId('customer-form-modal')).toBeInTheDocument())
+    const input = screen.getByTestId('customer-form-birth-date')
+    expect(input).toHaveValue('۱۳۶۹-۰۲-۲۴')
+    fireEvent.focus(input)
+    // The popup opens on the stored value's month (Ordibehesht 1369),
+    // so pick a day in that grid: 1990-05-20 = 30 Ordibehesht 1369.
+    fireEvent.click(screen.getByTestId('customer-form-birth-date-day-1990-05-20'))
+    expect(input).toHaveValue('۱۳۶۹-۰۲-۳۰')
+    fireEvent.click(screen.getByTestId('customer-form-submit'))
+    await waitFor(() => expect(screen.getByTestId('customers-table')).toHaveTextContent('۳۰ اردیبهشت ۱۳۶۹'))
+    const customers = (mockGet('/customers') as { customers: Array<{ id: number; birth_date?: string | null }> }).customers
+    expect(customers.find((c) => c.id === 1)?.birth_date).toBe('1990-05-20')
+  })
+
+  it('fa: creating a customer with a birth date stores it', async () => {
+    renderLang('fa', 'customers')
+    await waitFor(() => expect(screen.getByTestId('customers-table')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('customer-create'))
+    await waitFor(() => expect(screen.getByTestId('customer-form-modal')).toBeInTheDocument())
+    fireEvent.change(screen.getByTestId('customer-form-name'), { target: { value: 'مشتری تولد' } })
+    fireEvent.change(screen.getByTestId('customer-form-email'), { target: { value: 'birth@test.invalid' } })
+    const input = screen.getByTestId('customer-form-birth-date')
+    fireEvent.focus(input)
+    // The popup opens on today's month (Azar 1405), so pick a day in
+    // that grid: 2026-12-05 = 14 Azar 1405.
+    fireEvent.click(screen.getByTestId('customer-form-birth-date-day-2026-12-05'))
+    expect(input).toHaveValue('۱۴۰۵-۰۹-۱۴')
+    fireEvent.click(screen.getByTestId('customer-form-submit'))
+    await waitFor(() => expect(screen.getByTestId('customer-notice')).toHaveTextContent('مشتری ایجاد شد'))
+    const customers = (mockGet('/customers') as { customers: Array<{ display_name?: string; birth_date?: string | null }> }).customers
+    const created = customers.find((c) => c.display_name === 'مشتری تولد')
+    expect(created?.birth_date).toBe('2026-12-05')
   })
 })
