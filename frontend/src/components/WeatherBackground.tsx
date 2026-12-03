@@ -151,6 +151,22 @@ export function getStarBaseAlpha(kind: WeatherKind): number {
   return 0.95
 }
 
+/** Round 11 fix-up — how many canvas clouds spawn for a live weather
+ * kind. Rain/snow/fog are OVERCAST skies: the user sees clouds, not
+ * a bare gradient. Previously only 'cloudy' (7) and storm (4)
+ * spawned any, so live rain showed NO clouds at all in the open sky
+ * — the SVG scene clouds sit in the bottom strip, mostly behind the
+ * widget cards, so they cannot carry the sky. Clear skies spawn
+ * none; thunder gets only the storm bank (4); rain + storm wind
+ * gets both (5 + 4). */
+export function getCloudCount(kind: WeatherKind, storm: boolean): number {
+  let n = 0
+  if (kind === 'cloudy') n += 7
+  if (kind === 'rain' || kind === 'snow' || kind === 'fog') n += 5
+  if (storm) n += 4
+  return n
+}
+
 /** Round 11 — JS-driven scene motion: the CSS animations on the SVG
  * trees/clouds run in Playwright (bounding rects move ±18–59px in
  * 10s) but the cloud browser's screenshots show pixel-identical
@@ -1289,12 +1305,13 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // ambience) so leaves/petals fall IN FRONT of them instead of
       // being dimmed by a cloud drawn over them.
       if (live) {
-        // Cloudy: 7 large drifting clouds (was 8 smaller, fainter
-        // ones) — the live demo is overcast, so these are the clouds
-        // the user actually sees.
-        if (kind === 'cloudy') push('cloud', 7)
-        // Storm: a bank of dark clouds rolls over the scene.
-        if (storm) push('cloud', 4)
+        // Clouds FIRST (far background, behind the seasonal
+        // ambience) so leaves/petals fall IN FRONT of them instead of
+        // being dimmed by a cloud drawn over them. Count per
+        // getCloudCount: cloudy 7, rain/snow/fog 5 (overcast skies
+        // show clouds), storm bank +4 — the live demo is overcast,
+        // so these are the clouds the user actually sees.
+        push('cloud', getCloudCount(kind, storm))
         if (kind === 'fog') push('fogbank', 7)
       }
       // Seasonal ambience — ALWAYS, live or season-only. The season

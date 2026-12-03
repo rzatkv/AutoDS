@@ -10,6 +10,7 @@ beforeAll(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
 })
 import WeatherBackground, {
+  getCloudCount,
   getDiscAlpha,
   getStarBaseAlpha,
   getWeatherDisplayKind,
@@ -72,6 +73,16 @@ describe('round 11: disc/stars are never hidden by heavy weather', () => {
     expect(getStarBaseAlpha('snow')).toBe(0.3)
     expect(getStarBaseAlpha('cloudy')).toBe(0.55)
     expect(getStarBaseAlpha('clear')).toBe(0.95)
+  })
+
+  it('overcast kinds spawn clouds — live rain must show clouds, not a bare gradient', () => {
+    expect(getCloudCount('cloudy', false)).toBe(7)
+    expect(getCloudCount('rain', false)).toBe(5)
+    expect(getCloudCount('snow', false)).toBe(5)
+    expect(getCloudCount('fog', false)).toBe(5)
+    expect(getCloudCount('clear', false)).toBe(0)
+    expect(getCloudCount('thunder', true)).toBe(4)
+    expect(getCloudCount('rain', true)).toBe(9)
   })
 })
 
