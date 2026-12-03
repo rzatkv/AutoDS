@@ -110,3 +110,91 @@ describe('WeatherBackground', () => {
     }
   })
 })
+
+describe('living accent cycle (round 10)', () => {
+  beforeEach(() => {
+    // Fake performance too: the scheduler's deadlines run on
+    // performance.now(), so the cycle only advances under fake
+    // timers if the clock is faked as well.
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'],
+    })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    delete document.documentElement.dataset.season
+    delete document.documentElement.dataset.timeofday
+  })
+
+  it('enrolls hosts with a random slot and cycles leaving → gone → landing → settled', () => {
+    const host = document.createElement('button')
+    host.className = 'btn-primary'
+    host.textContent = 'Save'
+    document.body.appendChild(host)
+    const { unmount } = render(<WeatherBackground season="autumn" weather={baseWeather} />)
+    const slot = host.getAttribute('data-accent-slot')
+    expect(slot).not.toBeNull()
+    expect(['0', '1', '2', '3']).toContain(slot)
+    // Advance one tick at a time until the expected phase shows —
+    // the settled/gone waits are random (4–20s / 5–18s), so a fixed
+    // jump can land in any phase.
+    const advanceUntil = (cond: () => boolean, maxMs: number) => {
+      let advanced = 0
+      while (!cond() && advanced < maxMs) {
+        vi.advanceTimersByTime(700)
+        advanced += 700
+      }
+      expect(cond()).toBe(true)
+    }
+    // Settled 4–20s, then it slides off.
+    advanceUntil(() => host.classList.contains('accent-leaving'), 26000)
+    // Slide-off takes 1.3s; then the mark is gone.
+    vi.advanceTimersByTime(2000)
+    expect(host.classList.contains('accent-leaving')).toBe(false)
+    expect(host.classList.contains('accent-gone')).toBe(true)
+    // Gone 5–18s; then a new leaf lands (at a valid slot).
+    advanceUntil(() => host.classList.contains('accent-landing'), 20000)
+    expect(host.classList.contains('accent-gone')).toBe(false)
+    expect(['0', '1', '2', '3']).toContain(host.getAttribute('data-accent-slot'))
+    // Landing takes 0.9s; then it settles again, mark visible.
+    vi.advanceTimersByTime(1500)
+    expect(host.classList.contains('accent-landing')).toBe(false)
+    expect(host.classList.contains('accent-gone')).toBe(false)
+    expect(host.classList.contains('accent-leaving')).toBe(false)
+    unmount()
+  })
+
+  it('enrolls hosts added later (navigation) via MutationObserver', async () => {
+    const { unmount } = render(<WeatherBackground season="autumn" weather={baseWeather} />)
+    const host = document.createElement('button')
+    host.className = 'btn-ghost'
+    document.body.appendChild(host)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(host.getAttribute('data-accent-slot')).not.toBeNull()
+    unmount()
+  })
+
+  it('does not start under prefers-reduced-motion', () => {
+    const spy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (q) =>
+        ({
+          matches: q === '(prefers-reduced-motion: reduce)',
+          media: q,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
+    const host = document.createElement('button')
+    host.className = 'btn-primary'
+    document.body.appendChild(host)
+    const { unmount } = render(<WeatherBackground season="autumn" weather={baseWeather} />)
+    expect(host.getAttribute('data-accent-slot')).toBeNull()
+    unmount()
+    spy.mockRestore()
+  })
+})

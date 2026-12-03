@@ -147,6 +147,38 @@
   }
 }
 
+/* NATURAL BEND (round 10): the trunk + canopy flex about the trunk
+ * base — the top of the tree moves more than the base, like a real
+ * tree bending in the wind. It rides on top of the whole-tree slide
+ * (.tree-sway) and under the canopy's own lean (.tree-canopy), so
+ * the three motions compose into a bend instead of a rigid sideways
+ * slide. transform-box: fill-box + origin 50% 100% pivots at the
+ * trunk base; staggered periods keep the trees out of lockstep. */
+.weather-scene .tree-bend {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: weather-tree-bend 9s ease-in-out infinite alternate;
+}
+
+.weather-scene .tree-bend-b {
+  animation-duration: 10.5s;
+  animation-delay: -4s;
+}
+
+.weather-scene .tree-bend-c {
+  animation-duration: 8s;
+  animation-delay: -2s;
+}
+
+@keyframes weather-tree-bend {
+  from {
+    transform: rotate(-3.5deg);
+  }
+  to {
+    transform: rotate(3.5deg);
+  }
+}
+
 .weather-scene .tree-canopy {
   transform-box: fill-box;
   transform-origin: 50% 100%;
@@ -211,6 +243,12 @@
   animation-delay: -20s;
 }
 
+.weather-scene .scene-cloud-4 {
+  opacity: 0.5;
+  animation-duration: 55s;
+  animation-delay: -30s;
+}
+
 @keyframes weather-cloud-drift {
   /* ±260px (was ±180px): the scene clouds drift across the sky band
      of the scene strip. The wider range makes the drift unmistakable
@@ -229,6 +267,7 @@
 @media (prefers-reduced-motion: reduce) {
   .weather-scene .tree-canopy,
   .weather-scene .tree-sway,
+  .weather-scene .tree-bend,
   .weather-scene .scene-cloud,
   .weather-scene .mountain-far {
     animation: none;
