@@ -2026,14 +2026,20 @@ html[data-timeofday='sunset'] .weather-scene { filter: brightness(0.88) saturate
   height: min(36vh, 300px);
   pointer-events: none;
 }
-.weather-scene .tree-trunk { fill: #4a2f18; }
-.weather-scene .tree-branch { stroke: #3d2712; stroke-width: 2.5; fill: none; stroke-linecap: round; }
+.weather-scene .tree-trunk { fill: #2d1a0c; }
+.weather-scene .tree-branch { stroke: #241505; stroke-width: 3; fill: none; stroke-linecap: round; }
 .weather-scene .tree-snow,
 .weather-scene .tree-fruit,
 .weather-scene .tree-blossom,
 .weather-scene .snowman,
 .weather-scene .ground-flower,
-.weather-scene .ground-leaves { display: none; }
+.weather-scene .ground-leaves,
+.weather-scene .puddle { display: none; }
+/* Rain puddles (round 12, user's maple reference): standing water
+   only shows while it actually rains — never faked in dry weather. */
+.app-bg[data-weather='rain'] .weather-scene .puddle,
+.app-bg[data-weather='thunder'] .weather-scene .puddle,
+.app-bg[data-weather='storm'] .weather-scene .puddle { display: block; }
 /* Spring: fresh green canopies + blossom + ground flowers. */
 .weather-scene[data-season='spring'] .ground-back { fill: #a7e8b8; }
 .weather-scene[data-season='spring'] .ground-front { fill: #86d99a; }
@@ -2060,11 +2066,15 @@ html[data-timeofday='sunset'] .weather-scene { filter: brightness(0.88) saturate
    looks. Fallen leaves speckle the ground. */
 .weather-scene[data-season='autumn'] .ground-back { fill: #d9a75f; }
 .weather-scene[data-season='autumn'] .ground-front { fill: #c08a3e; }
-.weather-scene[data-season='autumn'] .tree-canopy-a { fill: #c2701a; }
+/* Autumn palette from the user's maple reference (2026-12-03): the
+   canopy is maple red / amber / gold, not one flat orange-brown —
+   the reference's depth comes from distinct red, orange and sunlit
+   gold leaf masses against near-black trunks. */
+.weather-scene[data-season='autumn'] .tree-canopy-a { fill: #b91c1c; }
 .weather-scene[data-season='autumn'] .tree-canopy-b { fill: #166534; }
-.weather-scene[data-season='autumn'] .tree-canopy-c { fill: #b4500e; }
-.weather-scene[data-season='autumn'] .tree-accent-a { fill: #d97706; }
-.weather-scene[data-season='autumn'] .tree-accent-c { fill: #ea7c1e; }
+.weather-scene[data-season='autumn'] .tree-canopy-c { fill: #d97706; }
+.weather-scene[data-season='autumn'] .tree-accent-a { fill: #f2b705; }
+.weather-scene[data-season='autumn'] .tree-accent-c { fill: #ea580c; }
 .weather-scene[data-season='autumn'] .ground-leaves { display: block; }
 /* Winter: pale icy canopies + snow caps + snowmen, white ground.
    The pine (b) stays a dark evergreen under its snow. */

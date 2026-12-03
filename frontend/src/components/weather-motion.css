@@ -96,11 +96,11 @@
  * overlapping foliage masses — not one flat orange blob. */
 
 .weather-scene .canopy-back {
-  filter: brightness(0.72);
+  filter: brightness(0.6);
 }
 
 .weather-scene .canopy-light {
-  filter: brightness(1.28);
+  filter: brightness(1.45);
 }
 
 .weather-scene .foliage-cluster path {
@@ -116,14 +116,16 @@
  * edges sit at widget boundaries (static). The trunk is a sharp,
  * dark, high-contrast vertical — when the WHOLE tree shifts, the
  * trunk moves with it, and that movement is unmistakable even
- * where the canopy is only a wash. ±28 tree-local units (≈ ±22 CSS
- * px back row, ±34–38 front row) on top of the canopy's own
- * ±26 lean, so the total canopy travel is up to ±54 units. Slow
+ * where the canopy is only a wash. ±38 tree-local units (≈ ±30 CSS
+ * px back row, ±51 front row) on top of the canopy's own
+ * ±26 lean, so the total canopy travel is up to ±64 units. Slow
  * periods, staggered per variant, so the trees never move in
  * lockstep. The outer tree <g> holds the positioning transform
  * attribute, so this animation lives on a nested <g> — a CSS
  * transform on the outer <g> would override its attribute and
- * throw the tree to the origin. */
+ * throw the tree to the origin. Round 12: ±38 units (≈ ±30 CSS px
+ * back row, ±51 front row) — the bigger slide makes the trunk
+ * motion unmistakable in the clear bottom band below the widgets. */
 .weather-scene .tree-sway {
   animation: weather-tree-sway-whole 7s ease-in-out infinite alternate;
 }
@@ -139,11 +141,14 @@
 }
 
 @keyframes weather-tree-sway-whole {
+  /* Round 12 — ±38px (was ±28px) to match SWAY_PARAMS: the bigger
+     slide makes the trunk motion unmistakable in the clear bottom
+     band below the widget grid. */
   from {
-    transform: translateX(-28px);
+    transform: translateX(-38px);
   }
   to {
-    transform: translateX(28px);
+    transform: translateX(38px);
   }
 }
 
@@ -153,7 +158,8 @@
  * (.tree-sway) and under the canopy's own lean (.tree-canopy), so
  * the three motions compose into a bend instead of a rigid sideways
  * slide. transform-box: fill-box + origin 50% 100% pivots at the
- * trunk base; staggered periods keep the trees out of lockstep. */
+ * trunk base; staggered periods keep the trees out of lockstep.
+ * Round 12: ±5° (was ±3.5°). */
 .weather-scene .tree-bend {
   transform-box: fill-box;
   transform-origin: 50% 100%;
@@ -171,11 +177,12 @@
 }
 
 @keyframes weather-tree-bend {
+  /* Round 12 — ±5° (was ±3.5°) to match SWAY_PARAMS. */
   from {
-    transform: rotate(-3.5deg);
+    transform: rotate(-5deg);
   }
   to {
-    transform: rotate(3.5deg);
+    transform: rotate(5deg);
   }
 }
 

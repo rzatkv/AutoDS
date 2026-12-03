@@ -60,18 +60,18 @@ describe('round 11: disc/stars are never hidden by heavy weather', () => {
     expect(isHeavyWeatherKind('cloudy')).toBe(false)
     expect(isHeavyWeatherKind('clear')).toBe(false)
   })
-  it('disc shows dimmed (0.45) under heavy weather, softened (0.9) through cloud, full (1) when clear', () => {
-    expect(getDiscAlpha('rain')).toBe(0.45)
-    expect(getDiscAlpha('snow')).toBe(0.45)
-    expect(getDiscAlpha('thunder')).toBe(0.45)
-    expect(getDiscAlpha('fog')).toBe(0.45)
-    expect(getDiscAlpha('cloudy')).toBe(0.9)
+  it('disc shows dimmed (0.65) under heavy weather, softened (0.95) through cloud, full (1) when clear', () => {
+    expect(getDiscAlpha('rain')).toBe(0.65)
+    expect(getDiscAlpha('snow')).toBe(0.65)
+    expect(getDiscAlpha('thunder')).toBe(0.65)
+    expect(getDiscAlpha('fog')).toBe(0.65)
+    expect(getDiscAlpha('cloudy')).toBe(0.95)
     expect(getDiscAlpha('clear')).toBe(1)
   })
-  it('stars show faint (0.3) under heavy weather, dimmed (0.55) through cloud, full (0.95) when clear', () => {
-    expect(getStarBaseAlpha('rain')).toBe(0.3)
-    expect(getStarBaseAlpha('snow')).toBe(0.3)
-    expect(getStarBaseAlpha('cloudy')).toBe(0.55)
+  it('stars show faint (0.55) under heavy weather, dimmed (0.7) through cloud, full (0.95) when clear', () => {
+    expect(getStarBaseAlpha('rain')).toBe(0.55)
+    expect(getStarBaseAlpha('snow')).toBe(0.55)
+    expect(getStarBaseAlpha('cloudy')).toBe(0.7)
     expect(getStarBaseAlpha('clear')).toBe(0.95)
   })
 
@@ -112,8 +112,8 @@ describe('round 11: JS-driven sway math (swayValue)', () => {
     expect(SWAY_PARAMS.c.bend.period).toBe(8)
     expect(SWAY_PARAMS.c.canopy.period).toBe(4.2)
     for (const v of ['a', 'b', 'c'] as const) {
-      expect(SWAY_PARAMS[v].sway.amplitude).toBe(28)
-      expect(SWAY_PARAMS[v].bend.amplitude).toBe(3.5)
+      expect(SWAY_PARAMS[v].sway.amplitude).toBe(38)
+      expect(SWAY_PARAMS[v].bend.amplitude).toBe(5)
       expect(SWAY_PARAMS[v].canopy.amplitude).toBe(26)
     }
   })
@@ -147,6 +147,14 @@ describe('WeatherBackground', () => {
       expect(screen.getByTestId('weather-scene').getAttribute('data-season')).toBe(season)
       unmount()
     }
+  })
+
+  it('renders rain puddles in the scene (round 12 — maple reference; CSS shows them only while raining)', () => {
+    const { container, unmount } = render(<WeatherBackground season="autumn" weather={baseWeather} />)
+    const puddle = container.querySelector('.puddle')
+    expect(puddle).not.toBeNull()
+    expect(puddle!.querySelectorAll('ellipse').length).toBeGreaterThanOrEqual(6)
+    unmount()
   })
 
   it('publishes the time of day on <html> and on the canvas', () => {
