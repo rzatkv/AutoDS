@@ -48,15 +48,33 @@
    night wash is dimmed to 0.08) proves the wash is the culprit, but
    the wash cannot simply be dimmed in light theme — it is what
    keeps the white hero text readable over the pale sky. So the
-   wash fades out ONLY across the top disc band (fully off through
-   y~150, fully back by y~280): the discs at gy~115 sit in wash-
-   free sky exactly as on the dashboard, while the hero (y385+
-   desktop, y460+ portrait) and the form keep their full wash.
-   The disc halo (r*3.2) reaches into the fade, which is fine —
-   it is a soft glow, not the disc itself. */
-html[data-theme='light'] .login-container::before {
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 150px, #000 280px);
-  mask-image: linear-gradient(180deg, transparent 0, transparent 150px, #000 280px);
+   wash fades out ONLY across the top disc band: the discs sit in
+   wash-free sky exactly as on the dashboard, while the hero and
+   the form keep their full wash. The disc halo (r*3.2) reaches
+   into the fade, which is fine — it is a soft glow, not the disc
+   itself. ROUND 15 FIX-UP (live-verified 2026-12-03): two findings
+   from the first deployed build — (1) on phones (<769px) the hero
+   title sits at y~150 inside the faded band, so the white hero
+   text went invisible against the raw pale sky: the mask is now
+   scoped to min-width:769px and phones keep the full wash (their
+   discs stay pale, as in round 14 — the hero title and the disc
+   share the same vertical band there, so no vertical mask can
+   separate them); (2) the portrait (886px) login discs sit lower
+   (gy=221, bottom 273), where the old 150→280 fade still left
+   ~55% wash on the disc centre, so the portrait sunset disc read
+   soft peach next to the saturated dashboard disc: the fade now
+   runs transparent through y~200 and fully back by y~360, so the
+   portrait disc centre sees ~13% wash and the desktop hero
+   (top y385) and the 886 portrait hero (top y~735) still keep
+   their full wash. A lower fade to un-veil the trees/puddles was
+   considered and REJECTED: the hero's vertical position moves
+   with the viewport (desktop 385, 886 portrait 735), so no fixed
+   lower fade can sit below the hero at every width. */
+@media (min-width: 769px) {
+  html[data-theme='light'] .login-container::before {
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 200px, #000 360px);
+    mask-image: linear-gradient(180deg, transparent 0, transparent 200px, #000 360px);
+  }
 }
 
 /* Floating gradient orbs: slow GPU-friendly drift (transform only).
