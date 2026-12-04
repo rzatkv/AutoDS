@@ -614,19 +614,46 @@ class SchemaPreferencesAccountsTests(BaseRound2):
         self.assertEqual(get.json()["theme_preset"], "default")
         # Header calendar popover (user, 2026-11-30): default Jalali.
         self.assertEqual(get.json()["calendar_system"], "jalali")
+        # Animation settings (user, 2026-12-04): all parts ON by
+        # default — the full 9-part canonical list.
+        self.assertEqual(get.json()["animation_parts"], {
+            "sway": True, "clouds": True, "particles": True,
+            "precipitation": True, "aurora": True, "celestial": True,
+            "accents": True, "loginOrbs": True, "loginHero": True})
         put = self.client.put(
             "/api/v1/users/me/preferences",
             {"theme_mode": "dark", "theme_preset": "ocean",
              "theme_custom": {"accent": "#123456", "accent2": "#654321",
                               "bg": "#000000", "surface": "#111111"},
-             "calendar_system": "gregorian"},
+             "calendar_system": "gregorian",
+             "animation_parts": {"sway": False, "aurora": False}},
             content_type="application/json")
         self.assertEqual(put.status_code, 200, put.content)
         self.assertEqual(put.json()["theme_preset"], "ocean")
         self.assertEqual(put.json()["calendar_system"], "gregorian")
+        # Round-trip: the two OFF parts stay off, the rest stay ON
+        # (stored merged over the all-true defaults).
+        self.assertFalse(put.json()["animation_parts"]["sway"])
+        self.assertFalse(put.json()["animation_parts"]["aurora"])
+        self.assertTrue(put.json()["animation_parts"]["clouds"])
         again = self.client.get("/api/v1/users/me/preferences")
         self.assertEqual(again.json()["theme_mode"], "dark")
         self.assertEqual(again.json()["calendar_system"], "gregorian")
+        self.assertFalse(again.json()["animation_parts"]["sway"])
+        self.assertTrue(again.json()["animation_parts"]["clouds"])
+        # Unknown part id -> 400; non-boolean value -> 400.
+        bad_part = self.client.put(
+            "/api/v1/users/me/preferences",
+            {"theme_mode": "dark", "theme_preset": "ocean",
+             "theme_custom": {}, "animation_parts": {"nope": True}},
+            content_type="application/json")
+        self.assertEqual(bad_part.status_code, 400, bad_part.content)
+        bad_value = self.client.put(
+            "/api/v1/users/me/preferences",
+            {"theme_mode": "dark", "theme_preset": "ocean",
+             "theme_custom": {}, "animation_parts": {"sway": "yes"}},
+            content_type="application/json")
+        self.assertEqual(bad_value.status_code, 400, bad_value.content)
         bad_system = self.client.put(
             "/api/v1/users/me/preferences",
             {"theme_mode": "dark", "theme_preset": "ocean",

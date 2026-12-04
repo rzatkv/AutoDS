@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { ANIMATION_PARTS } from './animationPrefs'
 import { AppProvider, useApp } from './context'
 import { LiveProvider } from './live/LiveProvider'
 import { Layout, usePanelName } from './components/Layout'
@@ -95,8 +96,22 @@ function AppShell() {
  * translucent hero-gradient wash (login.css), so the trees show around
  * the form/hero, never over it (the login orbs stay as-is). The layer
  * sits in the existing `.app-bg` div (fixed, z-index 0,
- * pointer-events none, aria-hidden) behind the `.layout` shell. */
+ * pointer-events none, aria-hidden) behind the `.layout` shell.
+ *
+ * Animation settings (user, 2026-12-04) — THE CONTRACT the scene
+ * reads: (a) `animationParts` is passed as a prop to
+ * `WeatherBackground`; (b) every part is published on `<html>` as
+ * `data-anim-<part>` = "1" when ON, "0" when OFF, for ALL 9 parts.
+ * The scene only READS these attributes, never sets them; this
+ * component is the single writer. */
 function AppBackground({ season, weather }: { season: Season; weather: WeatherState }) {
+  const { animationParts } = useApp()
+  useEffect(() => {
+    const root = document.documentElement
+    for (const part of ANIMATION_PARTS) {
+      root.setAttribute(`data-anim-${part}`, animationParts[part] ? '1' : '0')
+    }
+  }, [animationParts])
   return (
     <div
       className="app-bg"
@@ -105,7 +120,7 @@ function AppBackground({ season, weather }: { season: Season; weather: WeatherSt
       data-weather={getWeatherDisplayKind(weather)}
       aria-hidden="true"
     >
-      <WeatherBackground season={season} weather={weather} />
+      <WeatherBackground season={season} weather={weather} animationParts={animationParts} />
     </div>
   )
 }

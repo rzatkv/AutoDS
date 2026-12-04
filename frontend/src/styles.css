@@ -2762,6 +2762,62 @@ html[data-season] .accent-gone::after { opacity: 0; }
   html[data-season] .accent-landing::after { animation: none; }
 }
 
+/* ANIMATION TOGGLES (2026-12-04, animation-settings round):
+ * per-part kill-switches driven by the html[data-anim-<part>="0"]
+ * attributes the Settings side publishes (App.tsx is the single
+ * writer). Aurora blobs are hidden entirely when OFF
+ * (WeatherBackground also stops rendering the spans); the seasonal
+ * accent marks on every host — groups A/B/C + segmented + compact,
+ * the ACCENT_HOSTS list in WeatherBackground.tsx — are hidden
+ * entirely when OFF, static marks and living-accent cycle alike
+ * (the scheduler never starts either). The rules use !important so
+ * they beat the per-season ::after rules at equal specificity.
+ * Reduced motion still wins over everything (its own kill-switches
+ * above stay in force). */
+html[data-anim-aurora='0'] .app-bg-blob-1,
+html[data-anim-aurora='0'] .app-bg-blob-2,
+html[data-anim-aurora='0'] .app-bg-blob-3 {
+  display: none !important;
+}
+html[data-anim-accents='0'] .btn-primary::after,
+html[data-anim-accents='0'] .btn-ghost::after,
+html[data-anim-accents='0'] .btn-danger::after,
+html[data-anim-accents='0'] .service-status-row-btn::after,
+html[data-anim-accents='0'] .summary-box::after,
+html[data-anim-accents='0'] .layout-nav-link::after,
+html[data-anim-accents='0'] .layout-nav-group-btn::after,
+html[data-anim-accents='0'] .layout-bottomnav-link::after,
+html[data-anim-accents='0'] .layout-topbar-btn::after,
+html[data-anim-accents='0'] .layout-logout-btn::after,
+html[data-anim-accents='0'] .glass-card.chart-card::after,
+html[data-anim-accents='0'] .profile-trigger-card::after,
+html[data-anim-accents='0'] .about-hero::after,
+html[data-anim-accents='0'] .about-card::after,
+html[data-anim-accents='0'] .theme-picker-inline::after,
+html[data-anim-accents='0'] .modal-panel::after,
+html[data-anim-accents='0'] .docs-section::after,
+html[data-anim-accents='0'] .empty-state::after,
+html[data-anim-accents='0'] [data-testid='service-remaining-block']::after,
+html[data-anim-accents='0'] .modal-close::after,
+html[data-anim-accents='0'] .layout-hamburger::after,
+html[data-anim-accents='0'] .widget-collapse-btn::after,
+html[data-anim-accents='0'] .segmented-btn::after,
+html[data-anim-accents='0'] .btn-compact::after {
+  display: none !important;
+}
+
+/* PHONE LIGHTENING (2026-12-04): the aurora blobs' 90px blur on
+ * up-to-44vw layers is the classic phone-GPU killer — on small
+ * screens the blur drops to 32px and the blobs shrink, so the wash
+ * stays pretty without the bandwidth cost. The drift itself is
+ * transform/opacity-only and stays. */
+@media (max-width: 640px) {
+  .app-bg-blob { filter: blur(32px); }
+  .app-bg-blob-1 { width: 60vw; height: 60vw; min-width: 200px; min-height: 200px; }
+  .app-bg-blob-2 { width: 54vw; height: 54vw; min-width: 180px; min-height: 180px; }
+  .app-bg-blob-3 { width: 40vw; height: 40vw; min-width: 160px; min-height: 160px; }
+}
+
 /* Dashboard widget shells (widgets round, user 2026-11-30): draggable
  * to reorder (grip), resizable with the mouse (corner handle) and
  * collapsible; the layout persists per admin. */
@@ -3053,5 +3109,97 @@ html[data-season] .accent-gone::after { opacity: 0; }
   }
   .docs-table {
     font-size: 0.85rem;
+  }
+}
+
+/* Visual usage guide (2026-12-04 rebuild): screenshot figures with
+ * numbered pin dots overlaid in % coordinates, so the pins track the
+ * image at any width; step numbers use the same accent styling. */
+.guide-intro {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.7;
+  text-align: center;
+}
+.guide-figure {
+  position: relative;
+  margin: 16px 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.guide-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.guide-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-gradient);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #fff;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+.guide-caption {
+  padding: 10px 14px;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--muted);
+  background: var(--surface);
+  text-align: center;
+  border-top: 1px solid var(--border);
+}
+.guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.7;
+  font-size: 0.95rem;
+}
+.guide-step-num {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-gradient);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+@media (max-width: 640px) {
+  .guide-pin,
+  .guide-step-num {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+  }
+  .guide-step {
+    font-size: 0.9rem;
   }
 }

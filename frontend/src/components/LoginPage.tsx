@@ -8,6 +8,7 @@ import { demoPassword, mockTwoFaEnabled } from '../mockData'
 import { useApp } from '../context'
 import { LanguageToggle, ThemeToggle, usePanelName } from './Layout'
 import { Modal } from './Modal'
+import { isAnimationPartEnabled } from './WeatherBackground'
 import { displayName, findCityInCountry } from '../locationData'
 import { formatWeatherLocation } from '../locationPrefs'
 import { TEHRAN_LOCATION, type WeatherLocation, type WeatherState } from '../weather'
@@ -578,7 +579,15 @@ export function LoginPage({ weather }: { weather?: WeatherState }) {
   useEffect(() => {
     if (heroPaused) return undefined
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
-    const id = setInterval(() => setSlide((s) => (s + 1) % labels.hero.length), 5000)
+    const id = setInterval(() => {
+      // ANIMATION TOGGLE (2026-12-04): the 'loginHero' part gates the
+      // automatic rotation — the sibling-published html attribute is
+      // read on every tick, so toggling OFF stops the rotation live
+      // and toggling back ON resumes it without a remount. Manual dot
+      // clicks still change the slide (user-initiated, not automatic
+      // rotation); the entrance rise is gated in login.css.
+      if (isAnimationPartEnabled('loginHero')) setSlide((s) => (s + 1) % labels.hero.length)
+    }, 5000)
     return () => clearInterval(id)
   }, [heroPaused, labels.hero.length])
 

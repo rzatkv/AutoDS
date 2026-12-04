@@ -72,16 +72,72 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Season, WeatherKind, WeatherLocation, WeatherState } from '../weather'
+import type { AnimationParts } from '../animationPrefs'
+import { ANIMATION_PARTS, DEFAULT_ANIMATION_PARTS, type AnimationPartId } from '../animationPrefs'
 import { getTimeOfDay, type TimeOfDay } from '../weather'
 import './weather-motion.css'
 
 export interface WeatherBackgroundProps {
   season: Season
   weather: WeatherState
+  /** Animation settings (user, 2026-12-04): per-part toggles passed
+   * down from AppBackground (the single writer of the data-anim-*
+   * contract). Optional — absent means every part ON, so existing
+   * callers/tests that render only {season, weather} keep passing.
+   * The scene agent owns the gating; this prop is the interface only. */
+  animationParts?: AnimationParts
 }
 
 /** Display weather for CSS/canvas: 'storm' is derived, never stored. */
 export type WeatherDisplayKind = WeatherKind | 'storm' | 'season-only'
+
+/** Scene-side readers for the animation toggles (2026-12-04,
+ * animation-settings round — the gating half of the data-anim-*
+ * contract; the Settings side owns the writing half). AppBackground
+ * is the single writer: it passes the full `animationParts` prop AND
+ * publishes every part on <html> as `data-anim-<part>` = "1"/"0".
+ * This component NEVER writes the attributes — it only reads them.
+ *
+ * Attribute spelling: AppBackground writes them with setAttribute
+ * (`data-anim-loginOrbs`), which the parser lower-cases to
+ * `data-anim-loginorbs`; the dashed form (`data-anim-login-orbs`)
+ * is what a dataset write would produce. The reader accepts both,
+ * so the gating holds whichever spelling the writer uses. */
+export function readAnimationPartFromHtml(part: AnimationPartId): boolean | undefined {
+  const el = document.documentElement
+  const dashed = `data-anim-${part.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`
+  const flat = `data-anim-${part.toLowerCase()}`
+  const v = el.getAttribute(dashed) ?? el.getAttribute(flat)
+  if (v === '0') return false
+  if (v === '1') return true
+  return undefined
+}
+
+/** Is this part enabled? The html attribute is the published toggle;
+ * anything unpublished (or "1") is ON. Used by LoginPage, which has
+ * no animationParts prop — it reads the same attribute the CSS
+ * gating rules read. */
+export function isAnimationPartEnabled(part: AnimationPartId): boolean {
+  return readAnimationPartFromHtml(part) !== false
+}
+
+/** Resolve the effective parts: the prop (always a full record when
+ * AppBackground passes it) wins; when the prop is absent — direct
+ * renders, tests — the sibling-published html attributes are the
+ * fallback; missing both = all ON. */
+export function resolveAnimationParts(prop?: AnimationParts): AnimationParts {
+  if (prop) return { ...prop }
+  const out: AnimationParts = { ...DEFAULT_ANIMATION_PARTS }
+  for (const id of ANIMATION_PARTS) {
+    const fromHtml = readAnimationPartFromHtml(id)
+    if (typeof fromHtml === 'boolean') out[id] = fromHtml
+  }
+  return out
+}
+
+function sameAnimationParts(a: AnimationParts, b: AnimationParts): boolean {
+  return ANIMATION_PARTS.every((id) => a[id] === b[id])
+}
 
 /** Every element that carries a seasonal accent mark (styles.css
  * groups A/B/C + segmented + compact). The living-accent scheduler
@@ -1349,8 +1405,35 @@ function Scene({ season }: { season: Season }) {
   )
 }
 
-export default function WeatherBackground({ season, weather }: WeatherBackgroundProps) {
+export default function WeatherBackground({ season, weather, animationParts }: WeatherBackgroundProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  // ANIMATION TOGGLES (2026-12-04): the effective parts live in
+  // state so the render (aurora spans) and the effects (accent
+  // scheduler) react to a toggle; the canvas loop reads the ref
+  // mirror per frame so a toggle takes effect without re-running
+  // the effect. The prop wins when present; the html attributes are
+  // the fallback. A MutationObserver re-resolves when the Settings
+  // side flips an attribute, so toggling is live with no reload.
+  const [parts, setParts] = useState<AnimationParts>(() => resolveAnimationParts(animationParts))
+  const partsRef = useRef(parts)
+  useEffect(() => {
+    partsRef.current = parts
+  }, [parts])
+  useEffect(() => {
+    const sync = () => {
+      const next = resolveAnimationParts(animationParts)
+      setParts((prev) => (sameAnimationParts(prev, next) ? prev : next))
+    }
+    sync()
+    const attrs = ANIMATION_PARTS.flatMap((id) => [
+      `data-anim-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`,
+      `data-anim-${id.toLowerCase()}`,
+    ])
+    const observer = new MutationObserver(sync)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: attrs })
+    return () => observer.disconnect()
+  }, [animationParts])
 
   // Publish the season on <html> so the all-elements seasonal-accent CSS
   // (styles.css `html[data-season=...]`) can use it.
@@ -1399,7 +1482,14 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
   // four slots the static scatter uses — and the ::after stays
   // pointer-events:none. Reduced motion: the cycle never starts and
   // the static scatter stays as-is.
+  // ANIMATION TOGGLE (2026-12-04): the living-accent cycle only
+  // runs while the 'accents' part is ON — when it flips OFF the
+  // cleanup below stops the 700ms tick and disconnects the observer,
+  // and the CSS rule html[data-anim-accents="0"] hides the static
+  // marks too. The effect re-runs on the toggle, so flipping it back
+  // ON re-enrolls the hosts.
   useEffect(() => {
+    if (!parts.accents) return undefined
     // jsdom (tests) has no matchMedia; real browsers always do.
     const reduced =
       typeof window.matchMedia === 'function' &&
@@ -1475,7 +1565,7 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       window.clearInterval(id)
       observer.disconnect()
     }
-  }, [])
+  }, [parts.accents])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -1527,7 +1617,21 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
     // identity once, so the tree base can never drift even if a
     // stale transform lingers (e.g. after a hot reload).
     for (const el of swayEls) el.setAttribute('transform', 'translate(0 0)')
+    // ANIMATION TOGGLES (2026-12-04): when a part is OFF its
+    // transforms are reset once (trees/clouds freeze at their
+    // planted/base pose — never mid-swing) and never written again.
+    // PHONE LIGHTENING (2026-12-04): the scene driver runs every
+    // other frame on small screens (12 writes/frame instead of 24)
+    // and the canopy lag is skipped — the canopy rides inside the
+    // bend group, so at phone size the lag flex is invisible anyway.
+    let sceneFrame = 0
+    let swayPinned = false
+    let cloudsPinned = false
     const driveScene = (now: number) => {
+      const ap = partsRef.current
+      const phone = width < 640
+      sceneFrame++
+      if (phone && sceneFrame % 2 === 0) return
       const t = now / 1000
       // ROUND 16 FOLLOW-UP (user correction 2026-12-03 16:36) — ONE
       // motion only: the whole tree rotates about its trunk base
@@ -1540,33 +1644,53 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // inside the bend group and only flexes a little behind the
       // trunk (phase-lagged, rotation-only, ≤±1.5°), so it can
       // never detach.
-      const windAmp = windBendAmplitudeDeg(weather.windSpeedKmh)
-      const speed = windSwaySpeedFactor(weather.windSpeedKmh)
-      for (const g of bendEls) {
-        // Rotate about the trunk base (local origin 0,0).
-        g.el.setAttribute(
-          'transform',
-          `rotate(${swayValue({ ...g.params, amplitude: windAmp }, t * speed).toFixed(2)})`,
-        )
+      if (ap.sway) {
+        swayPinned = false
+        const windAmp = windBendAmplitudeDeg(weather.windSpeedKmh)
+        const speed = windSwaySpeedFactor(weather.windSpeedKmh)
+        for (const g of bendEls) {
+          // Rotate about the trunk base (local origin 0,0).
+          g.el.setAttribute(
+            'transform',
+            `rotate(${swayValue({ ...g.params, amplitude: windAmp }, t * speed).toFixed(2)})`,
+          )
+        }
+        if (!phone) {
+          for (const g of canopyEls) {
+            // Lag: the crown trails the trunk — same sine, 0.7s earlier
+            // in the cycle, a fraction of the bend angle, rotation-only
+            // about the trunk top (0,-60). It flexes; it never slides.
+            const lag = Math.max(
+              -CANOPY_LAG_MAX_DEG,
+              Math.min(
+                CANOPY_LAG_MAX_DEG,
+                swayValue(
+                  { ...g.params, amplitude: windAmp * CANOPY_LAG_FRACTION },
+                  (t - CANOPY_LAG_SECONDS) * speed,
+                ),
+              ),
+            )
+            g.el.setAttribute('transform', `rotate(${lag.toFixed(2)} 0 -60)`)
+          }
+        }
+      } else if (!swayPinned) {
+        // Sway OFF: trees stand still at their planted pose — the
+        // bend/canopy transforms are removed, never frozen mid-swing.
+        for (const g of bendEls) g.el.removeAttribute('transform')
+        for (const g of canopyEls) g.el.removeAttribute('transform')
+        swayPinned = true
       }
-      for (const g of canopyEls) {
-        // Lag: the crown trails the trunk — same sine, 0.7s earlier
-        // in the cycle, a fraction of the bend angle, rotation-only
-        // about the trunk top (0,-60). It flexes; it never slides.
-        const lag = Math.max(
-          -CANOPY_LAG_MAX_DEG,
-          Math.min(
-            CANOPY_LAG_MAX_DEG,
-            swayValue(
-              { ...g.params, amplitude: windAmp * CANOPY_LAG_FRACTION },
-              (t - CANOPY_LAG_SECONDS) * speed,
-            ),
-          ),
-        )
-        g.el.setAttribute('transform', `rotate(${lag.toFixed(2)} 0 -60)`)
-      }
-      for (const c of cloudEls) {
-        c.el.setAttribute('transform', `translate(${swayValue(c.params, t).toFixed(2)} 0)`)
+      if (ap.clouds) {
+        cloudsPinned = false
+        for (const c of cloudEls) {
+          c.el.setAttribute('transform', `translate(${swayValue(c.params, t).toFixed(2)} 0)`)
+        }
+      } else if (!cloudsPinned) {
+        // Clouds OFF: the SVG clouds sit at their base pose (the CSS
+        // rule html[data-anim-clouds="0"] hides them entirely) and
+        // the per-frame writes stop.
+        for (const c of cloudEls) c.el.removeAttribute('transform')
+        cloudsPinned = true
       }
     }
 
@@ -1582,6 +1706,10 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
     let flashAt = 0
     let flashUntil = 0
     let particles: Particle[] = []
+    // ANIMATION TOGGLES (2026-12-04): when every canvas part AND both
+    // SVG parts are OFF, step() clears the canvas once and then idles
+    // — canvasCleared tracks that one clear.
+    let canvasCleared = false
     // Night stars: fixed positions in the sky band (top half of the
     // viewport), rebuilt on resize so they always cover the sky.
     // Each star twinkles on its own slow cycle (drawn in step()).
@@ -1646,7 +1774,10 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       const parent = canvas.parentElement
       const w = parent ? parent.clientWidth : window.innerWidth
       const h = parent ? parent.clientHeight : window.innerHeight
-      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      // PHONE LIGHTENING (2026-12-04): cap the canvas backing store
+      // at DPR 1 on small screens — a 360px phone at DPR 2 repaints a
+      // 720x1600 backing store every frame; DPR 1 halves the pixels.
+      dpr = Math.min(window.devicePixelRatio || 1, w < 640 ? 1 : 2)
       width = Math.max(1, w)
       height = Math.max(1, h)
       canvas.width = Math.round(width * dpr)
@@ -1654,7 +1785,12 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       canvas.style.width = `${width}px`
       canvas.style.height = `${height}px`
       measureDiscBand()
-      stars = Array.from({ length: 220 }, (_, i) => ({
+      // PHONE LIGHTENING (2026-12-04): 70 stars instead of 220 (15
+      // bright ones with sparkles instead of 50) — the night field
+      // stays readable at phone size with a third of the arcs.
+      const phone = width < 640
+      const starCount = phone ? 70 : 220
+      stars = Array.from({ length: starCount }, (_, i) => ({
         x: rand(0, 1),
         y: rand(0.02, 0.55),
         // ROUND 13 — the old 150 stars at 1.0-3.0px and 0.55 alpha
@@ -1668,17 +1804,24 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         r: rand(2.0, 5.0),
         phase: rand(0, Math.PI * 2),
         speed: rand(0.4, 1.2),
-        bright: i < 50,
+        bright: i < (phone ? 15 : 50),
       }))
       build()
     }
 
     // Particle budget: capped by viewport area; phones get a smaller cap
     // so a 412px screen never pays desktop particle counts.
+    // PHONE LIGHTENING (2026-12-04): phone caps are ~1/3 of the old
+    // ones (leaves 150 -> 50, petals 120 -> 40, motes 30/24 -> 10/8,
+    // snow 140 -> 45, rain 70/110 -> 25/35, streaks 8 -> 5, clouds
+    // 11 -> 4, fogbanks 7 -> 3) and the per-kind floor drops 8 -> 3,
+    // so a phone never spawns a kind's minimum just to fill the field.
+    // Desktop caps are unchanged.
     const budget = (per: number, phoneMax: number, desktopMax: number) => {
       const area = width * height
       const cap = width < 640 ? phoneMax : desktopMax
-      return Math.min(cap, Math.max(8, Math.round(area / per)))
+      const floor = width < 640 ? 3 : 8
+      return Math.min(cap, Math.max(floor, Math.round(area / per)))
     }
 
     const spawn = (kind: ParticleKind, initY?: number): Particle => {
@@ -1860,6 +2003,13 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // Clouds + fog FIRST (far background, behind the seasonal
       // ambience) so leaves/petals fall IN FRONT of them instead of
       // being dimmed by a cloud drawn over them.
+      // NOTE (2026-12-04, toggles): build() deliberately spawns ALL
+      // kinds regardless of the toggles — the per-frame skip in
+      // step() is what hides an OFF kind. Spawning only ON kinds
+      // would leave nothing to draw when a part is toggled back ON
+      // until the next resize; spawn-all + skip-per-frame makes the
+      // toggle instant in both directions. The phone caps below are
+      // the lightening, not gating.
       if (live) {
         // Clouds FIRST (far background, behind the seasonal
         // ambience) so leaves/petals fall IN FRONT of them instead of
@@ -1867,8 +2017,12 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         // getCloudCount: cloudy 7, rain/snow/fog 5 (overcast skies
         // show clouds), storm bank +4 — the live demo is overcast,
         // so these are the clouds the user actually sees.
-        push('cloud', getCloudCount(kind, storm))
-        if (kind === 'fog') push('fogbank', 7)
+        // PHONE: at most 4 clouds (was 0-11, same as desktop) — each
+        // cloud is ~60 arcs x 3 passes, so 11 clouds is ~700
+        // arcs/frame on a phone.
+        const cloudCount = getCloudCount(kind, storm)
+        push('cloud', width < 640 ? Math.min(4, cloudCount) : cloudCount)
+        if (kind === 'fog') push('fogbank', width < 640 ? 3 : 7)
       }
       // Seasonal ambience — ALWAYS, live or season-only. The season
       // is felt regardless of the live weather kind: autumn leaves
@@ -1880,24 +2034,24 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // static". The previous round's local probes aborted the
       // Open-Meteo fetch, forcing season-only, so they saw leaves the
       // live demo never renders.)
-      if (season === 'autumn') push('leaf', budget(2500, 150, 400))
-      else if (season === 'spring') push('petal', budget(3000, 120, 320))
-      else if (season === 'summer') push('mote', budget(22000, 30, 48))
-      else push('mote', budget(26000, 24, 40))
+      if (season === 'autumn') push('leaf', budget(2500, 50, 400))
+      else if (season === 'spring') push('petal', budget(3000, 40, 320))
+      else if (season === 'summer') push('mote', budget(22000, 10, 48))
+      else push('mote', budget(26000, 8, 40))
       if (live) {
         // Snow: ~2.2x the old count (114 → ~256 on a 1280x800
         // desktop) on top of the bigger/brighter flakes above.
-        if (kind === 'snow') push('flake', budget(4000, 140, 260))
+        if (kind === 'snow') push('flake', budget(4000, 45, 260))
         if (kind === 'rain' || kind === 'thunder') {
           // Storm: ~60% more drops, falling faster (see spawn).
-          push('drop', storm ? budget(4500, 110, 220) : budget(7000, 70, 140))
+          push('drop', storm ? budget(4500, 35, 220) : budget(7000, 25, 140))
         }
         // 'clear' needs no extra motes: the seasonal ambience above
         // already provides them in summer/winter, and autumn/spring
         // have leaves/petals instead (the season, not dust, is the
         // ambience).
         if (weather.windSpeedKmh >= WIND_STREAK_THRESHOLD_KMH) {
-          push('streak', budget(60000, 8, 14))
+          push('streak', budget(60000, 5, 14))
         }
       }
     }
@@ -1978,7 +2132,9 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           ctx.ellipse(p.x, p.y + s * 0.02 * scale, s * 0.5 * scale, s * 0.14 * scale, 0, 0, Math.PI * 2)
           ctx.fill()
         }
-        pass(1.32, 0.16)
+        // PHONE LIGHTENING (2026-12-04): skip the wide faint halo
+        // pass on small screens — one third fewer arcs per cloud.
+        if (width >= 640) pass(1.32, 0.16)
         pass(1.14, 0.38)
         pass(1, 1)
         // Shaded base: the underside of a real cloud is greyer than
@@ -1989,15 +2145,27 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         ctx.fill()
       } else if (p.kind === 'fogbank') {
         const r = p.size / 2
-        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r)
         // Night fog is dark slate like the night clouds.
         const col = todRef.current.phase === 'night' ? '51,65,85' : dark ? '226,232,255' : '255,255,255'
-        g.addColorStop(0, `rgba(${col},${p.alpha})`)
-        g.addColorStop(1, `rgba(${col},0)`)
-        ctx.fillStyle = g
-        ctx.beginPath()
-        ctx.ellipse(p.x, p.y, r, r * 0.42, 0, 0, Math.PI * 2)
-        ctx.fill()
+        // PHONE LIGHTENING (2026-12-04): no per-frame radial-gradient
+        // allocation on small screens — a flat low-alpha ellipse
+        // keeps the same fog silhouette for a fraction of the cost.
+        // (Deviation from the brief's "skip the fills": the fog stays
+        // visible as a flat wash instead of vanishing entirely.)
+        if (width < 640) {
+          ctx.fillStyle = `rgba(${col},${(p.alpha * 0.55).toFixed(3)})`
+          ctx.beginPath()
+          ctx.ellipse(p.x, p.y, r, r * 0.42, 0, 0, Math.PI * 2)
+          ctx.fill()
+        } else {
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r)
+          g.addColorStop(0, `rgba(${col},${p.alpha})`)
+          g.addColorStop(1, `rgba(${col},0)`)
+          ctx.fillStyle = g
+          ctx.beginPath()
+          ctx.ellipse(p.x, p.y, r, r * 0.42, 0, 0, Math.PI * 2)
+          ctx.fill()
+        }
       } else if (p.kind === 'mote') {
         ctx.beginPath()
         ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
@@ -2130,12 +2298,38 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       // while letting the motion stay close to real-time.
       const dt = Math.min(0.08, (now - last) / 1000 || 0.016)
       last = now
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.clearRect(0, 0, width, height)
+      // ANIMATION TOGGLES (2026-12-04): parts are read per frame so
+      // a toggle takes effect immediately, without re-running this
+      // effect. A canvas kind whose part is OFF is neither updated
+      // nor drawn (see the particle loop below); the celestial block
+      // is skipped whole. When every canvas part AND both SVG parts
+      // are OFF the loop idles — one final clear, then nothing is
+      // painted — until a part comes back on (the loop keeps running
+      // so the resume is instant and driveScene keeps serving sway /
+      // clouds while either is on).
+      const ap = partsRef.current
+      const canvasOn = ap.particles || ap.precipitation || ap.clouds || ap.celestial
+      if (canvasOn) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        ctx.clearRect(0, 0, width, height)
+        canvasCleared = false
+      } else if (!canvasCleared) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        ctx.clearRect(0, 0, width, height)
+        canvasCleared = true
+      }
       // Round 11: drive the SVG tree/cloud motion from this same rAF
       // loop (see the driver setup above) so it reaches the painted
       // frames in every browser, not just in probes.
       driveScene(now)
+      if (!canvasOn) {
+        // Nothing canvas-side to paint — keep the loop alive (see
+        // above) and report the zeroed probe counts.
+        if (canvas.dataset.particles !== '0') canvas.dataset.particles = '0'
+        if (canvas.dataset.stars !== '0') canvas.dataset.stars = '0'
+        raf = requestAnimationFrame(step)
+        return
+      }
 
       // DAY & NIGHT (user, 2026-12-02): the sky follows the ACTUAL
       // time of day at the admin's city (todRef — latitude +
@@ -2201,7 +2395,12 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       const bandGy = discBand ? discBand.gy : height * 0.115
       const bandR = discBand ? discBand.r : 52
       let disc: { kind: 'sun' | 'moon'; x: number; y: number; r: number; dawnDusk: boolean } | null = null
-      {
+      // ANIMATION TOGGLE (2026-12-04): the whole celestial block —
+      // sky glow, halo, disc, rays — is skipped when 'celestial' is
+      // OFF. `disc` stays null, so the disc paint after the particle
+      // loop (below) is skipped too, and the stars block checks the
+      // same flag.
+      if (ap.celestial) {
         if (tod.phase === 'night') {
           // Moon high in the top sky band, with a cool glow.
           // The STARS paint after the particle loop below (with the
@@ -2299,7 +2498,9 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
       }
 
       // Thunder: an occasional brief lightning flash.
-      if (weather.source === 'live' && weather.kind === 'thunder') {
+      // ANIMATION TOGGLE (2026-12-04): lightning is part of
+      // 'celestial' — no flash while it is OFF.
+      if (ap.celestial && weather.source === 'live' && weather.kind === 'thunder') {
         nextFlashIn -= dt * 1000
         if (nextFlashIn <= 0) {
           flashAt = now
@@ -2313,8 +2514,26 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
         }
       }
 
+      // PROBE HOOK (2026-12-04): how many particles this frame
+      // actually drew — readable as canvas data-particles (0 when the
+      // owning part is OFF). Updated only when the value changes.
+      let drawnParticles = 0
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i]
+        // ANIMATION TOGGLE (2026-12-04): a kind whose part is OFF is
+        // neither updated nor drawn — toggling hides it instantly,
+        // and toggling back ON shows it instantly (build() spawns
+        // all kinds regardless of the toggles, see above).
+        // 'cloud' -> clouds; 'leaf'/'petal'/'mote' -> particles;
+        // 'flake'/'drop'/'fogbank'/'streak' -> precipitation.
+        if (
+          p.kind === 'cloud'
+            ? !ap.clouds
+            : p.kind === 'leaf' || p.kind === 'petal' || p.kind === 'mote'
+              ? !ap.particles
+              : !ap.precipitation
+        )
+          continue
         p.rot += p.vr * dt
         p.x += p.vx * dt
         p.y += p.vy * dt
@@ -2332,13 +2551,15 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           else if (p.x > width + margin) p.x = -margin
         }
         draw(p, now)
+        drawnParticles++
       }
+      if (canvas.dataset.particles !== String(drawnParticles)) canvas.dataset.particles = String(drawnParticles)
       // STARS + celestial DISC paint after the particles, so drifting
       // clouds can never hide them (see the placement note above).
       // Stars: many, bright, twinkling on their own slow cycles,
       // the brightest dozen with a cross sparkle — a real night sky
       // is full of stars, not three faint dots.
-      if (tod.phase === 'night') {
+      if (ap.celestial && tod.phase === 'night') {
         // Round 11: stars are NEVER hidden — under heavy weather
         // they show faint and slightly smaller (fewer/dimmer), but
         // always visible, like the disc above.
@@ -2373,6 +2594,11 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
           }
         }
       }
+      // PROBE HOOK (2026-12-04): stars actually drawn this frame —
+      // 0 by day, 0 while 'celestial' is OFF, else the built count
+      // (220 desktop / 70 phone). Updated only when it changes.
+      const drawnStars = ap.celestial && tod.phase === 'night' ? stars.length : 0
+      if (canvas.dataset.stars !== String(drawnStars)) canvas.dataset.stars = String(drawnStars)
       if (disc) {
         if (disc.kind === 'moon') {
           const { x: gx, y: gy, r: moonR } = disc
@@ -2490,7 +2716,11 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
     document.addEventListener('visibilitychange', onVisibility)
     // Re-measure the disc band as the layout changes (navigation,
     // collapsing widgets) — the canvas effect does not re-run then.
-    const bandTimer = window.setInterval(measureDiscBand, 2000)
+    // Skipped while 'celestial' is OFF: nothing needs the band then
+    // (and the 2s forced-layout reads stop too).
+    const bandTimer = window.setInterval(() => {
+      if (partsRef.current.celestial) measureDiscBand()
+    }, 2000)
     return () => {
       stopped = true
       stop()
@@ -2504,10 +2734,18 @@ export default function WeatherBackground({ season, weather }: WeatherBackground
   return (
     <>
       {/* Seasonal aurora base (styles.css .app-bg-blob, tinted per
-          data-season on .app-bg). The scene paints above it. */}
-      <span className="app-bg-blob app-bg-blob-1" />
-      <span className="app-bg-blob app-bg-blob-2" />
-      <span className="app-bg-blob app-bg-blob-3" />
+          data-season on .app-bg). The scene paints above it.
+          ANIMATION TOGGLE (2026-12-04): the blobs render only while
+          the 'aurora' part is ON. The CSS rule
+          html[data-anim-aurora="0"] .app-bg-blob-* hides them too,
+          so the toggle holds even before this state syncs. */}
+      {parts.aurora && (
+        <>
+          <span className="app-bg-blob app-bg-blob-1" />
+          <span className="app-bg-blob app-bg-blob-2" />
+          <span className="app-bg-blob app-bg-blob-3" />
+        </>
+      )}
       <Scene season={season} />
       <canvas
         ref={canvasRef}

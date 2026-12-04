@@ -64,6 +64,14 @@ THEME_MODES = ("light", "dark", "auto")
 # Header calendar popover (user, 2026-11-30): the persisted calendar
 # system per admin; default Jalali.
 CALENDAR_SYSTEMS = ("jalali", "gregorian", "hijri")
+# Animation settings (user, 2026-12-04): the canonical animation
+# parts (animation-parts audit) — one boolean per part, all default
+# ON. Must stay in sync with frontend/src/animationPrefs.ts
+# ANIMATION_PARTS and the i18n animationPart* keys.
+ANIMATION_PART_IDS = ("sway", "clouds", "particles", "precipitation",
+                      "aurora", "celestial", "accents", "loginOrbs",
+                      "loginHero")
+DEFAULT_ANIMATION_PARTS = {part: True for part in ANIMATION_PART_IDS}
 CUSTOM_THEME_FIELDS = ("accent", "accent2", "bg", "surface")
 
 # Seasonal/live-weather background (user, 2026-12-02): Tehran, Iran is
@@ -603,12 +611,18 @@ def preferences_out(pref, admin_id):
                 "theme_custom": {"accent": "#6D5DF6", "accent2": "#5A48E8",
                                  "bg": "#FFFFFF", "surface": "#FFFFFF"},
                 "calendar_system": "jalali",
+                "animation_parts": dict(DEFAULT_ANIMATION_PARTS),
                 "weather_city": None, "weather_country": None,
                 "weather_latitude": None, "weather_longitude": None}
     return {"admin_id": admin_id, "theme_mode": pref.theme_mode,
             "theme_preset": pref.theme_preset,
             "theme_custom": dict(pref.theme_custom or {}),
             "calendar_system": pref.calendar_system or "jalali",
+            # Stored values merge over the all-true defaults; unknown
+            # keys / non-boolean values in an old row are dropped.
+            "animation_parts": {**DEFAULT_ANIMATION_PARTS,
+                                **{k: v for k, v in (pref.animation_parts or {}).items()
+                                   if k in ANIMATION_PART_IDS and isinstance(v, bool)}},
             "weather_city": pref.weather_city or None,
             "weather_country": pref.weather_country or None,
             "weather_latitude": pref.weather_latitude,
@@ -644,6 +658,22 @@ def update_preferences(admin, data):
             raise ServicesError(
                 "calendar_system must be jalali, gregorian or hijri", 400)
         pref.calendar_system = data["calendar_system"]
+    # Animation settings (user, 2026-12-04): optional — only when the
+    # key is present. Must be a dict of known part ids to booleans;
+    # unknown keys or non-boolean values are rejected (400), exactly
+    # like an invalid calendar_system. Stored merged over the all-true
+    # defaults, so the row is self-contained.
+    if "animation_parts" in data:
+        parts = data["animation_parts"]
+        if not isinstance(parts, dict):
+            raise ServicesError("animation_parts must be an object", 400)
+        for key, value in parts.items():
+            if key not in ANIMATION_PART_IDS:
+                raise ServicesError("unknown animation part: %s" % key, 400)
+            if not isinstance(value, bool):
+                raise ServicesError(
+                    "animation_parts.%s must be a boolean" % key, 400)
+        pref.animation_parts = {**DEFAULT_ANIMATION_PARTS, **parts}
     # Weather location (user, 2026-12-02): optional, same full-object
     # pattern — present only when the profile save carries it. A null /
     # empty city clears the profile location (falls back to the

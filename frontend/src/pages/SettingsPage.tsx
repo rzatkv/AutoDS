@@ -1,4 +1,5 @@
 import { apiDelete, apiGet, apiPost, apiPut } from '../api'
+import { ANIMATION_PARTS, ANIMATION_PART_LABELS } from '../animationPrefs'
 import { CALENDAR_SYSTEMS, type CalendarSystem } from '../calendar'
 import { DatePicker } from '../components/DatePicker'
 import { LocationCascade } from '../components/LocationCascade'
@@ -1927,7 +1928,7 @@ function LanguagesSection({ lang }: { lang: Lang }) {
  * carries it (?tab=, deep-linkable like LMP) and localStorage keeps
  * it across visits; the hash query wins when both are present. */
 type SettingsTab = 'general' | 'security' | 'email' | 'sms' | 'telegram'
-  | 'webhooks' | 'social' | 'captcha' | 'widgets' | 'languages' | 'api-keys' | 'sync'
+  | 'webhooks' | 'social' | 'captcha' | 'widgets' | 'animations' | 'languages' | 'api-keys' | 'sync'
 
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: TranslationKey }> = [
   { id: 'general', label: 'settingsTabGeneral' },
@@ -1939,6 +1940,7 @@ const SETTINGS_TABS: Array<{ id: SettingsTab; label: TranslationKey }> = [
   { id: 'social', label: 'socialLoginSettings' },
   { id: 'captcha', label: 'captchaSettings' },
   { id: 'widgets', label: 'widgetSettings' },
+  { id: 'animations', label: 'animationSettings' },
   { id: 'languages', label: 'languages' },
   { id: 'api-keys', label: 'apiKeys' },
   { id: 'sync', label: 'syncInterval' },
@@ -1996,6 +1998,35 @@ function DisplayCalendarSection({ lang }: { lang: Lang }) {
         ))}
       </div>
       <p className="settings-meta">{t(lang, 'displayCalendarHint')}</p>
+    </section>
+  )
+}
+
+
+/** Animation settings (user, 2026-12-04): one instant-apply checkbox
+ * per scene part (see animationPrefs.ts for the canonical part list).
+ * No Save button — like the calendar chips, flipping a toggle writes
+ * straight through context.setAnimationPart, which persists via
+ * animationPrefs (server PUT in real mode, localStorage in demo/mock
+ * mode), so the Settings control and the scene can never disagree.
+ * Micro-animations (live badge, status dots, entrances, modal pops)
+ * stay always-on and have no toggle here. */
+function AnimationSettingsSection({ lang }: { lang: Lang }) {
+  const { animationParts, setAnimationPart } = useApp()
+  return (
+    <section data-testid="animation-settings-section" className="glass-card chart-card" aria-label={t(lang, 'animationSettings')}>
+      <h3 className="chart-title">{t(lang, 'animationSettings')}</h3>
+      <p className="settings-meta">{t(lang, 'animationSettingsHint')}</p>
+      {ANIMATION_PARTS.map((part) => (
+        <div key={part} className="form-group">
+          <label>
+            <input type="checkbox" data-testid={`animation-${part}`}
+              checked={animationParts[part]}
+              onChange={(event) => setAnimationPart(part, event.target.checked)} />
+            {' '}{t(lang, ANIMATION_PART_LABELS[part])}
+          </label>
+        </div>
+      ))}
     </section>
   )
 }
@@ -2167,6 +2198,11 @@ export function SettingsPage() {
       {tab === 'widgets' && (
         <div className="col-span-full">
           <WidgetSettingsSection lang={lang} />
+        </div>
+      )}
+      {tab === 'animations' && (
+        <div className="col-span-full">
+          <AnimationSettingsSection lang={lang} />
         </div>
       )}
       {tab === 'languages' && (

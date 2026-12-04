@@ -101,6 +101,10 @@ class PreferencesSerializer(serializers.Serializer):
     # Header calendar popover (user, 2026-11-30): optional, default jalali.
     calendar_system = serializers.ChoiceField(
         choices=("jalali", "gregorian", "hijri"), required=False)
+    # Animation settings (user, 2026-12-04): optional dict of
+    # part-id -> bool; validated in services_new.update_preferences
+    # (unknown key or non-bool -> 400). Old clients omit it.
+    animation_parts = serializers.DictField(required=False, default=dict)
     # Weather location (user, 2026-12-02): optional per-admin city;
     # null/empty clears it (falls back to the Settings default).
     weather_city = serializers.CharField(

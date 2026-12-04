@@ -331,6 +331,11 @@ class AdminPreference(models.Model):
     theme_custom = models.JSONField(default=dict, db_column="theme_custom")
     calendar_system = models.CharField(
         max_length=10, default="jalali", db_column="calendar_system")
+    # Animation settings (user, 2026-12-04): per-part on/off toggles
+    # for the scene, one boolean per part, all default ON (missing
+    # keys degrade to ON in preferences_out). JSON object, like
+    # theme_custom — the part list grows with future animation rounds.
+    animation_parts = models.JSONField(default=dict, db_column="animation_parts")
     weather_city = models.CharField(max_length=190, default="", db_column="weather_city")
     weather_country = models.CharField(max_length=190, default="", db_column="weather_country")
     weather_latitude = models.FloatField(null=True, blank=True, db_column="weather_latitude")

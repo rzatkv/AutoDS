@@ -411,3 +411,28 @@
   .login-anim { animation: none; }
   .login-hero-slide { transition: none; }
 }
+
+/* ANIMATION TOGGLES (2026-12-04, animation-settings round):
+ * per-part kill-switches driven by the html[data-anim-<part>="0"]
+ * attributes the Settings side publishes (App.tsx is the single
+ * writer). The login orbs are hidden entirely when 'loginOrbs' is
+ * OFF, and the one-shot entrance rise is killed when 'loginHero' is
+ * OFF (the hero-slide auto-rotation is gated in LoginPage.tsx,
+ * which reads the same html attribute on every tick). */
+html[data-anim-loginOrbs='0'] .login-orb,
+html[data-anim-loginorbs='0'] .login-orb,
+html[data-anim-login-orbs='0'] .login-orb {
+  display: none !important;
+}
+html[data-anim-loginHero='0'] .login-anim,
+html[data-anim-loginhero='0'] .login-anim,
+html[data-anim-login-hero='0'] .login-anim {
+  animation: none !important;
+}
+
+/* PHONE LIGHTENING (2026-12-04): the orbs' 40px blur is the login
+ * page's heavy layer — on small screens it drops to 16px. The drift
+ * itself is transform-only and stays. */
+@media (max-width: 640px) {
+  .login-orb { filter: blur(16px); }
+}

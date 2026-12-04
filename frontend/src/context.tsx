@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { dirFor, isCustomLanguage, registerCustomLanguage, type Lang } from './i18n'
 import { applyResolvedTheme, initialTheme, syncThemeFromServer, type Theme } from './theme'
 import { getStoredCalendarSystem, loadCalendarSystemFromServer, saveCalendarSystem } from './calendarPrefs'
+import { getStoredAnimationParts, loadAnimationPartsFromServer, saveAnimationParts, type AnimationPartId, type AnimationParts } from './animationPrefs'
 import { type CalendarSystem } from './calendar'
 import { apiGet, apiPost, clearToken, getToken, setToken } from './api'
 import { setMockDemoLang } from './mockData'
@@ -53,6 +54,11 @@ type AppState = {
    * demo/mock mode — see calendarPrefs.ts). */
   calendarSystem: CalendarSystem
   setCalendarSystem: (system: CalendarSystem) => void
+  /** Animation settings (user, 2026-12-04): per-admin on/off per
+   * scene part, persisted per admin (server in real mode,
+   * localStorage in demo/mock mode — see animationPrefs.ts). */
+  animationParts: AnimationParts
+  setAnimationPart: (part: AnimationPartId, on: boolean) => void
   /** WHMCS SSO client mode: only this service is visible, read-only. */
   ssoService: string | null
 }
@@ -125,6 +131,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [langVersion, setLangVersion] = useState(0)
   const [theme, setTheme] = useState<Theme>(initialTheme)
   const [calendarSystem, setCalendarSystemState] = useState<CalendarSystem>(getStoredCalendarSystem)
+  const [animationParts, setAnimationPartsState] = useState<AnimationParts>(getStoredAnimationParts)
   const [route, setRoute] = useState<Route>(routeFromHash)
   const [authenticated, setAuthenticated] = useState<boolean>(() => initialSession().authenticated)
   const [user, setUser] = useState<LoggedInUser | null>(() => initialSession().user)
@@ -210,12 +217,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // §17: boot with a stored token — pull the server theme (the
   // applyTheme effect above runs first with the local theme; the fetch
   // overwrites it when it resolves, so the server wins cross-device).
-  // Same for the calendar system (header popover, user 2026-11-30).
+  // Same for the calendar system (header popover, user 2026-11-30)
+  // and the animation parts (user, 2026-12-04).
   useEffect(() => {
     if (initialSession().authenticated) {
       void syncThemeFromServer()
       void loadCalendarSystemFromServer().then((system) => {
         if (system) setCalendarSystemState(system)
+      })
+      void loadAnimationPartsFromServer().then((parts) => {
+        if (parts) setAnimationPartsState(parts)
       })
     }
   }, [])
@@ -249,6 +260,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       void loadCalendarSystemFromServer().then((system) => {
         if (system) setCalendarSystemState(system)
       })
+      void loadAnimationPartsFromServer().then((parts) => {
+        if (parts) setAnimationPartsState(parts)
+      })
     },
     signOut: () => {
       clearToken()
@@ -266,7 +280,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCalendarSystemState(system)
       saveCalendarSystem(system)
     },
-  }), [lang, setLangAndSyncMock, langVersion, theme, route, authenticated, user, ssoService, calendarSystem])
+    animationParts,
+    setAnimationPart: (part: AnimationPartId, on: boolean) => {
+      const next: AnimationParts = { ...animationParts, [part]: on }
+      setAnimationPartsState(next)
+      saveAnimationParts(next)
+    },
+  }), [lang, setLangAndSyncMock, langVersion, theme, route, authenticated, user, ssoService, calendarSystem, animationParts])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

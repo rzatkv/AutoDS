@@ -263,3 +263,22 @@
     animation: none;
   }
 }
+
+/* ANIMATION TOGGLES (2026-12-04, animation-settings round):
+ * per-part kill-switches driven by the html[data-anim-<part>="0"]
+ * attributes the Settings side publishes (App.tsx is the single
+ * writer). The JS driver (WeatherBackground driveScene) stops
+ * writing transforms for an OFF part too; these rules kill the CSS
+ * fallback, so an OFF part stays OFF even when the canvas loop never
+ * runs (prefers-reduced-motion, hidden tab). Trees stay visible —
+ * only their motion stops. The SVG scene clouds are hidden entirely
+ * when OFF (the canvas clouds are skipped in the frame loop). */
+html[data-anim-sway='0'] .weather-scene .tree-sway,
+html[data-anim-sway='0'] .weather-scene .tree-bend,
+html[data-anim-sway='0'] .weather-scene .tree-canopy {
+  animation: none !important;
+}
+html[data-anim-clouds='0'] .weather-scene .scene-cloud {
+  display: none !important;
+  animation: none !important;
+}

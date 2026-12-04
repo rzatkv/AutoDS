@@ -675,6 +675,12 @@ let mockMyPreferences = {
   theme_preset: 'default',
   theme_custom: { accent: '#6D5DF6', accent2: '#5A48E8', bg: '#FFFFFF', surface: '#FFFFFF' },
   calendar_system: 'jalali',
+  // Animation settings (user, 2026-12-04): per-admin toggles, all ON
+  // by default — missing keys degrade to ON (see animationPrefs.ts).
+  animation_parts: {
+    sway: true, clouds: true, particles: true, precipitation: true,
+    aurora: true, celestial: true, accents: true, loginOrbs: true, loginHero: true,
+  },
   weather_city: 'Tehran' as string | null,
   weather_country: 'Iran' as string | null,
   weather_latitude: 35.6892 as number | null,
@@ -987,6 +993,10 @@ export function resetMockRound(): void {
     theme_preset: 'default',
     theme_custom: { accent: '#6D5DF6', accent2: '#5A48E8', bg: '#FFFFFF', surface: '#FFFFFF' },
     calendar_system: 'jalali',
+    animation_parts: {
+      sway: true, clouds: true, particles: true, precipitation: true,
+      aurora: true, celestial: true, accents: true, loginOrbs: true, loginHero: true,
+    },
     weather_city: 'Tehran',
     weather_country: 'Iran',
     weather_latitude: 35.6892,
@@ -2903,6 +2913,9 @@ function mockGetRaw(path: string, body?: unknown): unknown {
         mockMyPreferences = { ...mockMyPreferences, theme_custom: b.theme_custom as typeof mockMyPreferences.theme_custom }
       }
       if (typeof b.calendar_system === 'string') mockMyPreferences = { ...mockMyPreferences, calendar_system: b.calendar_system }
+      if (b.animation_parts && typeof b.animation_parts === 'object') {
+        mockMyPreferences = { ...mockMyPreferences, animation_parts: b.animation_parts as typeof mockMyPreferences.animation_parts }
+      }
       if ('weather_city' in b || 'weather_country' in b || 'weather_latitude' in b || 'weather_longitude' in b) {
         const city = b.weather_city == null ? null : String(b.weather_city)
         const country = b.weather_country == null ? null : String(b.weather_country)
@@ -2920,7 +2933,7 @@ function mockGetRaw(path: string, body?: unknown): unknown {
         }
       }
     }
-    return { ...mockMyPreferences, theme_custom: { ...mockMyPreferences.theme_custom } }
+    return { ...mockMyPreferences, theme_custom: { ...mockMyPreferences.theme_custom }, animation_parts: { ...mockMyPreferences.animation_parts } }
   }
   // §18 connected accounts
   if (clean.match(/\/users\/me\/connected-accounts\/[^/]+\/link/)) {
