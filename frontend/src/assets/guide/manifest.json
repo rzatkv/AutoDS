@@ -1,0 +1,280 @@
+{
+  "images": [
+    {
+      "filename": "login.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 43,
+          "y_pct": 46.7,
+          "label": "email field (رایانامه)"
+        },
+        {
+          "step": 2,
+          "x_pct": 43,
+          "y_pct": 58,
+          "label": "password field"
+        },
+        {
+          "step": 3,
+          "x_pct": 43,
+          "y_pct": 77.4,
+          "label": "captcha answer field"
+        },
+        {
+          "step": 4,
+          "x_pct": 43,
+          "y_pct": 93,
+          "label": "login button"
+        }
+      ]
+    },
+    {
+      "filename": "dashboard.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 2,
+          "x_pct": 57.1,
+          "y_pct": 77.8,
+          "label": "high-usage services widget (سرویس‌های با مصرف بالا)"
+        }
+      ]
+    },
+    {
+      "filename": "devices.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 39.1,
+          "y_pct": 51.4,
+          "label": "devices list"
+        },
+        {
+          "step": 2,
+          "x_pct": 71.4,
+          "y_pct": 21.8,
+          "label": "new device button"
+        },
+        {
+          "step": 3,
+          "x_pct": 26.8,
+          "y_pct": 34.7,
+          "label": "row actions control"
+        }
+      ]
+    },
+    {
+      "filename": "nfsen.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 39.1,
+          "y_pct": 48.7,
+          "label": "NfSen list"
+        },
+        {
+          "step": 2,
+          "x_pct": 72.8,
+          "y_pct": 66.1,
+          "label": "add source button"
+        },
+        {
+          "step": 3,
+          "x_pct": 39.1,
+          "y_pct": 44.3,
+          "label": "source row"
+        }
+      ]
+    },
+    {
+      "filename": "customers.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 38.3,
+          "y_pct": 65,
+          "label": "customers list"
+        },
+        {
+          "step": 2,
+          "x_pct": 34.2,
+          "y_pct": 25.2,
+          "label": "add customer button"
+        },
+        {
+          "step": 3,
+          "x_pct": 38.2,
+          "y_pct": 45.1,
+          "label": "customer row"
+        }
+      ]
+    },
+    {
+      "filename": "services.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 39.1,
+          "y_pct": 63.3,
+          "label": "services list"
+        },
+        {
+          "step": 2,
+          "x_pct": 42.2,
+          "y_pct": 21.9,
+          "label": "create service button"
+        },
+        {
+          "step": 3,
+          "x_pct": 39.1,
+          "y_pct": 39.6,
+          "label": "service row"
+        }
+      ]
+    },
+    {
+      "filename": "traffic-basis.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 39.1,
+          "y_pct": 75.5,
+          "label": "traffic-basis selector"
+        },
+        {
+          "step": 2,
+          "x_pct": 70.3,
+          "y_pct": 75.5,
+          "label": "selected level option (بر اساس گروه سرویس) shown in selector"
+        },
+        {
+          "step": 3,
+          "x_pct": 72.5,
+          "y_pct": 85.8,
+          "label": "save button"
+        }
+      ]
+    },
+    {
+      "filename": "templates.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 39.1,
+          "y_pct": 47.5,
+          "label": "templates table"
+        },
+        {
+          "step": 2,
+          "x_pct": 71.9,
+          "y_pct": 25.2,
+          "label": "new template button"
+        },
+        {
+          "step": 5,
+          "x_pct": 62.2,
+          "y_pct": 25.2,
+          "label": "dry-run button"
+        }
+      ]
+    },
+    {
+      "filename": "policies.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 39.1,
+          "y_pct": 36,
+          "label": "policies table"
+        },
+        {
+          "step": 3,
+          "x_pct": 39.1,
+          "y_pct": 27.2,
+          "label": "policy row"
+        }
+      ]
+    },
+    {
+      "filename": "device-actions.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 39.1,
+          "y_pct": 56.9,
+          "label": "device actions list"
+        },
+        {
+          "step": 2,
+          "x_pct": 45.2,
+          "y_pct": 21.8,
+          "label": "new policy button"
+        }
+      ]
+    },
+    {
+      "filename": "reports.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 1,
+          "x_pct": 39.1,
+          "y_pct": 81.6,
+          "label": "reports view (top-consumers table, visible strip below export modal)"
+        },
+        {
+          "step": 2,
+          "x_pct": 65.7,
+          "y_pct": 66.8,
+          "label": "export controls (JSON export in modal)"
+        },
+        {
+          "step": 3,
+          "x_pct": 50,
+          "y_pct": 41.6,
+          "label": "date-from control"
+        }
+      ]
+    },
+    {
+      "filename": "settings.jpg",
+      "width": 1100,
+      "height": 687,
+      "pins": [
+        {
+          "step": 2,
+          "x_pct": 39.1,
+          "y_pct": 90.7,
+          "label": "display calendar setting (تقویم نمایشی)"
+        },
+        {
+          "step": 3,
+          "x_pct": 72.5,
+          "y_pct": 75.5,
+          "label": "general save button"
+        }
+      ]
+    }
+  ]
+}

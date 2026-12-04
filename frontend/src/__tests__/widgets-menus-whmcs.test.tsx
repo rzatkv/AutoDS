@@ -297,10 +297,31 @@ describe('widgets round: new pages render', () => {
   it('usage guide switches tabs', async () => {
     renderAuthed('usage-guide')
     await waitFor(() => expect(screen.getByTestId('usage-guide-panel')).toBeInTheDocument())
+    // Default section: login, 5 steps, 4 pins (step 5 has no pin).
+    expect(screen.getByTestId('guide-figure-login')).toBeInTheDocument()
+    expect(screen.getByTestId('guide-step-5')).toBeInTheDocument()
+    expect(screen.getByTestId('guide-pin-4')).toBeInTheDocument()
+    expect(screen.queryByTestId('guide-pin-5')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('guide-tab-nfsen'))
     expect(screen.getByTestId('guide-step-1')).toBeInTheDocument()
-    fireEvent.click(screen.getByTestId('guide-tab-general'))
-    expect(screen.getByTestId('guide-step-4')).toBeInTheDocument()
+    expect(screen.getByTestId('guide-pin-2')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('guide-tab-services'))
+    expect(screen.getByTestId('guide-step-5')).toBeInTheDocument()
+    // Policies: step 2 is pinned on the secondary device-actions shot.
+    fireEvent.click(screen.getByTestId('guide-tab-policies'))
+    expect(screen.getByTestId('guide-figure-policies-secondary')).toBeInTheDocument()
+    expect(screen.getByTestId('guide-pin-2')).toBeInTheDocument()
+    // Settings: step 1 has no pin (the manifest omits it).
+    fireEvent.click(screen.getByTestId('guide-tab-settings'))
+    expect(screen.getByTestId('guide-step-1')).toBeInTheDocument()
+    expect(screen.queryByTestId('guide-pin-1')).not.toBeInTheDocument()
+    expect(screen.getByTestId('guide-pin-2')).toBeInTheDocument()
+    // Dashboard: step 1 has no pin (the hourly-traffic widget is below
+    // the fold of dashboard.jpg); step 2 pins the high-usage widget.
+    fireEvent.click(screen.getByTestId('guide-tab-dashboard'))
+    expect(screen.getByTestId('guide-step-1')).toBeInTheDocument()
+    expect(screen.queryByTestId('guide-pin-1')).not.toBeInTheDocument()
+    expect(screen.getByTestId('guide-pin-2')).toBeInTheDocument()
   })
 
   it('api docs show sample code per group', async () => {
