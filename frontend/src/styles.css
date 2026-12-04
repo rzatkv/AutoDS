@@ -1573,6 +1573,19 @@ select option { background-color: var(--surface); color: var(--text); }
      instead of clipping. */
   .global-search { flex: 1 1 240px; min-width: 220px; }
 }
+@media (max-width: 640px) {
+  /* ROUND 17 A — 360px topbar crowding: the search WRAPPER
+     (.layout-search, flex:1 + min-width:0) shrank to 8–31px instead
+     of wrapping, and its 220px-minimum search box overflowed onto
+     the live badge / calendar / bell / theme controls (measured
+     overlaps up to 64x38px at 360px, fa + en, both themes). Forcing
+     the search onto its own full-width row leaves row 1 as hamburger
+     + right cluster (~40 + 8 + ~277 = ~325px ≤ 336px content width),
+     so every control fits with nothing hidden and the search stays
+     fully usable. Desktop and ≥641px are untouched. */
+  .layout-search { flex: 1 1 100%; order: 3; }
+  .global-search { flex: 1 1 auto; min-width: 0; max-width: none; }
+}
 
 /* ---- mobile bottom nav: sliding pill + icons */
 .layout-bottomnav-indicator {

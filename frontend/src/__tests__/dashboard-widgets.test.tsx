@@ -119,17 +119,19 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     expect(widgetOrder()[0]).toBe('widget-service-status')
   })
 
-  it('resize commits a span + pixel height + pixel width and persists across remount', async () => {
+  it('resize commits a span + pixel height and persists across remount (round 17: pixel width stored, not rendered)', async () => {
     const { unmount } = await renderDashboard()
     pointerResize(100, 50)
     await waitFor(() => expect(screen.getByTestId('widget-service-status').style.height).toBe('350px'))
     expect(screen.getByTestId('widget-service-status').style.gridColumn).toBe('span 2')
-    // Live defect 2026-12-02: the dragged pixel width persists too
-    // (pw: 500 = the 400px jsdom start width + the 100px drag) — the
-    // span alone could not express it, so a narrower drag snapped
-    // back to the column width at pointerup. The backend accepts pw
-    // (validated + clamped there, never a 400 for it).
-    expect(screen.getByTestId('widget-service-status').style.width).toBe('500px')
+    // ROUND 17 A: the dragged pixel width still persists (pw: 500 =
+    // the 400px jsdom start width + the 100px drag) — the backend
+    // accepts pw (validated + clamped there, never a 400 for it) —
+    // but it is NOT rendered any more: a rendered 500px width inside
+    // a wider span track left a ~430px dead band no widget could
+    // fill, so the span + grid now decide the rendered width and the
+    // grid always reflows gaplessly.
+    expect(screen.getByTestId('widget-service-status').style.width).toBe('')
     expect(mockGet('/dashboard/layout')).toMatchObject({
       sizes: { 'service-status': { w: 2, h: 350, pw: 500 } },
     })
@@ -137,21 +139,22 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     await renderDashboard()
     expect(screen.getByTestId('widget-service-status').style.height).toBe('350px')
     expect(screen.getByTestId('widget-service-status').style.gridColumn).toBe('span 2')
-    expect(screen.getByTestId('widget-service-status').style.width).toBe('500px')
+    expect(screen.getByTestId('widget-service-status').style.width).toBe('')
   })
 
-  it('a narrow drag clamps at the 280px minimum and the width persists', async () => {
+  it('a narrow drag clamps the persisted pixel width at the 280px minimum (round 17: rendered width follows the span)', async () => {
     await renderDashboard()
     // -200px wide clamps the live width at 280 (400 - 200 = 200 < 280);
     // +40px tall commits. In jsdom the grid is 0 wide so the span
     // threshold is 0 and any drag spans 2 — span 1 is covered by the
-    // 412px Playwright probe instead. The clamped 280px width now
-    // persists as pw (live defect 2026-12-02: before pw, the width
-    // snapped back to the column width at pointerup).
+    // 412px Playwright probe instead. The clamped 280px width still
+    // persists as pw (live defect 2026-12-02), but round 17 no longer
+    // renders it: the widget fills its span track instead, so no dead
+    // band is left in the grid.
     pointerResize(-200, 40)
     await waitFor(() => expect(screen.getByTestId('widget-service-status').style.height).toBe('340px'))
     expect(screen.getByTestId('widget-service-status').style.gridColumn).toBe('span 2')
-    expect(screen.getByTestId('widget-service-status').style.width).toBe('280px')
+    expect(screen.getByTestId('widget-service-status').style.width).toBe('')
     expect(mockGet('/dashboard/layout')).toMatchObject({
       sizes: { 'service-status': { w: 2, h: 340, pw: 280 } },
     })

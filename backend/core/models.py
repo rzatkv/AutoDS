@@ -245,6 +245,23 @@ class PolicyStep(models.Model):
         indexes = [models.Index(fields=["policy", "step_order"], name="ix_policystep_order")]
 
 
+# Device OS families the system genuinely supports (round 17).
+# Exactly one: 'cisco_ios' — generic Cisco IOS / IOS-XE. Grounded in:
+#   * database/migrations/0001_initial_schema.sql:363
+#     CONSTRAINT ck_devices_type CHECK (device_type IN ('cisco_ios'))
+#     and :525 ck_command_templates_type (same single value);
+#   * docs/06-network-command-templates.md ("Generic Cisco IOS / IOS-XE",
+#     device type `cisco_ios`);
+#   * core.services_round: device create hard-codes 'cisco_ios' and router
+#     profiles refuse any other device_type.
+# Do NOT add a family here without templates, docs and a live-device
+# verification for it. `role` (router / switch / firewall / ilo /
+# monitor) is the device's category — a SEPARATE column, never a
+# device_type value (the pre-0015 bug stored roles in device_type and
+# silently broke template matching for the edited device).
+DEVICE_TYPES = ("cisco_ios",)
+
+
 class RouterProfile(models.Model):
     """NetFlow / SSH connection reference for one Cisco router (a Devices
     row with device_type 'cisco_ios'). Reference data only: model,

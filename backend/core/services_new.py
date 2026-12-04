@@ -185,7 +185,11 @@ def notification_delivery_out(row):
 def activity_log(filters=None):
     """Merged audit + system log, newest first. ``type`` filters to
     'audit' or 'system'; ``user`` filters audit actor_id; ``q`` is a
-    case-insensitive text search over action / object / message."""
+    case-insensitive text search over action / object / message — and,
+    round 17 group B item 3, over the audit ACTOR's username (resolved
+    via the Admin table, since AuditLogs.actor_id carries no FK) and
+    the system-log LEVEL, so searching for the actor or level shown in
+    the table actually finds rows instead of silently returning none."""
     filters = filters or {}
     date_from = parse_dt(filters.get("from")) if filters.get("from") else None
     date_to = parse_dt(filters.get("to")) if filters.get("to") else None
@@ -206,8 +210,15 @@ def activity_log(filters=None):
             qs = qs.filter(created_at__lte=date_to)
         if q:
             from django.db.models import Q
+            # Actor usernames live in the Admin table; AuditLogs.actor_id
+            # is a bare bigint, so resolve matching admins first (an
+            # empty id list matches nothing — no accidental full table).
+            from core.models import Admin
+            actor_ids = list(Admin.objects.filter(
+                username__icontains=q).values_list("id", flat=True))
             qs = qs.filter(Q(action__icontains=q) | Q(object_type__icontains=q)
-                           | Q(object_id__icontains=q))
+                           | Q(object_id__icontains=q)
+                           | Q(actor_id__in=actor_ids))
         for r in qs.order_by("-created_at")[:500]:
             rows.append({
                 "id": r.id, "type": "audit", "level": None,
@@ -225,7 +236,8 @@ def activity_log(filters=None):
             qs = qs.filter(created_at__lte=date_to)
         if q:
             from django.db.models import Q
-            qs = qs.filter(Q(message__icontains=q) | Q(component__icontains=q))
+            qs = qs.filter(Q(message__icontains=q) | Q(component__icontains=q)
+                           | Q(level__icontains=q))
         for r in qs.order_by("-created_at")[:500]:
             rows.append({
                 "id": r.id, "type": "system", "level": r.level,

@@ -612,6 +612,39 @@ class RouterTests(BaseRound):
         self.assertEqual(updated.json()["role"], "switch")
         self.assertEqual(updated.json()["device_type"], "cisco_ios")
 
+    def test_device_update_rejects_non_cisco_device_type(self):
+        # Round 17: device_type is the OS family and the system supports
+        # exactly one — 'cisco_ios' (DDL ck_devices_type, docs/06).
+        # The update serializer used to be a plain CharField, so PUT
+        # accepted ANY string and stored it verbatim — a role value
+        # ("switch") or another vendor ("juniper") silently broke
+        # template matching for the edited device (templates match on
+        # device_type) and router-profile creation afterwards.
+        created = self.client.post(
+            "/api/v1/devices/create",
+            {"name": "rtr-dt", "mgmt_ip": "10.200.0.22"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(created.status_code, 201, created.content)
+        device_id = created.json()["id"]
+        for bad in ("switch", "router", "juniper", "arista_eos"):
+            rejected = self.client.put(
+                "/api/v1/devices/%s" % device_id,
+                {"device_type": bad},
+                content_type="application/json", **self.headers())
+            self.assertEqual(rejected.status_code, 400, (bad, rejected.content))
+        # The stored value is untouched by the rejected updates.
+        fetched = self.client.get(
+            "/api/v1/devices/%s" % device_id, **self.headers())
+        self.assertEqual(fetched.status_code, 200, fetched.content)
+        self.assertEqual(fetched.json()["device_type"], "cisco_ios")
+        # The one supported value is still accepted.
+        ok = self.client.put(
+            "/api/v1/devices/%s" % device_id,
+            {"device_type": "cisco_ios"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.assertEqual(ok.json()["device_type"], "cisco_ios")
+
     def test_create_router_rejects_bad_ip_and_destination(self):
         bad_ip = self.client.post(
             "/api/v1/devices/create",

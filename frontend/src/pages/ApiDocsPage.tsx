@@ -10,6 +10,7 @@ import { useLiveQuery } from '../components/widgets'
 import { CopyButton } from '../components/CopyButton'
 import { t, type TranslationKey } from '../i18n'
 import { API_ROUTES_SNAPSHOT, type ApiRouteSnapshot } from '../apiSnapshot'
+import { purposeFor } from '../apiPurpose'
 import { PageIntro } from './shared'
 
 type TabId = 'auth' | 'endpoints' | 'samples' | 'webhooks' | 'guides'
@@ -674,7 +675,10 @@ export function ApiDocsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return rows
-    return rows.filter((r) => `${r.method} ${r.path} ${humanize(r)}`.toLowerCase().includes(q))
+    return rows.filter((r) =>
+      `${r.method} ${r.path} ${humanize(r)} ${purposeFor(r, 'fa')} ${purposeFor(r, 'en')}`
+        .toLowerCase().includes(q),
+    )
   }, [rows, search])
   const pageSize = useMemo(
     () => (window.innerWidth < 640 ? 3 : window.innerHeight <= 900 ? 6 : 12),
@@ -890,7 +894,7 @@ export function ApiDocsPage() {
                         <span className={methodClass(row.method)}>{row.method}</span>
                       </td>
                       <td className="docs-path-cell">{row.path}</td>
-                      <td>{humanize(row)}</td>
+                      <td>{purposeFor(row, lang)}</td>
                     </tr>
                   ))}
                 </tbody>

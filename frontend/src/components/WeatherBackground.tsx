@@ -442,6 +442,52 @@ function windVector(windSpeedKmh: number, windDirectionDeg: number): { x: number
   return { x: Math.sin(toward) * speed, y: -Math.cos(toward) * speed }
 }
 
+/** Soft puff sprite (round 17, group C): a radial-gradient disc with
+ * a feathered edge, cached per colour. Clouds/fog drawn from solid
+ * arcs read as rows of hard circles with visible seams; drawing the
+ * same lobes from this soft sprite merges them into one puffy mass
+ * with no seams — and drawImage is cheaper per frame than arcs plus
+ * per-frame gradient allocations. The sprite is 128px; drawImage
+ * scales (and stretches) it to the lobe size. Created lazily; jsdom
+ * has no 2d context, so getPuffSprite returns null there and draw()
+ * skips the puff. */
+const puffSpriteCache = new Map<string, HTMLCanvasElement | null>()
+function getPuffSprite(rgb: string): HTMLCanvasElement | null {
+  if (puffSpriteCache.has(rgb)) return puffSpriteCache.get(rgb) ?? null
+  let sprite: HTMLCanvasElement | null = null
+  try {
+    const c = document.createElement('canvas')
+    c.width = 128
+    c.height = 128
+    const g = c.getContext('2d')
+    if (g) {
+      // ROUND 17 fix-up 3 — the first two gradients (feather over
+      // the outer 40%, then 25%) left the clouds reading as a soft
+      // pale haze, not cumulus: the bright-area fraction stayed
+      // 6–20x below the old solid arcs (0.7–2.3% vs 14.6%) and
+      // the viewed sky looked almost clear, even though the
+      // clouds were drawn (canvas tiles showed near-white puffs).
+      // The puff now stays dense to 88% of its radius and feathers
+      // only in the outer 12% — a defined silhouette with a soft
+      // rim, so overlapping puffs still merge (no hard-circle
+      // seams) but the cloud reads as a cloud against the pale sky.
+      // (Same sprite feeds the fogbank; its 0.08–0.16 alpha keeps
+      // it subtle.)
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+      grad.addColorStop(0, `rgba(${rgb},0.95)`)
+      grad.addColorStop(0.88, `rgba(${rgb},0.92)`)
+      grad.addColorStop(1, `rgba(${rgb},0)`)
+      g.fillStyle = grad
+      g.fillRect(0, 0, 128, 128)
+      sprite = c
+    }
+  } catch {
+    sprite = null
+  }
+  puffSpriteCache.set(rgb, sprite)
+  return sprite
+}
+
 /* ------------------------------------------------------------------ scene
  * Natural trees: layered, organic foliage — never flat circles or
  * triangles. Each tree is drawn from bumpy bezier canopy paths in
@@ -888,8 +934,8 @@ function Scene({ season }: { season: Season }) {
             from a pale top to a dark base — the near ridge reads as
             a lit slope falling into shadow. */}
         <linearGradient id="mountainFar-spring" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#cfe3c8" />
-          <stop offset="1" stopColor="#b5d0ae" />
+          <stop offset="0" stopColor="#dceccf" />
+          <stop offset="1" stopColor="#c3d9ba" />
         </linearGradient>
         <linearGradient id="mountainNear-spring" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#7ba878" />
@@ -897,8 +943,8 @@ function Scene({ season }: { season: Season }) {
           <stop offset="1" stopColor="#5f915c" />
         </linearGradient>
         <linearGradient id="mountainFar-summer" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#c2dcae" />
-          <stop offset="1" stopColor="#a9c795" />
+          <stop offset="0" stopColor="#d3e7c2" />
+          <stop offset="1" stopColor="#b7d3a4" />
         </linearGradient>
         <linearGradient id="mountainNear-summer" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#639754" />
@@ -906,8 +952,8 @@ function Scene({ season }: { season: Season }) {
           <stop offset="1" stopColor="#4a7d40" />
         </linearGradient>
         <linearGradient id="mountainFar-autumn" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f4d9ae" />
-          <stop offset="1" stopColor="#e2b57e" />
+          <stop offset="0" stopColor="#f8e4c6" />
+          <stop offset="1" stopColor="#eac491" />
         </linearGradient>
         <linearGradient id="mountainNear-autumn" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#b97a38" />
@@ -915,8 +961,8 @@ function Scene({ season }: { season: Season }) {
           <stop offset="1" stopColor="#7a4d18" />
         </linearGradient>
         <linearGradient id="mountainFar-winter" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#e6eef8" />
-          <stop offset="1" stopColor="#d2deec" />
+          <stop offset="0" stopColor="#eef3fa" />
+          <stop offset="1" stopColor="#dde6f0" />
         </linearGradient>
         <linearGradient id="mountainNear-winter" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#93a8c2" />
@@ -1016,10 +1062,20 @@ function Scene({ season }: { season: Season }) {
           The four tallest apexes per ridge keep their exact
           coordinates, so the snow caps and the facet quads below
           stay valid; the facets now trace the kinked slopes
-          instead of spanning straight chords. */}
+          instead of spanning straight chords.
+          ROUND 17: the live check still read triangles — the kinks
+          were too regular (same angles, even spacing, similar
+          heights). The peaks are asymmetric now (long gentle rise,
+          steep short fall, or the reverse), heights/widths vary,
+          one far summit is a broad rounded dome instead of a Λ,
+          saddles vary in depth, the mid ridge has real relief, and
+          the near ridge's flat stretches carry small knolls. The
+          eight snow-cap apexes are unchanged, and the facets +
+          gullies trace the new slopes. The far gradients are paler
+          too, so the far range melts into haze at the top. */}
       <path
         className="mountain-far"
-        d="M -20,208 L 26,190 L 60,160 L 86,172 L 110,175 L 140,154 L 170,130 L 192,116 L 220,95 L 234,104 L 244,126 L 270,150 L 296,136 L 320,125 L 346,142 L 370,160 L 398,172 L 420,175 L 446,148 L 470,120 L 492,104 L 520,82 L 536,96 L 552,124 L 570,140 L 596,148 L 620,150 L 646,134 L 670,115 L 694,132 L 720,145 L 748,158 L 770,168 L 796,138 L 820,105 L 840,86 L 860,68 L 876,88 L 892,112 L 910,130 L 936,136 L 960,140 L 986,120 L 1010,102 L 1032,120 L 1060,140 L 1086,152 L 1110,162 L 1136,140 L 1160,115 L 1180,102 L 1200,88 L 1216,100 L 1232,118 L 1250,130 L 1276,136 L 1300,142 L 1326,124 L 1350,108 L 1374,120 L 1400,130 L 1432,142 L 1460,150 L 1460,300 L -20,300 Z"
+        d="M -20,208 L 26,190 L 58,162 L 74,170 L 96,168 L 112,176 L 138,156 L 168,138 L 192,118 L 220,95 L 240,112 L 248,130 L 264,138 L 282,150 L 298,138 L 322,126 L 348,142 L 372,160 L 398,172 L 422,168 L 446,148 L 470,120 L 492,104 L 520,82 L 538,98 L 550,122 L 568,138 L 596,148 L 622,150 L 648,134 L 672,116 L 696,132 L 722,146 L 748,158 L 772,168 L 798,138 L 822,106 L 842,86 L 860,68 L 878,90 L 894,114 L 912,130 L 938,136 L 962,140 L 978,124 L 998,108 L 1012,104 L 1028,110 L 1044,126 L 1062,140 L 1088,152 L 1112,162 L 1138,140 L 1162,116 L 1182,102 L 1200,88 L 1218,102 L 1234,120 L 1252,130 L 1278,136 L 1302,142 L 1328,124 L 1352,108 L 1376,120 L 1402,130 L 1432,142 L 1460,150 L 1460,300 L -20,300 Z"
       />
       {/* Facet shading, far ridge (round 15): the far range was one
           flat gradient — every slope the same tone — so it read as a
@@ -1031,18 +1087,29 @@ function Scene({ season }: { season: Season }) {
           valley) instead of straight chords, so they read as rock
           faces following the ridgeline. */}
       <g fill="#ffffff" opacity={0.16}>
-        <path d="M 170,130 L 192,116 L 220,95 L 216,180 L 178,180 Z" />
+        <path d="M 168,138 L 192,118 L 220,95 L 216,180 L 176,180 Z" />
         <path d="M 470,120 L 492,104 L 520,82 L 516,180 L 478,180 Z" />
-        <path d="M 820,105 L 840,86 L 860,68 L 856,180 L 828,180 Z" />
-        <path d="M 960,140 L 986,120 L 1010,102 L 1006,180 L 968,180 Z" />
-        <path d="M 1160,115 L 1180,102 L 1200,88 L 1196,180 L 1168,180 Z" />
+        <path d="M 822,106 L 842,86 L 860,68 L 856,180 L 828,180 Z" />
+        <path d="M 962,140 L 978,124 L 998,108 L 1012,104 L 1008,180 L 970,180 Z" />
+        <path d="M 1162,116 L 1182,102 L 1200,88 L 1196,180 L 1168,180 Z" />
       </g>
       <g fill="#3c1e05" opacity={0.09}>
-        <path d="M 220,95 L 234,104 L 244,126 L 270,150 L 266,180 L 226,180 Z" />
-        <path d="M 520,82 L 536,96 L 552,124 L 570,140 L 566,180 L 526,180 Z" />
-        <path d="M 860,68 L 876,88 L 892,112 L 910,130 L 906,180 L 866,180 Z" />
-        <path d="M 1010,102 L 1032,120 L 1060,140 L 1056,180 L 1016,180 Z" />
-        <path d="M 1200,88 L 1216,100 L 1232,118 L 1250,130 L 1246,180 L 1206,180 Z" />
+        <path d="M 220,95 L 240,112 L 248,130 L 264,138 L 260,180 L 226,180 Z" />
+        <path d="M 520,82 L 538,98 L 550,122 L 568,138 L 564,180 L 526,180 Z" />
+        <path d="M 860,68 L 878,90 L 894,114 L 912,130 L 908,180 L 866,180 Z" />
+        <path d="M 1012,104 L 1028,110 L 1044,126 L 1062,140 L 1058,180 L 1018,180 Z" />
+        <path d="M 1200,88 L 1218,102 L 1234,120 L 1252,130 L 1248,180 L 1206,180 Z" />
+      </g>
+      {/* Rock gullies on the far ridge (round 17): short dark strokes
+          descending from the peaks, so the far slopes read as rocky
+          mountainside instead of smooth triangles. Fainter and
+          thinner than the near-ridge gullies — haze softens them. */}
+      <g stroke="rgba(90,50,10,0.18)" strokeWidth={2} fill="none" strokeLinecap="round">
+        <path d="M 220,95 L 226,122" />
+        <path d="M 520,82 L 514,108" />
+        <path d="M 860,68 L 866,94" />
+        <path d="M 1200,88 L 1194,114" />
+        <path d="M 1005,106 L 1000,130" />
       </g>
       {/* Atmospheric haze veil (round 11): a soft pale band in the
           valley between the ridges, so the far range reads as distant
@@ -1054,29 +1121,29 @@ function Scene({ season }: { season: Season }) {
           gradient, so the mountains read as a real range with depth. */}
       <path
         className="mountain-mid"
-        d="M -20,200 L 6,188 L 30,178 L 56,184 L 80,190 L 106,172 L 130,158 L 156,168 L 180,176 L 206,160 L 230,148 L 252,158 L 280,170 L 306,158 L 330,150 L 356,162 L 380,172 L 406,164 L 430,158 L 456,170 L 480,180 L 506,164 L 530,152 L 554,162 L 580,174 L 606,166 L 630,160 L 656,172 L 680,182 L 706,164 L 730,150 L 754,160 L 780,170 L 806,162 L 830,156 L 856,168 L 880,178 L 906,162 L 930,150 L 954,160 L 980,172 L 1006,165 L 1030,160 L 1056,171 L 1080,180 L 1106,166 L 1130,154 L 1154,162 L 1180,172 L 1206,164 L 1230,158 L 1256,168 L 1280,176 L 1306,162 L 1330,152 L 1356,162 L 1380,170 L 1406,164 L 1430,160 L 1446,166 L 1460,172 L 1460,300 L -20,300 Z"
+        d="M -20,200 L 6,188 L 30,178 L 56,184 L 80,190 L 106,172 L 130,158 L 156,168 L 180,176 L 206,160 L 224,150 L 238,142 L 254,160 L 280,172 L 306,158 L 330,146 L 352,158 L 380,172 L 406,164 L 430,158 L 456,170 L 480,186 L 506,164 L 530,152 L 554,162 L 580,174 L 606,166 L 630,160 L 656,172 L 680,186 L 706,164 L 730,144 L 752,158 L 780,170 L 806,162 L 830,156 L 856,168 L 880,178 L 906,162 L 930,146 L 954,160 L 980,172 L 1006,165 L 1030,160 L 1056,171 L 1080,184 L 1106,166 L 1130,148 L 1154,162 L 1180,172 L 1206,164 L 1230,158 L 1256,168 L 1280,176 L 1306,162 L 1330,152 L 1356,162 L 1380,170 L 1406,164 L 1430,160 L 1446,166 L 1460,172 L 1460,300 L -20,300 Z"
       />
       {/* Facet shading, mid ridge (round 15): same treatment as the
           far ridge — sunlit left faces, shaded right faces — so the
           middle distance reads as rock, not a flat band.
           ROUND 16: faces trace the kinked slopes (see far ridge). */}
       <g fill="#ffffff" opacity={0.15}>
-        <path d="M 180,176 L 206,160 L 230,148 L 226,200 L 188,200 Z" />
-        <path d="M 480,180 L 506,164 L 530,152 L 526,200 L 488,200 Z" />
-        <path d="M 680,182 L 706,164 L 730,150 L 726,200 L 688,200 Z" />
-        <path d="M 880,178 L 906,162 L 930,150 L 926,200 L 888,200 Z" />
-        <path d="M 1080,180 L 1106,166 L 1130,154 L 1126,200 L 1088,200 Z" />
+        <path d="M 180,176 L 206,160 L 224,150 L 238,142 L 234,200 L 188,200 Z" />
+        <path d="M 480,186 L 506,164 L 530,152 L 526,200 L 488,200 Z" />
+        <path d="M 680,186 L 706,164 L 730,144 L 726,200 L 688,200 Z" />
+        <path d="M 880,178 L 906,162 L 930,146 L 926,200 L 888,200 Z" />
+        <path d="M 1080,184 L 1106,166 L 1130,148 L 1126,200 L 1088,200 Z" />
       </g>
       <g fill="#3c1e05" opacity={0.12}>
-        <path d="M 230,148 L 252,158 L 280,170 L 276,200 L 236,200 Z" />
+        <path d="M 238,142 L 254,160 L 280,172 L 276,200 L 244,200 Z" />
         <path d="M 530,152 L 554,162 L 580,174 L 576,200 L 536,200 Z" />
-        <path d="M 730,150 L 754,160 L 780,170 L 776,200 L 736,200 Z" />
-        <path d="M 930,150 L 954,160 L 980,172 L 976,200 L 936,200 Z" />
-        <path d="M 1130,154 L 1154,162 L 1180,172 L 1176,200 L 1136,200 Z" />
+        <path d="M 730,144 L 752,158 L 780,170 L 776,200 L 736,200 Z" />
+        <path d="M 930,146 L 954,160 L 980,172 L 976,200 L 936,200 Z" />
+        <path d="M 1130,148 L 1154,162 L 1180,172 L 1176,200 L 1136,200 Z" />
       </g>
       <path
         className="mountain-near"
-        d="M -20,218 L 12,202 L 40,190 L 66,176 L 90,165 L 114,174 L 140,182 L 166,162 L 190,145 L 214,156 L 240,168 L 266,144 L 290,122 L 312,136 L 340,155 L 366,164 L 390,172 L 416,158 L 440,145 L 466,142 L 490,140 L 514,152 L 540,165 L 566,178 L 590,188 L 616,168 L 640,150 L 666,138 L 690,128 L 714,140 L 740,155 L 766,164 L 790,172 L 816,155 L 840,140 L 866,137 L 890,135 L 914,146 L 940,160 L 966,168 L 990,175 L 1016,160 L 1040,145 L 1066,141 L 1090,138 L 1116,134 L 1140,132 L 1164,144 L 1190,158 L 1216,166 L 1240,172 L 1266,160 L 1290,148 L 1316,144 L 1340,142 L 1366,152 L 1390,162 L 1416,166 L 1440,168 L 1460,175 L 1460,300 L -20,300 Z"
+        d="M -20,218 L 12,202 L 40,190 L 66,176 L 90,165 L 114,174 L 140,182 L 166,162 L 190,145 L 214,156 L 240,168 L 266,144 L 290,122 L 312,136 L 340,155 L 366,164 L 390,172 L 416,158 L 440,145 L 458,138 L 474,142 L 490,140 L 514,152 L 540,165 L 566,178 L 590,188 L 616,168 L 640,150 L 666,138 L 690,128 L 714,140 L 740,155 L 766,164 L 790,172 L 816,155 L 840,140 L 866,137 L 890,135 L 914,146 L 940,160 L 966,168 L 990,175 L 1016,160 L 1040,145 L 1066,141 L 1090,138 L 1108,132 L 1124,134 L 1140,132 L 1164,144 L 1190,158 L 1216,166 L 1240,172 L 1266,160 L 1290,148 L 1316,144 L 1322,138 L 1340,142 L 1366,152 L 1390,162 L 1416,166 L 1440,168 L 1460,175 L 1460,300 L -20,300 Z"
       />
       {/* Sunlit skyline + rock gullies on the near ridge (round 11):
           a pale highlight along the ridge top and short dark gully
@@ -1090,10 +1157,10 @@ function Scene({ season }: { season: Season }) {
       <g fill="#ffffff" opacity={0.12}>
         <path d="M 140,182 L 166,162 L 190,145 L 186,208 L 148,208 Z" />
         <path d="M 240,168 L 266,144 L 290,122 L 284,208 L 248,208 Z" />
-        <path d="M 440,145 L 466,142 L 490,140 L 488,208 L 448,208 Z" />
+        <path d="M 440,145 L 458,138 L 474,142 L 490,140 L 488,208 L 448,208 Z" />
         <path d="M 640,150 L 666,138 L 690,128 L 686,208 L 648,208 Z" />
         <path d="M 840,140 L 866,137 L 890,135 L 888,208 L 848,208 Z" />
-        <path d="M 1090,138 L 1116,134 L 1140,132 L 1136,208 L 1096,208 Z" />
+        <path d="M 1090,138 L 1108,132 L 1124,134 L 1140,132 L 1136,208 L 1096,208 Z" />
         {/* Round 15 — the remaining high points (90, 1040, 1290)
             had no facets, so their slopes stayed flat.
             ROUND 16: faces trace the kinked slopes (see far ridge). */}
@@ -1110,10 +1177,10 @@ function Scene({ season }: { season: Season }) {
         <path d="M 1140,132 L 1164,144 L 1190,158 L 1186,208 L 1146,208 Z" />
         <path d="M 90,165 L 114,174 L 140,182 L 136,208 L 96,208 Z" />
         <path d="M 1040,145 L 1066,141 L 1090,138 L 1086,208 L 1046,208 Z" />
-        <path d="M 1290,148 L 1316,144 L 1340,142 L 1336,208 L 1296,208 Z" />
+        <path d="M 1290,148 L 1316,144 L 1322,138 L 1340,142 L 1336,208 L 1296,208 Z" />
       </g>
       <path
-        d="M -20,218 L 12,202 L 40,190 L 66,176 L 90,165 L 114,174 L 140,182 L 166,162 L 190,145 L 214,156 L 240,168 L 266,144 L 290,122 L 312,136 L 340,155 L 366,164 L 390,172 L 416,158 L 440,145 L 466,142 L 490,140 L 514,152 L 540,165 L 566,178 L 590,188 L 616,168 L 640,150 L 666,138 L 690,128 L 714,140 L 740,155 L 766,164 L 790,172 L 816,155 L 840,140 L 866,137 L 890,135 L 914,146 L 940,160 L 966,168 L 990,175 L 1016,160 L 1040,145 L 1066,141 L 1090,138 L 1116,134 L 1140,132 L 1164,144 L 1190,158 L 1216,166 L 1240,172 L 1266,160 L 1290,148 L 1316,144 L 1340,142 L 1366,152 L 1390,162 L 1416,166 L 1440,168 L 1460,175"
+        d="M -20,218 L 12,202 L 40,190 L 66,176 L 90,165 L 114,174 L 140,182 L 166,162 L 190,145 L 214,156 L 240,168 L 266,144 L 290,122 L 312,136 L 340,155 L 366,164 L 390,172 L 416,158 L 440,145 L 458,138 L 474,142 L 490,140 L 514,152 L 540,165 L 566,178 L 590,188 L 616,168 L 640,150 L 666,138 L 690,128 L 714,140 L 740,155 L 766,164 L 790,172 L 816,155 L 840,140 L 866,137 L 890,135 L 914,146 L 940,160 L 966,168 L 990,175 L 1016,160 L 1040,145 L 1066,141 L 1090,138 L 1108,132 L 1124,134 L 1140,132 L 1164,144 L 1190,158 L 1216,166 L 1240,172 L 1266,160 L 1290,148 L 1316,144 L 1322,138 L 1340,142 L 1366,152 L 1390,162 L 1416,166 L 1440,168 L 1460,175"
         fill="none"
         stroke="#e8c491"
         strokeOpacity={0.5}
@@ -1902,7 +1969,12 @@ export default function WeatherBackground({ season, weather, animationParts }: W
           base.vx = rand(38, 58) * (wind.x >= 0 ? 1 : -1) + wind.x * 0.25
           base.vy = 0
           // Storm clouds are darker and heavier.
-          base.alpha = storm ? rand(0.6, 0.75) : base.size < 300 ? rand(0.4, 0.5) : rand(0.55, 0.7)
+          // ROUND 17 fix-up 3 — raised so the clouds hold contrast
+          // against the pale seasonal sky: the old 0.40–0.70 left
+          // the sprite clouds reading as haze (bright-area 6–20x
+          // below the old solid arcs). Far clouds stay dimmer than
+          // near ones (depth), both are more opaque now.
+          base.alpha = storm ? rand(0.6, 0.75) : base.size < 300 ? rand(0.5, 0.6) : rand(0.65, 0.8)
           base.lobes = [
             { dx: 0, dy: -0.3, r: rand(0.2, 0.27) },
             { dx: -0.22, dy: -0.18, r: rand(0.15, 0.22) },
@@ -1918,10 +1990,29 @@ export default function WeatherBackground({ season, weather, animationParts }: W
           break
         case 'fogbank':
           base.size = rand(280, 520)
-          base.y = rand(height * 0.25, height * 0.95)
+          // ROUND 17 — fog lives in the valley/sky band ABOVE the
+          // tree line, never over the canopies: y 0.15–0.45 of the
+          // height keeps even the widest bank's lower edge above the
+          // scene strip (scene top = height - min(36vh, 300px)).
+          // The old 0.25–0.95 range let banks drift right across the
+          // treeline and veil the trees.
+          base.y = rand(height * 0.15, height * 0.45)
           base.vx = rand(4, 10) * (wind.x >= 0 ? 1 : -1) + wind.x * 0.2
           base.vy = 0
           base.alpha = rand(0.08, 0.16)
+          // ROUND 17 — a real fog bank is LAYERED, not one smooth
+          // ellipse: five wide flat puffs along a horizontal line,
+          // varied sizes/heights, so the bank has internal density
+          // variation and a ragged edge. Drawn from the soft puff
+          // sprite (see draw()) on every screen size — the old
+          // phone-only flat low-alpha ellipse is gone.
+          base.lobes = [
+            { dx: -0.42, dy: -0.02, r: rand(0.16, 0.2) },
+            { dx: -0.2, dy: 0.03, r: rand(0.2, 0.26) },
+            { dx: 0, dy: -0.03, r: rand(0.22, 0.28) },
+            { dx: 0.22, dy: 0.02, r: rand(0.18, 0.24) },
+            { dx: 0.44, dy: -0.01, r: rand(0.14, 0.19) },
+          ]
           break
         case 'mote':
           base.size = rand(1.5, 3.4)
@@ -2106,65 +2197,63 @@ export default function WeatherBackground({ season, weather, animationParts }: W
           { dx: 0.26, dy: -0.04, r: 0.16 }, { dx: 0.1, dy: -0.16, r: 0.13 },
         ]
         const pass = (scale: number, alpha: number) => {
-          ctx.fillStyle = `rgba(${col},${(p.alpha * alpha).toFixed(3)})`
+          // ROUND 17 — soft-sprite lobes: each puff is drawn from
+          // the feathered sprite (see getPuffSprite), so overlapping
+          // lobes merge into one puffy mass with no hard circular
+          // seams. The old solid arcs read as a row of bubbles.
+          const spr = getPuffSprite(col)
+          if (!spr) return
+          ctx.globalAlpha = p.alpha * alpha
           for (let li = 0; li < lobes.length; li++) {
             const l = lobes[li]
-            ctx.beginPath()
-            ctx.arc(p.x + l.dx * s * scale, p.y + l.dy * s * scale, l.r * s * scale, 0, Math.PI * 2)
-            ctx.fill()
-            // Satellite bump on the lobe's upper edge (alternating
-            // sides so no directional pattern forms) — it breaks the
-            // smooth circular arc, so the silhouette reads as ragged
-            // cumulus instead of a row of perfect circles.
-            const dir = li % 2 === 0 ? 1 : -1
-            ctx.beginPath()
-            ctx.arc(
-              p.x + (l.dx + dir * l.r * 0.5) * s * scale,
-              p.y + (l.dy - l.r * 0.3) * s * scale,
-              l.r * 0.55 * s * scale,
-              0,
-              Math.PI * 2,
-            )
-            ctx.fill()
+            const r = l.r * s * scale
+            ctx.drawImage(spr, p.x + l.dx * s * scale - r, p.y + l.dy * s * scale - r, r * 2, r * 2)
           }
-          // Flat-ish base tying the puffs together.
-          ctx.beginPath()
-          ctx.ellipse(p.x, p.y + s * 0.02 * scale, s * 0.5 * scale, s * 0.14 * scale, 0, 0, Math.PI * 2)
-          ctx.fill()
+          // Flat-ish base tying the puffs together — a stretched
+          // soft puff, not a hard ellipse.
+          const bw = s * 0.5 * scale
+          const bh = s * 0.14 * scale
+          ctx.drawImage(spr, p.x - bw, p.y + s * 0.02 * scale - bh, bw * 2, bh * 2)
+          ctx.globalAlpha = 1
         }
         // PHONE LIGHTENING (2026-12-04): skip the wide faint halo
-        // pass on small screens — one third fewer arcs per cloud.
+        // pass on small screens — one third fewer puffs per cloud.
         if (width >= 640) pass(1.32, 0.16)
         pass(1.14, 0.38)
         pass(1, 1)
         // Shaded base: the underside of a real cloud is greyer than
-        // its sunlit top — stronger now so the cloud has real depth.
-        ctx.fillStyle = `rgba(${baseCol},${(p.alpha * 0.62).toFixed(3)})`
-        ctx.beginPath()
-        ctx.ellipse(p.x, p.y + s * 0.1, s * 0.42, s * 0.08, 0, 0, Math.PI * 2)
-        ctx.fill()
+        // its sunlit top — a stretched soft puff in the base colour,
+        // stronger now so the cloud has real depth.
+        const baseSpr = getPuffSprite(baseCol)
+        if (baseSpr) {
+          ctx.globalAlpha = p.alpha * 0.62
+          const bw = s * 0.42
+          const bh = s * 0.08
+          ctx.drawImage(baseSpr, p.x - bw, p.y + s * 0.1 - bh, bw * 2, bh * 2)
+          ctx.globalAlpha = 1
+        }
       } else if (p.kind === 'fogbank') {
-        const r = p.size / 2
-        // Night fog is dark slate like the night clouds.
+        // ROUND 17 — real fog: a bank of wide, flat, overlapping
+        // soft puffs (the spawn-time lobe layout) with a slow
+        // breathing alpha, drifting in the valley band above the
+        // trees. The old desktop radial-gradient ellipse had a
+        // smooth hard edge, and the old phone flat low-alpha ellipse
+        // read as an obviously fake grey oval — both are gone. The
+        // sprite path allocates nothing per frame (see
+        // getPuffSprite), so it runs on phones too.
         const col = todRef.current.phase === 'night' ? '51,65,85' : dark ? '226,232,255' : '255,255,255'
-        // PHONE LIGHTENING (2026-12-04): no per-frame radial-gradient
-        // allocation on small screens — a flat low-alpha ellipse
-        // keeps the same fog silhouette for a fraction of the cost.
-        // (Deviation from the brief's "skip the fills": the fog stays
-        // visible as a flat wash instead of vanishing entirely.)
-        if (width < 640) {
-          ctx.fillStyle = `rgba(${col},${(p.alpha * 0.55).toFixed(3)})`
-          ctx.beginPath()
-          ctx.ellipse(p.x, p.y, r, r * 0.42, 0, 0, Math.PI * 2)
-          ctx.fill()
-        } else {
-          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r)
-          g.addColorStop(0, `rgba(${col},${p.alpha})`)
-          g.addColorStop(1, `rgba(${col},0)`)
-          ctx.fillStyle = g
-          ctx.beginPath()
-          ctx.ellipse(p.x, p.y, r, r * 0.42, 0, 0, Math.PI * 2)
-          ctx.fill()
+        const spr = getPuffSprite(col)
+        if (spr) {
+          const breathe = 0.85 + 0.15 * Math.sin(t / 3000 + p.swayPhase)
+          const lobes = p.lobes ?? [{ dx: 0, dy: 0, r: 0.25 }]
+          const s = p.size
+          ctx.globalAlpha = p.alpha * breathe
+          for (const l of lobes) {
+            const r = l.r * s
+            // Wide flat puffs: a fog bank is far wider than tall.
+            ctx.drawImage(spr, p.x + l.dx * s - r * 1.3, p.y + l.dy * s - r * 0.55, r * 2.6, r * 1.1)
+          }
+          ctx.globalAlpha = 1
         }
       } else if (p.kind === 'mote') {
         ctx.beginPath()
@@ -2385,6 +2474,13 @@ export default function WeatherBackground({ season, weather, animationParts }: W
       // because the spec is unconditional: night = moon + stars.
       const discAlpha = getDiscAlpha(weather.kind)
       const narrow = width < 1024
+      // ROUND 17 — the scene strip top: the canvas sun/moon glow is
+      // a full-viewport wash, so it used to tint the tree band too
+      // (the colour wash veiling the canopies). The glow is clipped
+      // to the sky above the scene — the wash sits BEHIND the trees,
+      // never over them. Mirrors the CSS scene height (styles.css
+      // .weather-scene: min(36vh, 300px)).
+      const sceneTop = height - Math.min(height * 0.36, 300)
       // ROUND 14 — LIGHT THEME: the light sky washes pale discs
       // out (sunrise read as pale peach, the moon as pale beige
       // against the tan sky). In light theme the discs get deeper,
@@ -2421,7 +2517,14 @@ export default function WeatherBackground({ season, weather, animationParts }: W
           mglow.addColorStop(0, `rgba(226,232,255,${(0.2 * discAlpha).toFixed(3)})`)
           mglow.addColorStop(1, 'rgba(226,232,255,0)')
           ctx.fillStyle = mglow
+          // ROUND 17 — glow clipped to the sky above the scene
+          // (see sceneTop): the wash must never veil the canopies.
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(0, 0, width, sceneTop)
+          ctx.clip()
           ctx.fillRect(0, 0, width, height)
+          ctx.restore()
           const mhalo = ctx.createRadialGradient(gx, gy, moonR * 0.5, gx, gy, moonR * 3.4)
           mhalo.addColorStop(0, `rgba(226,232,255,${(light ? 0.62 : 0.45 * discAlpha).toFixed(3)})`)
           mhalo.addColorStop(1, 'rgba(226,232,255,0)')
@@ -2461,7 +2564,14 @@ export default function WeatherBackground({ season, weather, animationParts }: W
           glow.addColorStop(0, `rgba(${glowCol},${(0.45 * discAlpha).toFixed(3)})`)
           glow.addColorStop(1, `rgba(${glowCol},0)`)
           ctx.fillStyle = glow
+          // ROUND 17 — glow clipped to the sky above the scene
+          // (see sceneTop): the wash must never veil the canopies.
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(0, 0, width, sceneTop)
+          ctx.clip()
           ctx.fillRect(0, 0, width, height)
+          ctx.restore()
           // ROUND 15 — the radius is the placed radius (r30 shrink
           // on narrow desktops); the disc object below carries it.
           const sunR = placed.r

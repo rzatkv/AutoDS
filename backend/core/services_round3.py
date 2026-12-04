@@ -246,6 +246,17 @@ def high_usage_services(limit=10):
 
 
 def _device_type(dev):
+    # Round 17: the device's category lives in `role` (router / switch /
+    # firewall / ilo / monitor) since migration 0015 — device_type is the
+    # OS family ('cisco_ios') for ALL devices now. The old code read
+    # device_type, so every switch-role device was mislabelled "router"
+    # on the dashboard. The device_type heuristic stays only as a
+    # fallback for rows written before the role column existed (those
+    # stored the role in device_type). The dashboard contract stays
+    # two-valued ("router" / "switch").
+    role = (getattr(dev, "role", "") or "").lower()
+    if role in ("router", "switch"):
+        return role
     dtype = (dev.device_type or "").lower()
     return "switch" if "switch" in dtype else "router"
 

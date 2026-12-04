@@ -59,7 +59,9 @@ export function NotificationsPage() {
   const [selected, setSelected] = useState<Row | null>(null)
   // Sent log only: deactivated channels/items are no longer listed —
   // this is the list of notifications actually sent to each server's
-  // owner, by email or SMS, with time and status.
+  // owner, over every channel the system supports (email, SMS,
+  // Telegram, webhook — the same CHANNEL_LABEL map the table renders),
+  // with time and status.
   const serverLower = server.toLowerCase()
   const ownerLower = owner.toLowerCase()
   const items = (data.items ?? data.data ?? []).map((item) =>
@@ -97,6 +99,8 @@ export function NotificationsPage() {
             <option value="">{t(lang, 'all')}</option>
             <option value="email">{t(lang, 'channelEmail')}</option>
             <option value="sms">{t(lang, 'channelSms')}</option>
+            <option value="telegram">{t(lang, 'channelTelegram')}</option>
+            <option value="webhook">{t(lang, 'channelWebhook')}</option>
           </select>
           <label className="settings-meta" htmlFor="sent-status">{t(lang, 'filterStatus')}</label>
           <select id="sent-status" data-testid="sent-filter-status" value={status}

@@ -199,6 +199,17 @@
   animation: weather-cloud-drift 35s ease-in-out infinite alternate;
 }
 
+/* ROUND 17 — soften the SVG scene clouds: the lobe circles read as
+ * hard-edged bubbles (each circle's radial gradient ends opaque at
+ * its own rim, so the seams show). A small blur merges the cluster
+ * into one puffy mass. Desktop only — on phones the crisp (cheaper)
+ * render stays, and the canvas clouds (soft sprites) carry the sky. */
+@media (min-width: 640px) {
+  .weather-scene .scene-cloud {
+    filter: blur(4px);
+  }
+}
+
 .weather-scene .scene-cloud-1 {
   animation-duration: 30s;
 }

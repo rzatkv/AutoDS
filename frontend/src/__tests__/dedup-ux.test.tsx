@@ -207,6 +207,25 @@ describe('dedup-ux §4: notifications sent-log', () => {
     await waitFor(() => expect(screen.getByTestId('notifications-table')).not.toHaveTextContent('email'))
     expect(screen.getByTestId('notifications-table')).toHaveTextContent('پیامک')
   })
+
+  it('regression (round 17 group B, item 4): channel filter offers telegram + webhook, and filters by them', async () => {
+    // The <select> offered only email/sms while CHANNEL_LABEL already
+    // mapped all four channels the system supports. The sent log holds
+    // no telegram/webhook deliveries yet (the backend logs only
+    // email/sms deliveries there), so those filters correctly narrow
+    // to the empty state instead of showing unfiltered rows.
+    await renderWithTable('notifications', 'notifications-table')
+    const select = screen.getByTestId('sent-filter-channel')
+    expect(select).toHaveTextContent('تلگرام')
+    expect(select).toHaveTextContent('وب‌هوک')
+    fireEvent.change(select, { target: { value: 'telegram' } })
+    await waitFor(() => expect(screen.getByTestId('notifications-table-empty')).toBeInTheDocument())
+    fireEvent.change(select, { target: { value: 'webhook' } })
+    await waitFor(() => expect(screen.getByTestId('notifications-table-empty')).toBeInTheDocument())
+    fireEvent.change(select, { target: { value: 'email' } })
+    await waitFor(() => expect(screen.getByTestId('notifications-table')).toBeInTheDocument())
+    expect(screen.getByTestId('notifications-table').querySelectorAll('tbody tr').length).toBe(5)
+  })
 })
 
 describe('dedup-ux §5: activity history', () => {

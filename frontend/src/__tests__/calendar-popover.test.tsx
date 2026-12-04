@@ -158,23 +158,32 @@ describe('header calendar popover', () => {
     await waitFor(() => expect(screen.queryByTestId('calendar-popover')).not.toBeInTheDocument())
   })
 
-  it('regression (round 3, item 15): the popover max-height is clamped to the visible viewport', async () => {
-    // Root cause: the panel's cap was a fixed `max-height: 80vh` that
-    // ignored the panel's top offset and the mobile browser chrome, so
-    // on short phones the date converter extended past the visible
-    // viewport (converter button bottom 663px in a 640px viewport).
-    // The component now clamps maxHeight to innerHeight - top - 8.
-    // jsdom lays out nothing (button rect is 0), so this guards the
-    // clamp itself; the Playwright probe
-    // (e2e/calendar-popover-phone.probe.spec.ts) asserts the real
-    // converter position at 412x640 and 360x640.
+  it('regression (round 17 group B, item 1): a Settings-chip switch re-anchors the popover title without a reload', async () => {
+    // Root cause: the popover's view (year/month) was local state
+    // initialized once at mount, so switching the display calendar in
+    // Settings > General left the view in the OLD system while the
+    // title renders monthName() in the NEW one — a stale mixed title
+    // like «سپتامبر ۱۴۰۵» (Gregorian month, Jalali year) until reload.
     await openPopover()
-    const panel = screen.getByTestId('calendar-popover')
-    expect(panel.style.maxHeight).not.toBe('')
-    expect(Number.parseInt(panel.style.maxHeight, 10)).toBeLessThanOrEqual(window.innerHeight)
-    expect(Number.parseInt(panel.style.maxHeight, 10)).toBeGreaterThan(0)
-    // The converter must be part of the rendered panel.
-    expect(screen.getByTestId('calendar-convert')).toBeInTheDocument()
-    expect(screen.getByTestId('calendar-converter-year')).toBeInTheDocument()
+    const jalaliTitle = screen.getByTestId('calendar-title').textContent
+    expect(jalaliTitle).toContain(
+      formatCalDate('jalali', { y: todayIn('jalali').y, m: todayIn('jalali').m, d: 1 }, 'fa').split(' ').slice(1).join(' '),
+    )
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('calendar-popover')).not.toBeInTheDocument())
+    // Navigate to Settings > General WITHOUT reloading and flip the chip.
+    window.location.hash = '#/settings?tab=general'
+    fireEvent(window, new Event('hashchange'))
+    await waitFor(() => expect(screen.getByTestId('display-calendar-gregorian')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('display-calendar-gregorian'))
+    // Open the popover again: the title must be the Gregorian month +
+    // Gregorian year, with no Jalali year leaking in.
+    fireEvent.click(screen.getByTestId('calendar-button'))
+    await waitFor(() => expect(screen.getByTestId('calendar-popover')).toBeInTheDocument())
+    const gToday = todayIn('gregorian')
+    expect(screen.getByTestId('calendar-title').textContent).toContain(
+      formatCalDate('gregorian', { y: gToday.y, m: gToday.m, d: 1 }, 'fa').split(' ').slice(1).join(' '),
+    )
+    expect(screen.getByTestId('calendar-title').textContent).not.toContain('۱۴۰۵')
   })
 })

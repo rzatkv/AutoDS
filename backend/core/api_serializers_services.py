@@ -12,6 +12,7 @@ import ipaddress
 
 from rest_framework import serializers
 
+from core.models import DEVICE_TYPES
 from core.services_services import device_to_dict, service_to_dict
 
 BILLING_CYCLES = (
@@ -174,11 +175,15 @@ class DeviceUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=100, required=False)
     mgmt_ip = serializers.CharField(max_length=45, required=False)
     mgmt_port = serializers.IntegerField(min_value=1, max_value=65535, required=False)
-    device_type = serializers.CharField(max_length=40, required=False)
+    device_type = serializers.ChoiceField(choices=DEVICE_TYPES, required=False)
     # Device role (router / switch / firewall / ilo / monitor). The
     # panel sends this; device_type stays the OS family and must NOT
     # be overwritten with a role (it used to be, silently breaking
-    # template matching for the edited device).
+    # template matching for the edited device). Round 17: device_type
+    # was a plain CharField here, so PUT /devices/<id> accepted ANY
+    # string ("switch", "juniper", ...) and stored it verbatim — while
+    # create hard-codes 'cisco_ios' and template create restricts to
+    # it. Now it is the same ChoiceField as the template serializer.
     role = serializers.ChoiceField(
         choices=("router", "switch", "firewall", "ilo", "monitor"), required=False)
     ios_version = serializers.CharField(max_length=40, required=False, allow_null=True)

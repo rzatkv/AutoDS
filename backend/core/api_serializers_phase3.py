@@ -1,6 +1,7 @@
 """DRF serializers for Phase 3. No secret field is ever accepted or echoed."""
 from rest_framework import serializers
 
+from core.models import DEVICE_TYPES
 from core.phase3_engine import VARIABLE_RULES
 
 FLOW_VERSIONS = ("v9", "ipfix", "v5")
@@ -45,7 +46,11 @@ class NfsenUpdateSerializer(serializers.Serializer):
 
 class TemplateCreateSerializer(serializers.Serializer):
     name = serializers.RegexField(r"^[A-Za-z][A-Za-z0-9_-]{1,63}$")
-    device_type = serializers.ChoiceField(choices=("cisco_ios",), default="cisco_ios")
+    # The only OS family the system supports (see DEVICE_TYPES in
+    # core.models — grounded in the DDL ck_command_templates_type
+    # CHECK and docs/06). Shared with the device update serializer so
+    # the two can never drift apart again.
+    device_type = serializers.ChoiceField(choices=DEVICE_TYPES, default="cisco_ios")
     device_model = serializers.CharField(max_length=100, required=False,
                                          default="", allow_blank=True)
     action = serializers.CharField(max_length=40, required=False,

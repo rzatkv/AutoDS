@@ -60,6 +60,27 @@ export function CalendarButton() {
   const selected = fromJdn(calendarSystem, selectedJdn)
   const occasionKeys = occasionKeysForJdn(selectedJdn)
 
+  // Round 17 group B, item 1: the view (year/month) is local state
+  // initialized once from the calendar system at mount, so a switch
+  // made OUTSIDE the popover — the Settings > General chips call the
+  // same context.setCalendarSystem — left `view` in the OLD system
+  // while the title renders monthName() in the NEW one: a stale mixed
+  // title like «سپتامبر ۱۴۰۵» (Gregorian month, Jalali year) until a
+  // reload. Re-anchor the view (and the converter source, which was
+  // also initialized once) on the selected day whenever the system
+  // changes from outside. The ref guard keeps this from resetting the
+  // view when the user navigates months inside the popover; the
+  // popover's own switchSystem already re-anchors before the context
+  // update lands, so the effect is a no-op for it.
+  const prevSystemRef = useRef(calendarSystem)
+  useEffect(() => {
+    if (prevSystemRef.current === calendarSystem) return
+    prevSystemRef.current = calendarSystem
+    const nextView = fromJdn(calendarSystem, selectedJdn)
+    setView({ y: nextView.y, m: nextView.m })
+    setConverterSource(calendarSystem)
+  }, [calendarSystem, selectedJdn])
+
   // Position the portaled panel under the button, clamped in the viewport.
   // ROOT CAUSE (round 3, item 15; user report, 2026-12-01 ~11:17): the
   // panel's height cap was a fixed `max-height: 80vh` in styles.css,

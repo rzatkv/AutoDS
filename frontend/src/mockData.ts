@@ -2658,7 +2658,10 @@ function mockGetRaw(path: string, body?: unknown): unknown {
       && (!user || item.user.toLowerCase().includes(user))
       && (!from || item.time.slice(0, 10) >= from)
       && (!to || item.time.slice(0, 10) <= to)
-      && (!q || item.action.toLowerCase().includes(q) || item.target.toLowerCase().includes(q)))
+      // Round 17 group B, item 3: free-text `q` also matches the actor
+      // name, mirroring the backend's actor-username search.
+      && (!q || item.action.toLowerCase().includes(q) || item.target.toLowerCase().includes(q)
+        || item.user.toLowerCase().includes(q)))
     return { items }
   }
   if (clean.includes('/audit-logs')) return { logs: auditLogs }

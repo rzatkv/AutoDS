@@ -341,6 +341,40 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     expect(screen.getByTestId('docs-guide-webhook-payload').textContent).toMatch(/usage\.push/)
   })
 
+  it('regression (round 17 group B, item 2): Purpose column shows localized text, never backend operation IDs', async () => {
+    // The Purpose column rendered row.summary verbatim — the backend
+    // operation ID (e.g. "actions_log_view") — in BOTH languages.
+    // It must show proper Persian in fa and proper English in en.
+    const { API_PURPOSE, purposeFor } = await import('../apiPurpose')
+    // Every snapshot route has a purpose entry (keyed by METHOD + path).
+    for (const row of API_ROUTES_SNAPSHOT) {
+      const entry = API_PURPOSE[`${row.method} ${row.path}`]
+      expect(entry, `${row.method} ${row.path} must have a purpose entry`).toBeDefined()
+      expect(entry.fa).not.toMatch(/_/)
+      expect(entry.fa).toMatch(/[\u0600-\u06FF]/)
+      expect(entry.en).not.toMatch(/_/)
+      expect(entry.en).not.toMatch(/[\u0600-\u06FF]/)
+      expect(purposeFor(row, 'fa')).toBe(entry.fa)
+      expect(purposeFor(row, 'en')).toBe(entry.en)
+    }
+    // Rendered fa UI: the first page of Purpose cells is Persian.
+    renderAuthed('api-docs')
+    await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
+    openTab('endpoints')
+    const rows = screen.getAllByTestId('api-docs-route-row')
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) {
+      const purpose = row.children[2]?.textContent ?? ''
+      expect(purpose).not.toMatch(/_/)
+      expect(purpose).toMatch(/[\u0600-\u06FF]/)
+    }
+    // The Purpose text is searchable in both languages.
+    fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: 'ورود به حساب' } })
+    expect(screen.getByTestId('api-docs-count').textContent).toBe('1')
+    fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: 'Current account details' } })
+    expect(screen.getByTestId('api-docs-count').textContent).toBe('1')
+  })
+
   it('contains no price or money strings on any tab', async () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())

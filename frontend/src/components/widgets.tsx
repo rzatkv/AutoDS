@@ -228,9 +228,13 @@ function widgetIdAtPoint(clientX: number, clientY: number): string | null {
   return testId ? testId.replace(/^widget-/, '') : null
 }
 
-/** Grid-column span for a dragged pixel width: wider than one column
- * (plus a little slack) spans two, otherwise one. Measured off the
- * live grid so it follows the real column width at any viewport; in
+/** Grid-column span for a dragged pixel width: the span whose width
+ * is NEAREST the dragged width. The old 1.1x slack kept span 2 for a
+ * drag barely over one column (e.g. 530px on a 480px column) — and
+ * the persisted pixel width then rendered 530px inside a 960px
+ * double track, a ~430px dead band no widget could fill (round 17,
+ * measured at 1280px). The midpoint (1.5x) commits the span the drag
+ * actually resembles, so the grid always reflows gaplessly. In
  * jsdom (no layout) the grid reports 0 columns wide, so any positive
  * drag spans two. */
 function spanForWidth(wPx: number, shell: HTMLElement | null): 1 | 2 {
@@ -238,7 +242,7 @@ function spanForWidth(wPx: number, shell: HTMLElement | null): 1 | 2 {
   if (!grid) return wPx > 600 ? 2 : 1
   const cols = getComputedStyle(grid).gridTemplateColumns.split(/\s+/).filter(Boolean).length || 1
   const colW = grid.clientWidth / cols
-  return wPx > colW * 1.1 ? 2 : 1
+  return wPx > colW * 1.5 ? 2 : 1
 }
 
 /** One dashboard widget shell: drag grip (pointer reorder), collapse
@@ -306,7 +310,7 @@ export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSiz
     let current = { w: startW, h: startH }
     const onMove = (ev: PointerEvent) => {
       current = {
-        w: Math.min(900, Math.max(280, startW + (ev.clientX - startX))),
+        w: Math.min(DASHBOARD_PW_MAX, Math.max(DASHBOARD_PW_MIN, startW + (ev.clientX - startX))),
         h: Math.min(800, Math.max(180, startH + (ev.clientY - startY))),
       }
       setDragSize(current)
@@ -331,22 +335,18 @@ export function WidgetShell({ id, title, icon, testId, layout, onCollapse, onSiz
     style.width = `${dragSize.w}px`
     style.height = `${dragSize.h}px`
   } else {
-    // Defensive clamp: a stale pixel width (e.g. w: 472 stored by the
-    // pre-round-3 build) must never reach the grid as `span 472` — it
-    // blew widgets 7–9k px wide and pushed their resize handles
-    // thousands of px off-screen (user report 2026-12-02). The mock
-    // and backend normalize on read/write too; this is the last line
-    // of defence at the point of application.
+    // ROUND 17 A — the persisted pixel width (pw) is NO LONGER
+    // rendered: a widget dragged to e.g. 530px rendered 530px wide
+    // inside its 960px double track (or 280px inside a 472px single
+    // track), leaving a ~430px dead band no other widget could fill —
+    // a CSS grid cannot reflow around a fixed-width item. The span
+    // (1 or 2 columns) plus the grid now decide the width, so the
+    // grid always reflows gaplessly; a width drag still flips the
+    // span (nearest-column rule in spanForWidth) and a height drag
+    // still sets the height. pw stays in the persisted layout (the
+    // backend contract carries it) but is inert on render.
     if (size?.w) style.gridColumn = `span ${size.w === 2 ? 2 : 1}`
     if (size?.h) style.height = `${Math.min(800, Math.max(180, Math.round(size.h)))}px`
-    // Persisted pixel width: the width the admin dragged to. Capped
-    // by max-width: 100% so it can never exceed the grid area it
-    // spans — a stored 800px width on a 412px phone renders at the
-    // ~388px track instead of overflowing the page.
-    if (typeof size?.pw === 'number' && Number.isFinite(size.pw)) {
-      style.width = `${Math.min(DASHBOARD_PW_MAX, Math.max(DASHBOARD_PW_MIN, Math.round(size.pw)))}px`
-      style.maxWidth = '100%'
-    }
   }
   if (layout.draggedId === id) style.opacity = 0.55
   if (layout.dropTargetId === id) style.outline = '2px dashed currentColor'

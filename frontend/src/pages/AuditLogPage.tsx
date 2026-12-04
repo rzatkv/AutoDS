@@ -9,7 +9,7 @@ import { useState } from 'react'
 
 
 export type ActivityItem = {
-  id: string; type: string; user: string; action: string; target: string; time: string
+  id: string; type: string; user: string; action: string; target: string; time: string; component?: string
 }
 
 /** Type codes (audit/system) shown as translated labels; genuinely
@@ -48,7 +48,10 @@ function codeLabel(value: string, labels: Record<string, TranslationKey>, lang: 
  * (GET /activity-log) returns {data:[{type, actor_id, action,
  * object_type, object_id, message, created_at, ...}]} — accept both. */
 function normalizeActivity(row: Record<string, unknown>): ActivityItem {
-  const action = String(row.action ?? '')
+  // Real system rows carry the level in `level`, not `action` (the
+  // mock puts the level in `action` already) — normalize to `action`
+  // so the level is shown and searchable in both modes.
+  const action = String(row.action ?? row.level ?? '')
   const target = String(
     row.target ?? row.message
     ?? [action, row.object_type, row.object_id].filter(Boolean).join(' '),
@@ -61,7 +64,21 @@ function normalizeActivity(row: Record<string, unknown>): ActivityItem {
     action,
     target,
     time: String(row.created_at ?? row.time ?? ''),
+    component: row.component !== undefined ? String(row.component) : undefined,
   }
+}
+
+/** The backend (and the demo mock) search English codes only — action
+ * codes, object ids, messages, actor usernames. A term with any
+ * non-ASCII letter (e.g. Persian) can never match server-side, so
+ * sending it would return zero rows before any client-side filter
+ * ever sees them. Such terms stay client-side only (see matchesQ). */
+const SERVER_SEARCHABLE_Q = /^[\w\s\-./]+$/
+
+/** Persian/Arabic-Indic digits → Latin, so «۵۰٪» and "50" match each
+ * other in both directions. */
+function latinDigits(value: string): string {
+  return value.replace(/[۰-۹٠-٩]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(d) % 10))
 }
 
 export function AuditLogPage() {
@@ -81,7 +98,13 @@ export function AuditLogPage() {
   // valid ISO date is sent, a half-typed value is ignored.
   if (from && isValidIsoDate(from)) params.set('from', from)
   if (to && isValidIsoDate(to)) params.set('to', to)
-  if (q) params.set('q', q)
+  // Free-text search (round 17 group B, item 3): only server-searchable
+  // (Latin) terms go to the backend — the backend searches English
+  // codes/messages, and a Persian term sent there returns zero rows.
+  // Persian terms filter client-side below, against the DISPLAYED
+  // (translated) text, so searching for what the table shows works.
+  const serverQ = q && SERVER_SEARCHABLE_Q.test(q) ? q : ''
+  if (serverQ) params.set('q', serverQ)
   const query = params.toString()
   const { data, loading, error, retry } = useLiveQuery<{ items?: ActivityItem[]; data?: Array<Record<string, unknown>> }>(
     `/activity-log${query ? `?${query}` : ''}`, { items: [] },
@@ -105,6 +128,24 @@ export function AuditLogPage() {
     // Raw ISO timestamps showed up verbatim in the table; localize.
     [t(lang, 'time')]: formatDateTimeInSystem(item.time, calendarSystem, lang),
   }))
+  // Client-side free-text filter (round 17 group B, item 3): ONLY for
+  // terms that were NOT sent to the server (non-Latin, e.g. Persian).
+  // It matches against the DISPLAYED (translated) text — type/action
+  // labels, user, target, formatted time — so a Persian term finds
+  // what the fa UI shows. Latin terms are filtered server-side and
+  // must NOT be re-filtered here: the server can match fields the
+  // page no longer sees (e.g. the mock localizes the target to
+  // Persian, so a Latin target term like "Quota-80" would be dropped
+  // even though the server correctly returned the row).
+  const qNeedle = latinDigits(q.trim().toLowerCase())
+  const filteredRows = !qNeedle || serverQ ? rows : rows.filter((row, i) => {
+    const item = items[i]
+    const haystack = [
+      ...Object.values(row),
+      item.type, item.action, item.user, item.component ?? '',
+    ].map((value) => latinDigits(String(value).toLowerCase()))
+    return haystack.some((value) => value.includes(qNeedle))
+  })
   return (
     <>
       <PageIntro title={t(lang, 'activityHistory')} />
@@ -134,11 +175,11 @@ export function AuditLogPage() {
         </div>
         <LoadState loading={loading} error={error} onRetry={retry} />
         {!loading && !error && (
-          rows.length === 0 ? (
+          filteredRows.length === 0 ? (
             <EmptyState testId="audit-table-empty" />
           ) : (
             <DataTable
-              rows={rows}
+              rows={filteredRows}
               testId="audit-table"
               caption={t(lang, 'activityHistory')}
               onRowClick={(row) => setSelected(row)}

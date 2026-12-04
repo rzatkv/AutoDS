@@ -56,6 +56,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.crypto import decrypt, encrypt
+from core.models import DEVICE_TYPES
 
 from core.models_generated import (
     CommandTemplates,
@@ -746,6 +747,14 @@ def update_device(dev, data, admin=None):
     if "mgmt_port" in data:
         dev.mgmt_port = int(data["mgmt_port"])
     if "device_type" in data:
+        # Round 17: defense in depth behind the serializer's
+        # ChoiceField — the service must never store a non-supported
+        # OS family even if called without the serializer (a wrong
+        # value here silently breaks template matching for the device,
+        # and router-profile creation refuses the device afterwards).
+        if data["device_type"] not in DEVICE_TYPES:
+            raise ServicesError(
+                "device_type must be one of: %s" % ", ".join(DEVICE_TYPES), 400)
         dev.device_type = data["device_type"]
     if "role" in data:
         dev.role = data["role"]

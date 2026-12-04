@@ -433,6 +433,28 @@ class TemplateTests(BasePhase3):
         )
         self.assertEqual(response.status_code, 400, response.content)
 
+    def test_create_rejects_non_cisco_device_type(self):
+        # Round 17: templates match devices on device_type, and the
+        # system supports exactly one OS family — 'cisco_ios' (DDL
+        # ck_command_templates_type, docs/06). A role value or another
+        # vendor must be rejected, not stored.
+        for bad in ("switch", "router", "juniper"):
+            response = Client().post(
+                "/api/v1/command-templates/create",
+                {"name": "P3_BAD_DT", "purpose": "bad device type",
+                 "device_type": bad, "body": BODY, "variables": DECLARED},
+                content_type="application/json", **self.headers(),
+            )
+            self.assertEqual(response.status_code, 400, (bad, response.content))
+        response = Client().post(
+            "/api/v1/command-templates/create",
+            {"name": "P3_GOOD_DT", "purpose": "good device type",
+             "device_type": "cisco_ios", "body": BODY, "variables": DECLARED},
+            content_type="application/json", **self.headers(),
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["device_type"], "cisco_ios")
+
     def test_delete(self):
         template_id = self.create_template("P3_DELETE")
         response = Client().delete(

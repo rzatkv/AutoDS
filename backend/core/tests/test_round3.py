@@ -110,7 +110,12 @@ class BaseRound3(TestCase):
         cls.switch = Devices.objects.create(
             uuid=uuid.uuid4().bytes, name="r3-switch",
             mgmt_ip=socket.inet_pton(socket.AF_INET, "10.0.0.2"),
-            device_type="switch", is_active=True,
+            # Round 17: device_type is the OS family ('cisco_ios' — the
+            # only supported family, DDL ck_devices_type); the category
+            # is role. The old fixture stored the role ("switch") in
+            # device_type, the pre-0015 bug the update endpoint has
+            # just been fixed against.
+            device_type="cisco_ios", role="switch", is_active=True,
         )
         cls.policy = NetworkPolicies.objects.create(
             name="r3-throttle", action="throttle")
