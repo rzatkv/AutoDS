@@ -105,6 +105,12 @@ class PreferencesSerializer(serializers.Serializer):
     # part-id -> bool; validated in services_new.update_preferences
     # (unknown key or non-bool -> 400). Old clients omit it.
     animation_parts = serializers.DictField(required=False, default=dict)
+    # Animation scope (user, 2026-12-06): "global" | "per_admin";
+    # only a settings.manage admin may change it (enforced in
+    # services_new.update_preferences — 403 otherwise). Old clients
+    # omit it; absent means "keep the current scope".
+    animation_scope = serializers.ChoiceField(
+        choices=("global", "per_admin"), required=False)
     # Weather location (user, 2026-12-02): optional per-admin city;
     # null/empty clears it (falls back to the Settings default).
     weather_city = serializers.CharField(

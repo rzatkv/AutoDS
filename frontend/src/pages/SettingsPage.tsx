@@ -13,6 +13,7 @@ import { useApp } from '../context'
 import { registerCustomLanguage, strings, type Lang, type TranslationKey, unregisterCustomLanguage } from '../i18n'
 import { formatDateInSystem, formatDateTimeInSystem, isValidIsoDate, t } from '../i18n'
 import { INBOUND_WEBHOOK_EVENTS, WEBHOOK_EVENTS } from '../mockData'
+import { usePermissions } from './RolesPage'
 import { LoadState, PageIntro } from './shared'
 import { type FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -2012,16 +2013,42 @@ function DisplayCalendarSection({ lang }: { lang: Lang }) {
  * Micro-animations (live badge, status dots, entrances, modal pops)
  * stay always-on and have no toggle here. */
 function AnimationSettingsSection({ lang }: { lang: Lang }) {
-  const { animationParts, setAnimationPart } = useApp()
+  const { animationParts, setAnimationPart, animationScope, setAnimationScope, isAnimationLocked } = useApp()
+  // Scope switch (user, 2026-12-06): admin-only — the admin decides
+  // whether the animation settings are global for everyone or
+  // per-admin. Same gate as the admin-sessions page/nav
+  // (usePermissions: admin/super_admin role or sessions.manage).
+  const { isAdmin } = usePermissions()
   return (
     <section data-testid="animation-settings-section" className="glass-card chart-card" aria-label={t(lang, 'animationSettings')}>
       <h3 className="chart-title">{t(lang, 'animationSettings')}</h3>
       <p className="settings-meta">{t(lang, 'animationSettingsHint')}</p>
+      {isAdmin && (
+        <div className="form-group" role="group" aria-label={t(lang, 'animationSettings')}>
+          <p className="settings-meta">{t(lang, 'animationScopeHint')}</p>
+          <label>
+            <input type="radio" name="animation-scope" data-testid="animation-scope-global"
+              checked={animationScope === 'global'}
+              onChange={() => setAnimationScope('global')} />
+            {' '}{t(lang, 'animationScopeGlobal')}
+          </label>
+          <label>
+            <input type="radio" name="animation-scope" data-testid="animation-scope-per-admin"
+              checked={animationScope === 'per_admin'}
+              onChange={() => setAnimationScope('per_admin')} />
+            {' '}{t(lang, 'animationScopePerAdmin')}
+          </label>
+        </div>
+      )}
+      {isAnimationLocked && (
+        <p data-testid="animation-global-note" className="settings-meta">{t(lang, 'animationGlobalNote')}</p>
+      )}
       {ANIMATION_PARTS.map((part) => (
         <div key={part} className="form-group">
           <label>
             <input type="checkbox" data-testid={`animation-${part}`}
               checked={animationParts[part]}
+              disabled={isAnimationLocked}
               onChange={(event) => setAnimationPart(part, event.target.checked)} />
             {' '}{t(lang, ANIMATION_PART_LABELS[part])}
           </label>

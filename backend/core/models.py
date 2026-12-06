@@ -146,6 +146,12 @@ class SiteSettings(models.Model):
     # API only ever exposes has_key + the last-4 hint.
     weather_provider = models.CharField(max_length=20, default="open-meteo", db_column="weather_provider")
     weather_api_key_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="weather_api_key_enc")
+    # Animation scope (user, 2026-12-06): "global" (the default — the
+    # animation toggles apply to EVERYONE) or "per_admin" (each admin's
+    # own toggles). The shared parts for global scope live here too, so
+    # flipping the scope preserves both configs.
+    animation_scope = models.CharField(max_length=10, default="global", db_column="animation_scope")
+    animation_parts_global = models.JSONField(default=dict, db_column="animation_parts_global")
     updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
     updated_by_id = models.BigIntegerField(null=True, blank=True, db_column="updated_by_id")
 

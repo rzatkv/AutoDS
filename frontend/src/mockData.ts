@@ -677,14 +677,28 @@ let mockMyPreferences = {
   calendar_system: 'jalali',
   // Animation settings (user, 2026-12-04): per-admin toggles, all ON
   // by default — missing keys degrade to ON (see animationPrefs.ts).
+  // Scope (user, 2026-12-06): 'global' (default) means the shared
+  // global set below applies to everyone; 'per_admin' means this
+  // row's own set. The mock mirrors the backend contract: GET
+  // returns the EFFECTIVE parts, a parts PUT routes by scope, and a
+  // scope-only PUT touches neither store (both sets preserved).
+  animation_scope: 'global' as 'global' | 'per_admin',
   animation_parts: {
     sway: true, clouds: true, particles: true, precipitation: true,
-    aurora: true, celestial: true, accents: true, loginOrbs: true, loginHero: true,
+    aurora: true, celestial: true, accents: true, accentCycle: true, loginOrbs: true, loginHero: true,
   },
   weather_city: 'Tehran' as string | null,
   weather_country: 'Iran' as string | null,
   weather_latitude: 35.6892 as number | null,
   weather_longitude: 51.389 as number | null,
+}
+
+// Shared global animation set (scope, user 2026-12-06): the one set
+// every user sees while animation_scope is 'global'. All ON by
+// default, like the personal set; reset with the rest of the mock.
+let mockGlobalAnimationParts = {
+  sway: true, clouds: true, particles: true, precipitation: true,
+  aurora: true, celestial: true, accents: true, accentCycle: true, loginOrbs: true, loginHero: true,
 }
 
 // Default weather location (GET /settings/weather, PUT
@@ -993,9 +1007,10 @@ export function resetMockRound(): void {
     theme_preset: 'default',
     theme_custom: { accent: '#6D5DF6', accent2: '#5A48E8', bg: '#FFFFFF', surface: '#FFFFFF' },
     calendar_system: 'jalali',
+    animation_scope: 'global' as 'global' | 'per_admin',
     animation_parts: {
       sway: true, clouds: true, particles: true, precipitation: true,
-      aurora: true, celestial: true, accents: true, loginOrbs: true, loginHero: true,
+      aurora: true, celestial: true, accents: true, accentCycle: true, loginOrbs: true, loginHero: true,
     },
     weather_city: 'Tehran',
     weather_country: 'Iran',
@@ -1003,6 +1018,10 @@ export function resetMockRound(): void {
     weather_longitude: 51.389,
   }
   mockWeatherDefault = { city: 'Tehran', country: 'Iran', latitude: 35.6892, longitude: 51.389 }
+  mockGlobalAnimationParts = {
+    sway: true, clouds: true, particles: true, precipitation: true,
+    aurora: true, celestial: true, accents: true, accentCycle: true, loginOrbs: true, loginHero: true,
+  }
   mockWeatherProvider = { provider: 'open-meteo', has_key: false, key_hint: null, key: '' }
   // Remove identifier-only + manual services created during the session.
   for (let i = services.length - 1; i >= 0; i--) {
@@ -3023,8 +3042,20 @@ function mockGetRaw(path: string, body?: unknown): unknown {
         mockMyPreferences = { ...mockMyPreferences, theme_custom: b.theme_custom as typeof mockMyPreferences.theme_custom }
       }
       if (typeof b.calendar_system === 'string') mockMyPreferences = { ...mockMyPreferences, calendar_system: b.calendar_system }
+      // Animation scope (user, 2026-12-06): the mock user is the demo
+      // admin, so a scope flip is accepted. Applied BEFORE the parts
+      // routing below, so a combined PUT routes its parts by the new
+      // scope; a scope-only PUT touches neither parts store.
+      if (b.animation_scope === 'global' || b.animation_scope === 'per_admin') {
+        mockMyPreferences = { ...mockMyPreferences, animation_scope: b.animation_scope }
+      }
       if (b.animation_parts && typeof b.animation_parts === 'object') {
-        mockMyPreferences = { ...mockMyPreferences, animation_parts: b.animation_parts as typeof mockMyPreferences.animation_parts }
+        const parts = b.animation_parts as typeof mockMyPreferences.animation_parts
+        if (mockMyPreferences.animation_scope === 'global') {
+          mockGlobalAnimationParts = { ...parts }
+        } else {
+          mockMyPreferences = { ...mockMyPreferences, animation_parts: parts }
+        }
       }
       if ('weather_city' in b || 'weather_country' in b || 'weather_latitude' in b || 'weather_longitude' in b) {
         const city = b.weather_city == null ? null : String(b.weather_city)
@@ -3043,7 +3074,10 @@ function mockGetRaw(path: string, body?: unknown): unknown {
         }
       }
     }
-    return { ...mockMyPreferences, theme_custom: { ...mockMyPreferences.theme_custom }, animation_parts: { ...mockMyPreferences.animation_parts } }
+    // GET returns the EFFECTIVE parts: the global set while the scope
+    // is global, else this row's own set.
+    const effectiveParts = mockMyPreferences.animation_scope === 'global' ? mockGlobalAnimationParts : mockMyPreferences.animation_parts
+    return { ...mockMyPreferences, theme_custom: { ...mockMyPreferences.theme_custom }, animation_parts: { ...effectiveParts } }
   }
   // §18 connected accounts
   if (clean.match(/\/users\/me\/connected-accounts\/[^/]+\/link/)) {

@@ -615,11 +615,13 @@ class SchemaPreferencesAccountsTests(BaseRound2):
         # Header calendar popover (user, 2026-11-30): default Jalali.
         self.assertEqual(get.json()["calendar_system"], "jalali")
         # Animation settings (user, 2026-12-04): all parts ON by
-        # default — the full 9-part canonical list.
+        # default — the full 10-part canonical list (accentCycle
+        # added 2026-12-06).
         self.assertEqual(get.json()["animation_parts"], {
             "sway": True, "clouds": True, "particles": True,
             "precipitation": True, "aurora": True, "celestial": True,
-            "accents": True, "loginOrbs": True, "loginHero": True})
+            "accents": True, "accentCycle": True, "loginOrbs": True,
+            "loginHero": True})
         put = self.client.put(
             "/api/v1/users/me/preferences",
             {"theme_mode": "dark", "theme_preset": "ocean",

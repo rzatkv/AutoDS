@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { dirFor, isCustomLanguage, registerCustomLanguage, type Lang } from './i18n'
 import { applyResolvedTheme, initialTheme, syncThemeFromServer, type Theme } from './theme'
 import { getStoredCalendarSystem, loadCalendarSystemFromServer, saveCalendarSystem } from './calendarPrefs'
-import { getStoredAnimationParts, loadAnimationPartsFromServer, saveAnimationParts, type AnimationPartId, type AnimationParts } from './animationPrefs'
+import { getStoredAnimationParts, getStoredAnimationScope, getStoredGlobalAnimationParts, loadAnimationSettingsFromServer, resolveAnimationParts, saveAnimationParts, saveAnimationScope, type AnimationPartId, type AnimationParts, type AnimationScope } from './animationPrefs'
 import { type CalendarSystem } from './calendar'
 import { apiGet, apiPost, clearToken, getToken, setToken } from './api'
 import { setMockDemoLang } from './mockData'
@@ -56,9 +56,19 @@ type AppState = {
   setCalendarSystem: (system: CalendarSystem) => void
   /** Animation settings (user, 2026-12-04): per-admin on/off per
    * scene part, persisted per admin (server in real mode,
-   * localStorage in demo/mock mode — see animationPrefs.ts). */
+   * localStorage in demo/mock mode — see animationPrefs.ts).
+   * Scope (user, 2026-12-06): 'global' (default) means the ONE
+   * shared set applies to everyone; 'per_admin' means each admin's
+   * own set. Only an admin may change the scope; in global mode a
+   * non-admin's toggles are locked (isAnimationLocked). */
   animationParts: AnimationParts
   setAnimationPart: (part: AnimationPartId, on: boolean) => void
+  animationScope: AnimationScope
+  setAnimationScope: (scope: AnimationScope) => void
+  /** False when scope is global and the current user is not an admin
+   * — the Settings toggles render disabled with the global note. */
+  isAnimationLocked: boolean
+  canEditAnimationParts: boolean
   /** WHMCS SSO client mode: only this service is visible, read-only. */
   ssoService: string | null
 }
@@ -131,7 +141,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [langVersion, setLangVersion] = useState(0)
   const [theme, setTheme] = useState<Theme>(initialTheme)
   const [calendarSystem, setCalendarSystemState] = useState<CalendarSystem>(getStoredCalendarSystem)
-  const [animationParts, setAnimationPartsState] = useState<AnimationParts>(getStoredAnimationParts)
+  const [animationParts, setAnimationPartsState] = useState<AnimationParts>(() =>
+    resolveAnimationParts(getStoredAnimationScope(), getStoredGlobalAnimationParts(), getStoredAnimationParts()))
+  const [animationScope, setAnimationScopeState] = useState<AnimationScope>(getStoredAnimationScope)
   const [route, setRoute] = useState<Route>(routeFromHash)
   const [authenticated, setAuthenticated] = useState<boolean>(() => initialSession().authenticated)
   const [user, setUser] = useState<LoggedInUser | null>(() => initialSession().user)
@@ -208,6 +220,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('autods-language-change', onChange)
   }, [])
 
+  // Animation scope (user, 2026-12-06): pull scope + EFFECTIVE parts
+  // from the server in real mode; in demo/mock mode resolve locally
+  // from the three stored keys (scope + global parts + personal
+  // parts). Used on mount, after sign-in, and after a scope flip.
+  const loadAnimationSettings = useCallback(async () => {
+    const fromServer = await loadAnimationSettingsFromServer()
+    if (fromServer) {
+      setAnimationScopeState(fromServer.scope)
+      setAnimationPartsState(fromServer.parts)
+      return
+    }
+    const scope = getStoredAnimationScope()
+    setAnimationScopeState(scope)
+    setAnimationPartsState(resolveAnimationParts(scope, getStoredGlobalAnimationParts(), getStoredAnimationParts()))
+  }, [])
   // Re-apply the resolved theme on mount / when it changes — DOM only.
   // This MUST NOT persist the resolved value (see applyResolvedTheme):
   // the old applyTheme() call here overwrote a stored 'auto' mode with
@@ -218,18 +245,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // applyTheme effect above runs first with the local theme; the fetch
   // overwrites it when it resolves, so the server wins cross-device).
   // Same for the calendar system (header popover, user 2026-11-30)
-  // and the animation parts (user, 2026-12-04).
+  // and the animation scope + parts (user, 2026-12-04 / 2026-12-06).
   useEffect(() => {
     if (initialSession().authenticated) {
       void syncThemeFromServer()
       void loadCalendarSystemFromServer().then((system) => {
         if (system) setCalendarSystemState(system)
       })
-      void loadAnimationPartsFromServer().then((parts) => {
-        if (parts) setAnimationPartsState(parts)
-      })
+      void loadAnimationSettings()
     }
-  }, [])
+  }, [loadAnimationSettings])
 
   useEffect(() => {
     const onHash = () => setRoute(routeFromHash())
@@ -260,9 +285,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       void loadCalendarSystemFromServer().then((system) => {
         if (system) setCalendarSystemState(system)
       })
-      void loadAnimationPartsFromServer().then((parts) => {
-        if (parts) setAnimationPartsState(parts)
-      })
+      void loadAnimationSettings()
     },
     signOut: () => {
       clearToken()
@@ -284,9 +307,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAnimationPart: (part: AnimationPartId, on: boolean) => {
       const next: AnimationParts = { ...animationParts, [part]: on }
       setAnimationPartsState(next)
-      saveAnimationParts(next)
+      // Route the write by scope: in global mode the admin edits the
+      // shared global set (global key locally; the server routes the
+      // PUT the same way); in per_admin mode the caller's own set.
+      saveAnimationParts(next, animationScope)
     },
-  }), [lang, setLangAndSyncMock, langVersion, theme, route, authenticated, user, ssoService, calendarSystem, animationParts])
+    animationScope,
+    setAnimationScope: (scope: AnimationScope) => {
+      setAnimationScopeState(scope)
+      // Await the scope PUT before reloading, so the reload reads the
+      // new scope (in demo/mock mode the PUT is a no-op and the local
+      // resolve runs immediately).
+      void saveAnimationScope(scope).then(() => loadAnimationSettings())
+    },
+    // Locked when the scope is global and the current user is not an
+    // admin (login role admin/super_admin; the demo user is
+    // super_admin). A locked user sees the toggles disabled + the
+    // global note; an admin in global mode edits the shared set.
+    isAnimationLocked: animationScope === 'global' && user?.role !== 'admin' && user?.role !== 'super_admin',
+    canEditAnimationParts: !(animationScope === 'global' && user?.role !== 'admin' && user?.role !== 'super_admin'),
+  }), [lang, setLangAndSyncMock, langVersion, theme, route, authenticated, user, ssoService, calendarSystem, animationParts, animationScope, loadAnimationSettings])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

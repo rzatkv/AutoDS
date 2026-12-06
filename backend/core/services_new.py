@@ -20,6 +20,7 @@ from core.models import (
     CaptchaSettings,
     ConnectedAccount,
     NotificationDelivery,
+    SiteSettings,
     SmsSettings,
     SocialLoginSettings,
     StoredLanguage,
@@ -69,9 +70,16 @@ CALENDAR_SYSTEMS = ("jalali", "gregorian", "hijri")
 # ON. Must stay in sync with frontend/src/animationPrefs.ts
 # ANIMATION_PARTS and the i18n animationPart* keys.
 ANIMATION_PART_IDS = ("sway", "clouds", "particles", "precipitation",
-                      "aurora", "celestial", "accents", "loginOrbs",
-                      "loginHero")
+                      "aurora", "celestial", "accents", "accentCycle",
+                      "loginOrbs", "loginHero")
 DEFAULT_ANIMATION_PARTS = {part: True for part in ANIMATION_PART_IDS}
+# Animation scope (user, 2026-12-06): whether the animation_parts
+# toggles apply to EVERYONE ("global", the default — his words:
+# «برای همه باشه») or per admin ("per_admin", the old behaviour).
+# Stored on the SiteSettings singleton; only a settings.manage admin
+# may change it. Both configs are preserved across flips.
+ANIMATION_SCOPES = ("global", "per_admin")
+DEFAULT_ANIMATION_SCOPE = "global"
 CUSTOM_THEME_FIELDS = ("accent", "accent2", "bg", "surface")
 
 # Seasonal/live-weather background (user, 2026-12-02): Tehran, Iran is
@@ -616,25 +624,43 @@ def language_update(lang, data):
 # §17 — per-admin theme preferences
 # ---------------------------------------------------------------------------
 
-def preferences_out(pref, admin_id):
+def _clean_animation_parts(stored):
+    """Stored parts merged over the all-true defaults; unknown keys /
+    non-boolean values in an old row are dropped."""
+    return {**DEFAULT_ANIMATION_PARTS,
+            **{k: v for k, v in (stored or {}).items()
+               if k in ANIMATION_PART_IDS and isinstance(v, bool)}}
+
+
+def _resolve_animation_scope(site_cfg):
+    """The effective scope from the SiteSettings singleton; anything
+    unset/invalid degrades to the global default."""
+    scope = getattr(site_cfg, "animation_scope", None)
+    return scope if scope in ANIMATION_SCOPES else DEFAULT_ANIMATION_SCOPE
+
+
+def preferences_out(pref, admin_id, global_cfg=None):
+    scope = _resolve_animation_scope(global_cfg)
+    if scope == "global":
+        parts_source = getattr(global_cfg, "animation_parts_global", None)
+    else:
+        parts_source = pref.animation_parts if pref is not None else None
     if pref is None:
         return {"admin_id": admin_id, "theme_mode": "auto",
                 "theme_preset": "default",
                 "theme_custom": {"accent": "#6D5DF6", "accent2": "#5A48E8",
                                  "bg": "#FFFFFF", "surface": "#FFFFFF"},
                 "calendar_system": "jalali",
-                "animation_parts": dict(DEFAULT_ANIMATION_PARTS),
+                "animation_scope": scope,
+                "animation_parts": _clean_animation_parts(parts_source),
                 "weather_city": None, "weather_country": None,
                 "weather_latitude": None, "weather_longitude": None}
     return {"admin_id": admin_id, "theme_mode": pref.theme_mode,
             "theme_preset": pref.theme_preset,
             "theme_custom": dict(pref.theme_custom or {}),
             "calendar_system": pref.calendar_system or "jalali",
-            # Stored values merge over the all-true defaults; unknown
-            # keys / non-boolean values in an old row are dropped.
-            "animation_parts": {**DEFAULT_ANIMATION_PARTS,
-                                **{k: v for k, v in (pref.animation_parts or {}).items()
-                                   if k in ANIMATION_PART_IDS and isinstance(v, bool)}},
+            "animation_scope": scope,
+            "animation_parts": _clean_animation_parts(parts_source),
             "weather_city": pref.weather_city or None,
             "weather_country": pref.weather_country or None,
             "weather_latitude": pref.weather_latitude,
@@ -643,7 +669,8 @@ def preferences_out(pref, admin_id):
 
 def get_preferences(admin):
     pref = AdminPreference.objects.filter(admin=admin).first()
-    return preferences_out(pref, admin.id)
+    site_cfg, _ = SiteSettings.objects.get_or_create(id=1, defaults={})
+    return preferences_out(pref, admin.id, site_cfg)
 
 
 def update_preferences(admin, data):
@@ -658,6 +685,7 @@ def update_preferences(admin, data):
         if key in custom and not HEX_RE.match(str(custom[key])):
             raise ServicesError("theme_custom.%s must be a #hex colour" % key, 400)
     pref, _ = AdminPreference.objects.get_or_create(admin=admin, defaults={})
+    site_cfg, _ = SiteSettings.objects.get_or_create(id=1, defaults={})
     pref.theme_mode = data["theme_mode"]
     pref.theme_preset = data["theme_preset"]
     pref.theme_custom = {k: custom.get(k, "") for k in CUSTOM_THEME_FIELDS
@@ -670,11 +698,28 @@ def update_preferences(admin, data):
             raise ServicesError(
                 "calendar_system must be jalali, gregorian or hijri", 400)
         pref.calendar_system = data["calendar_system"]
+    # Animation scope (user, 2026-12-06): optional — only when the
+    # key is present. Must be "global" or "per_admin" (400 otherwise)
+    # and only a settings.manage admin may change it (403 otherwise).
+    # Validated (not yet applied) here so a bad payload changes
+    # nothing; applied below, before the parts routing resolves.
+    new_scope = None
+    if "animation_scope" in data:
+        if data["animation_scope"] not in ANIMATION_SCOPES:
+            raise ServicesError(
+                "animation_scope must be global or per_admin", 400)
+        if not admin_has_perm(admin, "settings.manage"):
+            raise ServicesError(
+                "settings.manage is required to change animation_scope", 403)
+        new_scope = data["animation_scope"]
     # Animation settings (user, 2026-12-04): optional — only when the
     # key is present. Must be a dict of known part ids to booleans;
     # unknown keys or non-boolean values are rejected (400), exactly
     # like an invalid calendar_system. Stored merged over the all-true
-    # defaults, so the row is self-contained.
+    # defaults, so the row is self-contained. Validated here, routed
+    # (global store vs own row) below, after any scope change in the
+    # same payload resolves.
+    new_parts = None
     if "animation_parts" in data:
         parts = data["animation_parts"]
         if not isinstance(parts, dict):
@@ -685,7 +730,7 @@ def update_preferences(admin, data):
             if not isinstance(value, bool):
                 raise ServicesError(
                     "animation_parts.%s must be a boolean" % key, 400)
-        pref.animation_parts = {**DEFAULT_ANIMATION_PARTS, **parts}
+        new_parts = {**DEFAULT_ANIMATION_PARTS, **parts}
     # Weather location (user, 2026-12-02): optional, same full-object
     # pattern — present only when the profile save carries it. A null /
     # empty city clears the profile location (falls back to the
@@ -701,8 +746,28 @@ def update_preferences(admin, data):
         pref.weather_country = country
         pref.weather_latitude = latitude
         pref.weather_longitude = longitude
+    # Apply the scope change first, then route the parts: in global
+    # scope a settings.manage admin writes the shared store (everyone
+    # sees it); otherwise the parts go to the admin's own row, as
+    # before. A scope change WITHOUT parts touches neither parts
+    # store, so both configs survive flips.
+    site_dirty = False
+    if new_scope is not None:
+        site_cfg.animation_scope = new_scope
+        site_dirty = True
+    resolved_scope = (new_scope if new_scope is not None
+                      else _resolve_animation_scope(site_cfg))
+    if new_parts is not None:
+        if (resolved_scope == "global"
+                and admin_has_perm(admin, "settings.manage")):
+            site_cfg.animation_parts_global = new_parts
+            site_dirty = True
+        else:
+            pref.animation_parts = new_parts
+    if site_dirty:
+        site_cfg.save()
     pref.save()
-    return preferences_out(pref, admin.id)
+    return preferences_out(pref, admin.id, site_cfg)
 
 
 # ---------------------------------------------------------------------------

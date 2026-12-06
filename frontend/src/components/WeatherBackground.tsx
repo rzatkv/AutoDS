@@ -1534,6 +1534,45 @@ export default function WeatherBackground({ season, weather, animationParts }: W
     }
   }, [tod.phase])
 
+  // ACCENT SCATTER (accentCycle split, 2026-12-06): assigns each
+  // accent host ONE random slot, once, plus a MutationObserver for
+  // hosts added later. Gated strictly on `accents`: when accents
+  // flips OFF every [data-accent-slot] is stripped, so no mark can
+  // survive accents-off (a slot left on a host must never render a
+  // mark — the LMP lesson from the same day). No tick, no phase
+  // changes — marks are STATIC while the cycle is off. Reduced
+  // motion: unchanged from before the split — no slots are assigned
+  // at all (the old combined effect returned before enrolling).
+  useEffect(() => {
+    const reduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (!parts.accents || reduced) {
+      document.querySelectorAll('[data-accent-slot]').forEach((host) => {
+        host.removeAttribute('data-accent-slot')
+      })
+      return undefined
+    }
+    const enroll = (host: Element) => {
+      if (host.hasAttribute('data-accent-slot')) return
+      host.setAttribute('data-accent-slot', String(Math.floor(Math.random() * 4)))
+    }
+    document.querySelectorAll(ACCENT_HOSTS).forEach(enroll)
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        for (const node of Array.from(m.addedNodes)) {
+          if (!(node instanceof Element)) continue
+          if (node.matches(ACCENT_HOSTS)) enroll(node)
+          node.querySelectorAll(ACCENT_HOSTS).forEach(enroll)
+        }
+      }
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return () => {
+      observer.disconnect()
+    }
+  }, [parts.accents])
+
   // LIVING ACCENTS (user, 2026-12-03): a settled leaf must not sit
   // frozen on a button forever — occasionally it SLIDES OFF the
   // button and falls away, and after a while a NEW leaf falls and
@@ -1549,14 +1588,16 @@ export default function WeatherBackground({ season, weather, animationParts }: W
   // four slots the static scatter uses — and the ::after stays
   // pointer-events:none. Reduced motion: the cycle never starts and
   // the static scatter stays as-is.
-  // ANIMATION TOGGLE (2026-12-04): the living-accent cycle only
-  // runs while the 'accents' part is ON — when it flips OFF the
-  // cleanup below stops the 700ms tick and disconnects the observer,
-  // and the CSS rule html[data-anim-accents="0"] hides the static
-  // marks too. The effect re-runs on the toggle, so flipping it back
-  // ON re-enrolls the hosts.
+  // ANIMATION TOGGLES (2026-12-04 / 2026-12-06): the living-accent
+  // cycle only runs while BOTH 'accents' and 'accentCycle' are ON —
+  // when either flips OFF the cleanup below stops the 700ms tick,
+  // disconnects the observer AND strips the phase classes, so a host
+  // left mid-'gone' shows its static mark again instead of none.
+  // The scatter (above) owns slot assignment; this effect only
+  // tracks hosts that already HAVE a slot, enrolling them lazily
+  // (the scatter may add hosts after this effect mounts).
   useEffect(() => {
-    if (!parts.accents) return undefined
+    if (!parts.accents || !parts.accentCycle) return undefined
     // jsdom (tests) has no matchMedia; real browsers always do.
     const reduced =
       typeof window.matchMedia === 'function' &&
@@ -1568,15 +1609,16 @@ export default function WeatherBackground({ season, weather, animationParts }: W
     const rand = (min: number, max: number) => min + Math.random() * (max - min)
     const enroll = (host: Element) => {
       if (states.has(host)) return
-      const slot = Math.floor(Math.random() * 4)
-      host.setAttribute('data-accent-slot', String(slot))
+      const slotAttr = host.getAttribute('data-accent-slot')
+      if (slotAttr === null) return
+      const slot = Number(slotAttr)
       // ROUND 13 — the first wave was synchronised: every host
       // enrolled at once with settled-until 4-20s, so ~30-40 of 53
       // hosts were 'gone' at the same time and the page read as
       // having no settled marks at all. Stagger the first cycle
       // widely (2-30s) and shorten 'gone' (4-12s) so marks are
       // usually visible from the start.
-      states.set(host, { phase: 'settled', until: performance.now() + rand(2000, 30000), slot })
+      states.set(host, { phase: 'settled', until: performance.now() + rand(2000, 30000), slot: Number.isNaN(slot) ? 0 : slot })
     }
     document.querySelectorAll(ACCENT_HOSTS).forEach(enroll)
     const observer = new MutationObserver((mutations) => {
@@ -1591,6 +1633,9 @@ export default function WeatherBackground({ season, weather, animationParts }: W
     observer.observe(document.body, { childList: true, subtree: true })
     const tick = () => {
       const now = performance.now()
+      // Lazily enroll hosts the scatter slotted after this effect
+      // mounted (or re-slotted while the cycle was off).
+      document.querySelectorAll(ACCENT_HOSTS).forEach(enroll)
       let busy = 0
       for (const [host, st] of states) {
         if (!host.isConnected) {
@@ -1631,8 +1676,14 @@ export default function WeatherBackground({ season, weather, animationParts }: W
     return () => {
       window.clearInterval(id)
       observer.disconnect()
+      // A host left mid-'gone' when the cycle turns off would
+      // otherwise show no mark at all — strip every phase class so
+      // the static scatter mark shows again.
+      document.querySelectorAll('.accent-leaving, .accent-gone, .accent-landing').forEach((host) => {
+        host.classList.remove('accent-leaving', 'accent-gone', 'accent-landing')
+      })
     }
-  }, [parts.accents])
+  }, [parts.accents, parts.accentCycle])
 
   useEffect(() => {
     const canvas = canvasRef.current

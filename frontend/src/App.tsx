@@ -102,7 +102,7 @@ function AppShell() {
  * Animation settings (user, 2026-12-04) — THE CONTRACT the scene
  * reads: (a) `animationParts` is passed as a prop to
  * `WeatherBackground`; (b) every part is published on `<html>` as
- * `data-anim-<part>` = "1" when ON, "0" when OFF, for ALL 9 parts.
+ * `data-anim-<part>` = "1" when ON, "0" when OFF, for ALL 10 parts.
  * The scene only READS these attributes, never sets them; this
  * component is the single writer. */
 function AppBackground({ season, weather }: { season: Season; weather: WeatherState }) {
