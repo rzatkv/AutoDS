@@ -180,7 +180,8 @@ describe('dedup-ux (C): API docs page', () => {
     // Cleanup round (2026-12-01): snapshot is the backend route table —
     // 251 routes (was 260; −8 dead endpoints, −1 GitHub login).
     // Weather location + multi-provider weather (2026-12-02): +6 → 257.
-    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('257')
+    // Active sessions (round 18, 2026-12-06): +6 → 263.
+    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('263')
     expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(6)
     fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: '/roles/create' } })
     expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(1)

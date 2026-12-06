@@ -35,15 +35,26 @@ def check_expiry(expires_at, now=None) -> bool:
 
 
 def touch(session, now=None):
-    """Extend expires_at within the absolute window; returns True if extended."""
-    idle_deadline, absolute_deadline = make_expiry(now or timezone.now())
+    """Extend expires_at within the absolute window; returns True if extended.
+
+    Also refreshes last_active_at, throttled to at most once per minute
+    per session (round 18): the write is folded into this same save, so
+    throttled requests cost no extra UPDATE at all.
+    """
+    now = now or timezone.now()
+    idle_deadline, absolute_deadline = make_expiry(now)
     # enforce absolute: never extend beyond original absolute deadline, encoded as
     # expires_at = created_at + 12h; we simply re-set idle from now, capped by absolute.
     from datetime import timedelta
     created = session.created_at
     max_expiry = created + timedelta(hours=12)
     session.expires_at = min(idle_deadline, max_expiry)
-    session.save(update_fields=["expires_at"])
+    update_fields = ["expires_at"]
+    last = getattr(session, "last_active_at", None)
+    if last is None or (now - last).total_seconds() > 60:
+        session.last_active_at = now
+        update_fields.append("last_active_at")
+    session.save(update_fields=update_fields)
     return session.expires_at > timezone.now()
 
 

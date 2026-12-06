@@ -107,6 +107,7 @@ CREATE TABLE admin_sessions (
   created_at   DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   expires_at   DATETIME(6)     NOT NULL,
   revoked_at   DATETIME(6)     NULL,
+  last_active_at DATETIME(6)   NULL     COMMENT 'Round 18: last activity, throttled ~1/min',
   PRIMARY KEY (id),
   UNIQUE KEY uq_admin_sessions_token (token_hash),
   KEY ix_admin_sessions_admin (admin_id, revoked_at),

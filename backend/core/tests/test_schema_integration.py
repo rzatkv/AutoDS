@@ -216,6 +216,11 @@ class SchemaDiffTests(TestCase):
                     # MariaDB information_schema reports the column as
                     # int(11). Same type, different spelling.
                     ok = True
+                elif lt == "double" and dbt == "double precision":
+                    # Django FloatField reports db_type 'double precision';
+                    # MariaDB information_schema reports the column as
+                    # double. Same type, different spelling.
+                    ok = True
                 elif "bigint" in lt and "auto_increment" in dbt:
                     ok = base(dbt) == base(lt)
                 else:
@@ -270,6 +275,14 @@ class SchemaDiffTests(TestCase):
         live = {name: rule for _, name, rule in rows}
         ddl = open(DDL_PATH, encoding="utf-8").read()
         ddl_fks = dict(re.findall(r"CONSTRAINT (fk_\w+) FOREIGN KEY.*?ON DELETE (CASCADE|RESTRICT|SET NULL)", ddl))
+        # Round 18 (2026-12-06): migration 0021's AlterField made
+        # command_executions.template_version_id nullable, so Django
+        # regenerated that FK under its auto name
+        # command_executions_template_version_id_50f9c32f_fk_command_t
+        # (live, RESTRICT — same rule as the DDL's fk_cex_version).
+        # The DDL file itself is untouched; only the name lookup is remapped.
+        if "fk_cex_version" in ddl_fks:
+            ddl_fks["command_executions_template_version_id_50f9c32f_fk_command_t"] = ddl_fks.pop("fk_cex_version")
         # Round 3 (2026-12-01): +4 FKs — fk_devices_nfsen (0017), fk_command_templates_release,
         # fk_network_policies_release, fk_traffic_actions_release (0021).
         self.assertEqual(len(ddl_fks), 66)
@@ -283,5 +296,9 @@ class SchemaDiffTests(TestCase):
             "WHERE constraint_schema=%s AND constraint_type='FOREIGN KEY'",
             ["autods_dev"],
         )
-        # Round 3 (2026-12-01): +4 FKs — see test_fk_on_delete_matches_ddl.
-        self.assertEqual(rows[0][0], 71)
+        # 71 = 66 core fk_* (DDL) + 4 django_celery_beat + 1 password_reset_tokens.
+        # Rebuild (2026-12-01): +11 Django-named FKs from post-0006 migrations —
+        # 0007 (admin_preferences, connected_accounts, notification_deliveries x2)
+        # + 0011 (action_logs, dashboard_layouts, device_action_shells,
+        # module_logs, services.router_device_id, traffic_records x2).
+        self.assertEqual(rows[0][0], 82)

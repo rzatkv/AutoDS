@@ -980,3 +980,190 @@ def admin_deactivate(request, admin_id: int):
     AdminSessions.objects.filter(admin_id=a, revoked_at__isnull=True).update(revoked_at=timezone.now())
     Audit("admin", request.user.id, "admins.deactivated", object_type="admin", object_id=a.id)
     return Response(_admin_payload(a))
+
+
+# ---------- active sessions (round 18, Telegram-style) ----------
+# Auth here is Bearer-token based, NOT Django session cookies: the
+# server-side record is the admin_sessions row. The public id is the
+# token SHA-256 hex (opaque, unusable as a credential). Location is
+# always null — no IP-location source exists in this codebase.
+# Admin endpoints use the Admins page permission (admins.manage): an
+# auditor with only audit.read must NOT be able to terminate sessions.
+
+from core.auth_sessions import (
+    active_sessions_qs,
+    serialize_session,
+    terminate_session,
+)
+
+
+class BearerSessionAuthentication(SessionAuthentication):
+    """SessionAuthentication with a WWW-Authenticate challenge — the
+    phase-5 precedent (api_views_services.py). Without it DRF coerces
+    authentication failures to 403; the round-18 contract is 401 for a
+    terminated session's next request, so the sessions views use this
+    subclass while every other view keeps the base behaviour (other
+    modules pin exact 403 for anonymous requests)."""
+
+    def authenticate_header(self, request):
+        return "Bearer"
+
+
+def _current_token_hash(request):
+    session = _session_from_request(request)
+    return session.token_hash if session else None
+
+
+def _audit_session_terminated(request, session, terminated_by, scope=None):
+    Audit(
+        "admin", request.user.id, "auth.session.terminated",
+        object_type="admin_session", object_id=session.token_hash,
+        ip=_packed_ip(_client_ip(request)),
+        after={
+            "terminated_by": terminated_by,
+            "target_admin_id": session.admin_id_id,
+            **({"scope": scope} if scope else {}),
+        },
+    )
+
+
+@api_view(["GET"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([])
+def sessions_list(request):
+    """GET /auth/sessions — the caller's own live sessions."""
+    if request.user is None or not getattr(request.user, "id", None):
+        return Response({"detail": "authentication required"}, status=401)
+    rows = (
+        active_sessions_qs()
+        .filter(admin_id=request.user)
+        .select_related("admin_id")
+        .order_by("-last_active_at")
+    )
+    current = _current_token_hash(request)
+    return Response({
+        "sessions": [serialize_session(s, current) for s in rows],
+    })
+
+
+@api_view(["DELETE"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([])
+def session_terminate(request, session_key: str):
+    """DELETE /auth/sessions/<session_key> — terminate one OWN session.
+    Terminating the current session invalidates it at once."""
+    if request.user is None or not getattr(request.user, "id", None):
+        return Response({"detail": "authentication required"}, status=401)
+    session = (
+        active_sessions_qs()
+        .filter(admin_id=request.user, token_hash=session_key)
+        .first()
+    )
+    if session is None:
+        return Response({"detail": "not found"}, status=status.HTTP_404_NOT_FOUND)
+    terminate_session(session)
+    _audit_session_terminated(request, session, "self")
+    return Response({"status": "ok", "terminated": 1})
+
+
+@api_view(["POST"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([])
+def sessions_terminate_others(request):
+    """POST /auth/sessions/terminate-others — terminate all OTHER own
+    sessions, keep the current one."""
+    if request.user is None or not getattr(request.user, "id", None):
+        return Response({"detail": "authentication required"}, status=401)
+    current = _session_from_request(request)
+    rows = list(
+        active_sessions_qs()
+        .filter(admin_id=request.user)
+        .exclude(id=current.id if current else -1)
+    )
+    for session in rows:
+        terminate_session(session)
+        _audit_session_terminated(request, session, "self", scope="others")
+    return Response({"status": "ok", "terminated": len(rows)})
+
+
+def _paginate(request, qs):
+    """?page= (1-based) + ?page_size= (default 50, max 200). The admin
+    list endpoints in this codebase otherwise return capped plain
+    lists (audit logs: 500 rows); page metadata rides alongside the
+    "sessions" list so both shapes stay consistent."""
+    try:
+        page = int(request.query_params.get("page", 1))
+        page_size = int(request.query_params.get("page_size", 50))
+    except (TypeError, ValueError):
+        raise ValidationError({"detail": "page and page_size must be integers"})
+    page = max(1, page)
+    page_size = min(200, max(1, page_size))
+    total = qs.count()
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    start = (page - 1) * page_size
+    return qs[start:start + page_size], {
+        "count": total, "page": page, "page_size": page_size,
+        "total_pages": total_pages,
+    }
+
+
+@api_view(["GET"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([with_perm("admins.manage")])
+def sessions_admin_list(request):
+    """GET /auth/sessions/admin — ALL users' live sessions (admin
+    only). ?user=<text> filters by username (substring)."""
+    if request.user is None or not getattr(request.user, "id", None):
+        return Response({"detail": "authentication required"}, status=401)
+    qs = active_sessions_qs().select_related("admin_id").order_by("-last_active_at")
+    user_q = (request.query_params.get("user") or "").strip()
+    if user_q:
+        qs = qs.filter(admin_id__username__icontains=user_q)
+    rows, meta = _paginate(request, qs)
+    current = _current_token_hash(request)
+    return Response({
+        "sessions": [
+            serialize_session(s, current, include_user=True) for s in rows
+        ],
+        **meta,
+    })
+
+
+@api_view(["DELETE"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([with_perm("admins.manage")])
+def session_admin_terminate(request, session_key: str):
+    """DELETE /auth/sessions/admin/<session_key> — admin terminates ANY
+    session, including their own current one."""
+    if request.user is None or not getattr(request.user, "id", None):
+        return Response({"detail": "authentication required"}, status=401)
+    session = active_sessions_qs().filter(token_hash=session_key).first()
+    if session is None:
+        return Response({"detail": "not found"}, status=status.HTTP_404_NOT_FOUND)
+    terminate_session(session)
+    _audit_session_terminated(request, session, "admin")
+    return Response({"status": "ok", "terminated": 1})
+
+
+@api_view(["POST"])
+@authentication_classes([BearerSessionAuthentication])
+@permission_classes([with_perm("admins.manage")])
+def sessions_admin_terminate_user(request):
+    """POST /auth/sessions/admin/terminate-user {"user_id": int} —
+    admin terminates ALL sessions of that user."""
+    if request.user is None or not getattr(request.user, "id", None):
+        return Response({"detail": "authentication required"}, status=401)
+    user_id = request.data.get("user_id")
+    if not isinstance(user_id, int) or isinstance(user_id, bool):
+        return Response(
+            {"detail": "user_id (int) is required"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    target = Admin.objects.filter(id=user_id).first()
+    if target is None:
+        return Response({"detail": "not found"}, status=status.HTTP_404_NOT_FOUND)
+    rows = list(active_sessions_qs().filter(admin_id=target))
+    for session in rows:
+        terminate_session(session)
+        _audit_session_terminated(request, session, "admin", scope="user")
+    return Response({"status": "ok", "terminated": len(rows)})

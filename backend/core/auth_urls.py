@@ -12,6 +12,14 @@ urlpatterns = [
     path("auth/social/google", v.social_google, name="auth-social-google"),
     path("auth/logout", v.logout, name="auth-logout"),
     path("auth/refresh", v.refresh, name="auth-refresh"),
+    # active sessions (round 18, Telegram-style) — admin routes first
+    # so "admin" is never captured as a <session_key>
+    path("auth/sessions", v.sessions_list, name="auth-sessions-list"),
+    path("auth/sessions/terminate-others", v.sessions_terminate_others, name="auth-sessions-terminate-others"),
+    path("auth/sessions/admin", v.sessions_admin_list, name="auth-sessions-admin-list"),
+    path("auth/sessions/admin/terminate-user", v.sessions_admin_terminate_user, name="auth-sessions-admin-terminate-user"),
+    path("auth/sessions/admin/<str:session_key>", v.session_admin_terminate, name="auth-sessions-admin-terminate"),
+    path("auth/sessions/<str:session_key>", v.session_terminate, name="auth-sessions-terminate"),
     path("auth/change-password", v.change_password, name="auth-change-password"),
     path("auth/password/forgot", v.password_forgot, name="auth-password-forgot"),
     path("auth/password/reset", v.password_reset, name="auth-password-reset"),

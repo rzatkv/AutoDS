@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ActiveSessionsSection } from '../components/ActiveSessionsSection'
 import { ChangePasswordSection } from '../components/ChangePasswordSection'
 import { ConnectedAccountsSection } from '../components/ConnectedAccountsSection'
 import { LocationCascade, type DetectedCityOption } from '../components/LocationCascade'
@@ -291,6 +292,7 @@ export function ProfilePage() {
             </form>
           </section>
           <TwoFactorSection lang={lang} />
+          <ActiveSessionsSection lang={lang} />
           <WeatherLocationSection lang={lang} />
           <ConnectedAccountsSection lang={lang} />
           <ChangePasswordSection lang={lang} />

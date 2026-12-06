@@ -780,6 +780,18 @@ select option { background-color: var(--surface); color: var(--text); }
 .ban-row .ban-ip { font-weight: 600; font-family: ui-monospace, 'JetBrains Mono', monospace; }
 .ban-row .btn-secondary { margin-inline-start: auto; }
 
+/* Active sessions (round 18, Profile): Telegram-style device rows —
+ * device + «این دستگاه» badge on one line, IP/location + times as
+ * wrapped meta below, terminate button last. Same bordered-row
+ * pattern as the banned-IP list above, no new visual language. */
+.sessions-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.session-row { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.session-row-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.session-device { font-weight: 700; }
+.session-meta { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 13px; }
+.session-ip { font-family: ui-monospace, 'JetBrains Mono', monospace; }
+.session-row .btn-ghost { align-self: flex-start; }
+
 /* ------------------------------------------------------------------ profile */
 .profile-container { display: flex; flex-direction: column; min-width: 0; }
 .profile-cards {

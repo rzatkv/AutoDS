@@ -216,12 +216,17 @@ def issue_full_session(admin, request) -> str:
     ip = _client_ip(request)
     token = generate_token()
     idle_deadline, absolute_deadline = make_expiry()
+    now = timezone.now()
     AdminSessions.objects.create(
         admin_id=admin,
         token_hash=hash_token(token),
         ip=_ip_bytes(ip),
         user_agent=(request.META.get("HTTP_USER_AGENT") or "")[:255],
         expires_at=absolute_deadline,
+        # Round 18: a full session is born active; the pending-2FA rows
+        # created elsewhere deliberately leave this NULL, which is how
+        # the sessions list tells full sessions apart from pending ones.
+        last_active_at=now,
     )
     return token
 

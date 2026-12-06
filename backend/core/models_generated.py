@@ -39,6 +39,10 @@ class AdminSessions(models.Model):
     created_at = models.DateTimeField(db_default=CurrentTimestamp6())
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True)
+    # Round 18: last activity, updated at most ~once per minute per
+    # session (see core.auth_session.touch). NULL for sessions created
+    # before this column existed — readers fall back to created_at.
+    last_active_at = models.DateTimeField(null=True)
 
     class Meta:
         db_table = 'admin_sessions'

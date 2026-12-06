@@ -1012,6 +1012,7 @@ export function resetMockRound(): void {
   admins = seedMockAdmins()
   nextAdminId = 6
   mockCurrentMe = { id: 1, roles: ['super_admin'], permissions: [] }
+  resetMockSessions()
   resetMockWidgetsRound()
   resetMockSystemState()
 }
@@ -1024,6 +1025,112 @@ let mockBannedIps: Array<{ ip: string; banned_until: string; reason: string; ide
 export function resetMockSecurity(): void {
   mockSecuritySettings = { max_failures: 5, lock_minutes: 15 }
   mockBannedIps = []
+}
+
+// ---------- active sessions (round 18) ----------
+// Demo seeds for GET /auth/sessions (own list) and
+// GET /auth/sessions/admin (all users). The own list has four devices
+// incl. one marked current; one own session carries location: null on
+// purpose — the UI must show its IP only, never a fake location.
+// Timestamps are fixed (not Date.now()) so tests assert exact values.
+export type MockAuthSession = {
+  id: string
+  device: string
+  platform: string
+  browser: string
+  ip: string
+  location: string | null
+  login_at: string
+  last_active_at: string
+  is_current: boolean
+}
+
+export type MockAdminSession = MockAuthSession & {
+  user: { id: number; username: string }
+}
+
+function seedMockOwnSessions(): MockAuthSession[] {
+  return [
+    {
+      id: 'sess-current', device: 'Windows • Chrome', platform: 'Windows', browser: 'Chrome',
+      ip: '185.120.12.34', location: 'تهران، ایران',
+      login_at: '2026-12-05T08:12:00Z', last_active_at: '2026-12-06T09:10:00Z', is_current: true,
+    },
+    {
+      id: 'sess-android', device: 'Android • Chrome', platform: 'Android', browser: 'Chrome',
+      ip: '5.160.44.21', location: 'تهران، ایران',
+      login_at: '2026-12-04T19:40:00Z', last_active_at: '2026-12-06T08:02:00Z', is_current: false,
+    },
+    {
+      id: 'sess-mac', device: 'macOS • Safari', platform: 'macOS', browser: 'Safari',
+      ip: '91.98.77.10', location: null,
+      login_at: '2026-12-03T11:25:00Z', last_active_at: '2026-12-05T22:15:00Z', is_current: false,
+    },
+    {
+      id: 'sess-linux', device: 'Linux • Firefox', platform: 'Linux', browser: 'Firefox',
+      ip: '178.22.90.5', location: 'اصفهان، ایران',
+      login_at: '2026-12-01T09:00:00Z', last_active_at: '2026-12-04T17:30:00Z', is_current: false,
+    },
+  ]
+}
+
+function seedMockAdminSessions(): MockAdminSession[] {
+  return [
+    {
+      id: 'sess-admin-1', device: 'Windows • Chrome', platform: 'Windows', browser: 'Chrome',
+      ip: '185.120.12.34', location: 'تهران، ایران',
+      login_at: '2026-12-05T08:12:00Z', last_active_at: '2026-12-06T09:10:00Z', is_current: true,
+      user: { id: 1, username: 'admin' },
+    },
+    {
+      id: 'sess-ops-1', device: 'Android • Chrome', platform: 'Android', browser: 'Chrome',
+      ip: '5.160.44.21', location: 'تهران، ایران',
+      login_at: '2026-12-05T07:30:00Z', last_active_at: '2026-12-06T08:45:00Z', is_current: false,
+      user: { id: 2, username: 'ops' },
+    },
+    {
+      id: 'sess-ops-2', device: 'Windows • Edge', platform: 'Windows', browser: 'Edge',
+      ip: '5.160.44.22', location: null,
+      login_at: '2026-12-02T10:00:00Z', last_active_at: '2026-12-05T12:00:00Z', is_current: false,
+      user: { id: 2, username: 'ops' },
+    },
+    {
+      id: 'sess-viewer-1', device: 'macOS • Safari', platform: 'macOS', browser: 'Safari',
+      ip: '91.98.77.10', location: 'شیراز، ایران',
+      login_at: '2026-12-04T14:20:00Z', last_active_at: '2026-12-05T09:00:00Z', is_current: false,
+      user: { id: 3, username: 'viewer' },
+    },
+    {
+      id: 'sess-billing-1', device: 'Linux • Firefox', platform: 'Linux', browser: 'Firefox',
+      ip: '178.22.90.5', location: 'اصفهان، ایران',
+      login_at: '2026-12-03T08:00:00Z', last_active_at: '2026-12-06T07:15:00Z', is_current: false,
+      user: { id: 4, username: 'billing' },
+    },
+    {
+      id: 'sess-auditor-1', device: 'Windows • Firefox', platform: 'Windows', browser: 'Firefox',
+      ip: '185.120.99.8', location: null,
+      login_at: '2026-12-01T12:00:00Z', last_active_at: '2026-12-02T18:40:00Z', is_current: false,
+      user: { id: 5, username: 'auditor' },
+    },
+  ]
+}
+
+let mockOwnSessions: MockAuthSession[] = seedMockOwnSessions()
+let mockAdminSessions: MockAdminSession[] = seedMockAdminSessions()
+
+/** Restore the seeded sessions (called from resetMockRound). */
+export function resetMockSessions(): void {
+  mockOwnSessions = seedMockOwnSessions()
+  mockAdminSessions = seedMockAdminSessions()
+}
+
+/** The admin sessions endpoints mirror the backend's gate: only
+ * admin / super_admin roles (or the sessions.manage permission) may
+ * list or terminate other users' sessions. */
+function mockCanAdminSessions(): boolean {
+  return mockCurrentMe.roles.includes('super_admin')
+    || mockCurrentMe.roles.includes('admin')
+    || mockCurrentMe.permissions.includes('sessions.manage')
 }
 
 /** Seed one banned IP in the demo (tests only). */
@@ -3020,6 +3127,43 @@ function mockGetRaw(path: string, body?: unknown): unknown {
       id: mockCurrentMe.id, username: 'demo', email: 'demo@autods.local', full_name: 'Demo',
       totp_enabled: mockTwoFaOn, roles: mockCurrentMe.roles, permissions: mockCurrentMe.permissions,
     }
+  }
+  // ---------- active sessions (round 18) ----------
+  // Admin branches first: '/auth/sessions/admin' is a prefix of the
+  // terminate-user / single-terminate paths too.
+  if (clean === '/auth/sessions/admin/terminate-user') {
+    if (!mockCanAdminSessions()) throw new Error('API 403')
+    const userId = (body as { user_id?: number } | undefined)?.user_id
+    mockAdminSessions = mockAdminSessions.filter((s) => s.user.id !== userId)
+    return { status: 'ok' }
+  }
+  if (clean.match(/^\/auth\/sessions\/admin\/[^/]+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    if (!mockCanAdminSessions()) throw new Error('API 403')
+    const id = clean.split('/').pop()
+    mockAdminSessions = mockAdminSessions.filter((s) => s.id !== id)
+    return { status: 'ok' }
+  }
+  if (clean === '/auth/sessions/admin') {
+    // GET is permissive in the mock (same convention as GET /admins):
+    // the page gates display for non-admins, and the real backend
+    // enforces 403. Mutations below DO enforce, server-side-style.
+    const needle = (query.get('user') || '').trim().toLowerCase()
+    const sessions = needle
+      ? mockAdminSessions.filter((s) => s.user.username.toLowerCase().includes(needle))
+      : mockAdminSessions
+    return { sessions: [...sessions] }
+  }
+  if (clean === '/auth/sessions/terminate-others') {
+    mockOwnSessions = mockOwnSessions.filter((s) => s.is_current)
+    return { status: 'ok' }
+  }
+  if (clean.match(/^\/auth\/sessions\/[^/]+$/) && (body as { _method?: string } | undefined)?._method === 'DELETE') {
+    const id = clean.split('/').pop()
+    mockOwnSessions = mockOwnSessions.filter((s) => s.id !== id)
+    return { status: 'ok' }
+  }
+  if (clean === '/auth/sessions') {
+    return { sessions: [...mockOwnSessions] }
   }
   if (clean.includes('/auth/2fa/setup')) {
     return { otpauth_uri: DEMO_TOTP_URI, secret: DEMO_TOTP_SECRET }

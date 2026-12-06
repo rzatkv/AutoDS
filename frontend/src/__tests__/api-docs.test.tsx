@@ -101,7 +101,8 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     openTab('endpoints')
     // Cleanup round (2026-12-01): 251 routes (was 260; −8 dead, −1 GitHub).
     // Weather location + multi-provider weather (2026-12-02): +6 → 257.
-    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('257')
+    // Active sessions, Telegram-style (round 18): +6 → 263.
+    expect(screen.getByTestId('api-docs-count')).toHaveTextContent('263')
     // jsdom viewport → 6 rows per page.
     expect(screen.getAllByTestId('api-docs-route-row')).toHaveLength(6)
     fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: 'activity-log' } })
@@ -241,6 +242,13 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
       ['PUT', '/api/v1/settings/weather/provider'],
       ['POST', '/api/v1/settings/weather/test'],
       ['GET', '/api/v1/weather/current'],
+      // Active sessions, Telegram-style (round 18).
+      ['GET', '/api/v1/auth/sessions'],
+      ['DELETE', '/api/v1/auth/sessions/{session_key}'],
+      ['POST', '/api/v1/auth/sessions/terminate-others'],
+      ['GET', '/api/v1/auth/sessions/admin'],
+      ['DELETE', '/api/v1/auth/sessions/admin/{session_key}'],
+      ['POST', '/api/v1/auth/sessions/admin/terminate-user'],
     ]
     for (const [method, path] of required) {
       expect(has(method, path), `${method} ${path} must be in the snapshot`).toBe(true)
@@ -255,7 +263,7 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     // No duplicate rows.
     const keys = API_ROUTES_SNAPSHOT.map((r) => `${r.method} ${r.path}`)
     expect(new Set(keys).size).toBe(keys.length)
-    expect(API_ROUTES_SNAPSHOT.length).toBe(257)
+    expect(API_ROUTES_SNAPSHOT.length).toBe(263)
   })
 
   it('samples tab: every op renders a real body in every language', async () => {

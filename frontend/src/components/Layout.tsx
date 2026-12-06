@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Bell, BookOpen, Check, ChevronDown, ClipboardList, Cpu, Download, FileText, Globe, History, Info, KeyRound, Layers, LayoutDashboard, LogOut, Mail, Moon, Radio, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal, Sun, User, Users, Wallet, X } from 'lucide-react'
+import { Bell, BookOpen, Check, ChevronDown, ClipboardList, Cpu, Download, FileText, Globe, History, Info, KeyRound, Layers, LayoutDashboard, LogOut, Mail, MonitorSmartphone, Moon, Radio, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal, Sun, User, Users, Wallet, X } from 'lucide-react'
 import { useApp, type Route } from '../context'
+import { usePermissions } from '../pages/RolesPage'
 import { isDemoMode } from '../config'
 import { formatDateTimeInSystem, listCustomLanguages, t, type Lang, type TranslationKey } from '../i18n'
 import { LiveBadge } from '../live/LiveBadge'
@@ -62,6 +63,7 @@ const ROUTE_ICONS: Record<Route, ReactNode> = {
   'service-groups': <Layers size={18} />,
   devices: <Cpu size={18} />,
   admins: <Users size={18} />,
+  'admin-sessions': <MonitorSmartphone size={18} />,
   settings: <Settings size={18} />,
   'api-docs': <FileText size={18} />,
   notifications: <Bell size={18} />,
@@ -121,12 +123,16 @@ const GROUPS: NavGroup[] = [
   },
   {
     id: 'management', labelKey: 'navManagement', icon: <SlidersHorizontal size={18} />,
-    routes: ['templates', 'policies', 'admins', 'roles'],
+    routes: ['templates', 'policies', 'admins', 'roles', 'admin-sessions'],
     items: [
       { route: 'templates', labelKey: 'commandTemplates' },
       { route: 'policies', labelKey: 'policies' },
       { route: 'admins', labelKey: 'admins' },
       { route: 'roles', labelKey: 'roles' },
+      // Admin sessions (round 18): admin-only — the sidebar and the
+      // global search both hide it from non-admins (see the filters
+      // below); the page itself denies non-admins too.
+      { route: 'admin-sessions', labelKey: 'adminSessions' },
     ],
   },
 ]
@@ -283,6 +289,7 @@ type SearchItem = { group: 'pages' | 'services'; title: string; sub: string; rou
  * the index is local: nav pages + the live service list. */
 export function GlobalSearch() {
   const { lang, navigate } = useApp()
+  const { isAdmin } = usePermissions()
   const { data: svcData } = useLiveQuery<{ services: ServiceItem[] }>('/services', { services: [] })
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
@@ -292,12 +299,16 @@ export function GlobalSearch() {
 
   const pages: SearchItem[] = [
     ...GROUPS.flatMap((group) =>
-      group.items.map((item) => ({
-        group: 'pages' as const,
-        title: t(lang, item.labelKey),
-        sub: t(lang, group.labelKey),
-        route: item.route,
-      })),
+      group.items
+        // Admin sessions is admin-only: never a search result for
+        // anyone who cannot open the page.
+        .filter((item) => item.route !== 'admin-sessions' || isAdmin)
+        .map((item) => ({
+          group: 'pages' as const,
+          title: t(lang, item.labelKey),
+          sub: t(lang, group.labelKey),
+          route: item.route,
+        })),
     ),
     ...TOP_LEVEL.map((item) => ({
       group: 'pages' as const,
@@ -660,6 +671,7 @@ export function usePanelName(): string {
 
 export function Layout({ children }: { children: ReactNode }) {
   const { lang, route, navigate } = useApp()
+  const { isAdmin } = usePermissions()
   const panelName = usePanelName()
   const { lastUpdated, live } = useLive()
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -760,6 +772,10 @@ export function Layout({ children }: { children: ReactNode }) {
           {/* Dashboard always first, above all collapsible groups. */}
           {navLink(TOP_LEVEL[0])}
           {GROUPS.map((group) => {
+            // Admin sessions is admin-only: the link never renders for
+            // anyone who cannot open the page.
+            const items = group.items.filter((item) => item.route !== 'admin-sessions' || isAdmin)
+            if (items.length === 0) return null
             const open = isGroupOpen(group.id)
             const active = activeGroup?.id === group.id
             return (
@@ -775,7 +791,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   <ChevronDown size={16} className="layout-nav-chevron" aria-hidden="true" />
                 </button>
                 <div className={`layout-nav-submenu${open ? ' open' : ''}`}>
-                  {group.items.map((item) => navLink(item, true))}
+                  {items.map((item) => navLink(item, true))}
                 </div>
               </div>
             )

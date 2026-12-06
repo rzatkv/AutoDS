@@ -31,9 +31,15 @@ export function usePermissions() {
   const roles = data.roles ?? []
   const permissions = data.permissions ?? []
   const all = roles.includes('super_admin')
+  // Admin gate (round 18, admin sessions page + nav): the admin and
+  // super_admin roles, or the sessions.manage permission — the same
+  // rule the mock enforces server-side-style on the admin sessions
+  // endpoints and SecuritySection uses for its admin-only section.
+  const isAdmin = all || roles.includes('admin') || permissions.includes('sessions.manage')
   return {
     can: (code: string) => all || permissions.includes(code),
     isSuperAdmin: all,
+    isAdmin,
   }
 }
 

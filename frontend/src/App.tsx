@@ -9,7 +9,7 @@ import WeatherBackground, { getWeatherDisplayKind } from './components/WeatherBa
 import { useWeather } from './useWeather'
 import type { Season, WeatherState } from './weather'
 import {
-  AboutPage, ActionLogsPage, AdminsPage, ApiDocsPage, AuditLogPage, ConsumedTrafficPage,
+  AboutPage, ActionLogsPage, AdminSessionsPage, AdminsPage, ApiDocsPage, AuditLogPage, ConsumedTrafficPage,
   CustomerGroupsPage, CustomersPage, DashboardPage, DeviceActionsPage, DevicesPage,
   DownloadsPage, NfsenPage, NotificationsPage, PoliciesPage, ProfilePage, PurchasedTrafficPage,
   ReportsPage, SentNotificationsPage, ServiceGroupsPage, ServicesPage, SettingsPage,
@@ -54,6 +54,7 @@ function CurrentPage({ weather }: { weather: WeatherState }) {
       case 'policies': return <PoliciesPage />
       case 'notifications': return <NotificationsPage />
       case 'admins': return <AdminsPage />
+      case 'admin-sessions': return <AdminSessionsPage />
       case 'roles': return <RolesPage />
       case 'audit': return <AuditLogPage />
       case 'settings': return <SettingsPage />
