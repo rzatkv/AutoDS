@@ -94,8 +94,12 @@ services:
     cap_add:
       # Redis binds 6379 (< 1024): with ALL caps dropped even root cannot
       # bind a low port without CAP_NET_BIND_SERVICE (nginx already has
-      # this; redis was missing it, so it could never start / become healthy).
+      # this). Plus SETUID/SETGID: the redis image entrypoint drops to the
+      # `redis` user via setpriv, which fails with "Operation not
+      # permitted" when those caps are missing — redis never starts.
       - NET_BIND_SERVICE
+      - SETUID
+      - SETGID
     deploy:
       resources:
         limits:
@@ -268,7 +272,12 @@ services:
     cap_drop:
       - ALL
     cap_add:
+      # NET_BIND_SERVICE for ports 80/443; SETUID/SETGID because the
+      # nginx master setuid/setgids its workers to the `nginx` user —
+      # same setpriv-style failure as redis without these caps.
       - NET_BIND_SERVICE
+      - SETUID
+      - SETGID
 
 volumes:
   autods_db_data:
