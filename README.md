@@ -120,3 +120,13 @@ AUTODS_BACKUP_KEY_FILE='/etc/autods/keys/backup.key'   # فایل کلید root-
 `mirroservice` در مشخصات اولیه معتبر نیست و در اسناد جدید بهکار نمیرود.
 
 نسخه Release و جزئیات آن در `release/RELEASE_TAG` و `RELEASE_NOTES.md` ثبت شده است.
+
+## نصب Production با Docker (AlmaLinux 9)
+
+نصب یک‌فرمانی AutoDS با Docker Compose روی سرور تمیز و اختصاصی AlmaLinux 9:
+MySQL 9 و Redis در کانتینرهای خودشان، بک‌اند Django با Daphne، ورکر/بیت
+Celery، فرانت‌اند React و nginx با TLS از Let's Encrypt. راهنمای کامل،
+دستور یک‌خطی، پیش‌نیازها، تعمیر/به‌روزرسانی، حذف و عیب‌یابی در
+`installation/docker/README.md` است. نصب‌کننده‌ی قدیمی بدون Docker
+(`installation/install.sh`، MariaDB روی پورت 3307) دست‌نخورده باقی مانده
+و همچنان مسیر جایگزین است.

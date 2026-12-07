@@ -38,6 +38,7 @@ Not yet chosen (must be selected and verified before use):
 | django-celery-beat | 2.8.1 | BSD-3-Clause | https://github.com/celery/django-celery-beat/blob/main/LICENSE |
 | PyMySQL | 1.1.1 | MIT | https://github.com/PyMySQL/PyMySQL/blob/main/LICENSE |
 | cryptography | 46.0.3 | BSD-3-Clause for the `LICENSE.BSD` file; the project is dual-licensed Apache-2.0 OR BSD-3. Both are permissive; AutoDS uses it under BSD-3. | https://github.com/pyca/cryptography/blob/main/LICENSE.BSD |
+| channels-redis | 4.3.0 | BSD-3-Clause (LICENSE file in the sdist, Django Software Foundation) | https://pypi.org/project/channels-redis/ |
 
 The earlier mysqlclient choice is removed: it needs system MySQL headers, and PyMySQL is pure Python.
 
