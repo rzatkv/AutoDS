@@ -67,12 +67,13 @@ server {
     # brotli module; adding it would need a custom nginx build, i.e. a
     # new dependency — out of scope for this round.
     # NOTE: setting gzip_types replaces nginx's built-in default
-    # (text/html only), so text/html is listed explicitly.
+    # (text/html only), but text/html is always compressed anyway —
+    # listing it here only produces a "duplicate MIME type" warning.
     gzip on;
     gzip_vary on;
     gzip_min_length 1024;
     gzip_comp_level 6;
-    gzip_types text/html text/plain text/css application/json application/javascript text/javascript text/xml application/xml application/xml+rss image/svg+xml;
+    gzip_types text/plain text/css application/json application/javascript text/javascript text/xml application/xml application/xml+rss image/svg+xml;
 
     root /usr/share/nginx/html;
     index index.html;
@@ -112,7 +113,11 @@ server {
     # NOTE: add_header is NOT inherited in nginx — any location that
     # sets one loses the server-level security headers, so they are
     # repeated here verbatim.
-    location ~* ^/assets/.*-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|ttf|otf|png|jpg|jpeg|gif|webp|avif|svg|ico|map)$ {
+    # NOTE: a regex containing { } must be quoted in nginx config —
+    # unquoted, the { opens the location block and nginx chokes on
+    # the rest ("unknown directive 8}\...."). Single quotes keep the
+    # backslashes literal for PCRE.
+    location ~* '^/assets/.*-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|ttf|otf|png|jpg|jpeg|gif|webp|avif|svg|ico|map)$' {
         try_files $uri =404;
         add_header Cache-Control "public, immutable, max-age=31536000";
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
