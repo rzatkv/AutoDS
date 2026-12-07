@@ -77,10 +77,6 @@
   color-scheme: dark;
 }
 
-html {
-  scroll-behavior: smooth;
-}
-
 body {
   margin: 0;
   /* Poppins is the Latin UI font. The old stack
@@ -223,7 +219,7 @@ input, button, select, textarea {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .segmented-btn.active {
   background: var(--accent-gradient);
@@ -271,11 +267,10 @@ input, button, select, textarea {
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
   text-align: start;
   color: var(--text);
 }
-.theme-preset:hover { transform: translateY(-2px); }
 .theme-preset.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .theme-preset-swatch { height: 56px; border-radius: 12px; }
 .theme-preset-name { font-size: 14px; font-weight: 600; color: var(--text); }
@@ -347,8 +342,8 @@ input, button, select, textarea {
 /* ==========================================================================
    App shell, login, tables, buttons, chips and charts.
    Same tokens (above), same 24px glass radius,
-   same gradient primary buttons, same 16px nav radius, same page-enter
-   animation. No page stylesheet hard-codes a theme colour: use the vars.
+   same gradient primary buttons, same 16px nav radius.
+   No page stylesheet hard-codes a theme colour: use the vars.
    ========================================================================== */
 
 /* ------------------------------------------------------------------ buttons */
@@ -367,14 +362,12 @@ input, button, select, textarea {
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  transition: box-shadow 0.2s ease, filter 0.2s ease;
 }
 .btn-primary:hover:not(:disabled) {
-  transform: translateY(-2px);
   box-shadow: 0 8px 20px rgba(109, 93, 246, 0.35);
   filter: brightness(1.05);
 }
-.btn-primary:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .btn-ghost {
@@ -656,9 +649,9 @@ select option { background-color: var(--surface); color: var(--text); }
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  transition: box-shadow 0.15s ease, background-color 0.15s ease;
 }
-.chip:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.chip:hover { box-shadow: var(--shadow); }
 .chip.active {
   background: var(--accent-gradient);
   background-color: var(--accent);
@@ -704,7 +697,7 @@ select option { background-color: var(--surface); color: var(--text); }
 .stat-row dt, .stat-row > span:first-child { color: var(--muted); }
 .stat-row dd, .stat-row > span:last-child { font-weight: 600; color: var(--text); margin: 0; }
 .progress-track { margin-top: 12px; height: 8px; width: 100%; overflow: hidden; border-radius: 999px; background: var(--surface-2); }
-.progress-fill { height: 100%; background: var(--accent-gradient); background-color: var(--accent); border-radius: 999px; transition: width 0.4s ease; }
+.progress-fill { height: 100%; background: var(--accent-gradient); background-color: var(--accent); border-radius: 999px; }
 .alert-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .alert-row {
   display: flex;
@@ -747,7 +740,7 @@ select option { background-color: var(--surface); color: var(--text); }
 .settings-tab {
   padding: 10px 18px; border-radius: 999px; border: 1px solid var(--border);
   background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 600;
-  cursor: pointer; transition: all 0.2s ease;
+  cursor: pointer; transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .settings-tab:hover { border-color: var(--accent); color: var(--text); }
 .settings-tab.active {
@@ -907,7 +900,7 @@ select option { background-color: var(--surface); color: var(--text); }
 }
 .layout-nav-group-btn:hover { background: var(--surface-2); }
 .layout-nav-group-btn.active-group { color: var(--accent); font-weight: 600; }
-.layout-nav-chevron { margin-inline-start: auto; flex-shrink: 0; color: var(--muted-2); transition: transform 0.25s ease; }
+.layout-nav-chevron { margin-inline-start: auto; flex-shrink: 0; color: var(--muted-2); }
 .layout-nav-group-btn.open .layout-nav-chevron { transform: rotate(180deg); }
 .layout-nav-submenu { margin: 2px 0 4px; display: none; }
 .layout-nav-submenu.open { display: block; }
@@ -915,17 +908,15 @@ select option { background-color: var(--surface); color: var(--text); }
   display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 2px 0;
   border: 0; border-radius: 16px; background: transparent; color: var(--text);
   font-size: 15px; font-family: inherit; cursor: pointer; text-align: start; width: 100%;
-  transition: transform 0.2s ease, background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
-.layout-nav-link:hover { background: var(--surface-2); transform: translateX(3px); }
-[dir="rtl"] .layout-nav-link:hover { transform: translateX(-3px); }
+.layout-nav-link:hover { background: var(--surface-2); }
 .layout-nav-link.active {
   background: var(--accent-gradient);
   background-color: var(--accent);
   color: var(--on-accent);
   box-shadow: 0 6px 16px rgba(109, 93, 246, 0.35);
 }
-.layout-nav-link.active:hover { transform: none; }
 .layout-nav-sublink { font-size: 14px; padding: 9px 12px; padding-inline-start: 34px; }
 .layout-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .layout-topbar {
@@ -974,7 +965,7 @@ select option { background-color: var(--surface); color: var(--text); }
 .layout-backdrop { display: none; }
 .layout-bottomnav { display: none; }
 .layout-content { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding: 16px 20px; display: flex; flex-direction: column; }
-.layout-content > .page-enter { flex: 1; min-height: auto; min-width: 0; display: flex; flex-direction: column; }
+.layout-content > .page-grid { flex: 1; min-height: auto; min-width: 0; }
 /* Grid stretch fix (user report 2026-11-30): a grid's
    default align-items is stretch, so every card in a row took the row's
    (tallest card's) height — measured on the dashboard at 1280px the
@@ -1002,7 +993,7 @@ select option { background-color: var(--surface); color: var(--text); }
 }
 
 @media (max-width: 1024px) {
-  .layout-sidebar { position: fixed; inset-inline-start: 0; top: 0; z-index: 210; transform: translateX(-110%); transition: transform 0.2s ease; }
+  .layout-sidebar { position: fixed; inset-inline-start: 0; top: 0; z-index: 210; transform: translateX(-110%); }
   [dir="rtl"] .layout-sidebar { transform: translateX(110%); }
   .layout-sidebar.open { transform: translateX(0); }
   .layout-brand { padding-inline-end: 56px; }
@@ -1098,12 +1089,6 @@ select option { background-color: var(--surface); color: var(--text); }
 }
 .login-link:hover { text-decoration: underline; box-shadow: none; transform: none; }
 
-/* ------------------------------------------------------------------ animations */
-@keyframes pageIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.page-enter { animation: pageIn 0.35s ease; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
@@ -1137,7 +1122,7 @@ select option { background-color: var(--surface); color: var(--text); }
   background: var(--surface-2); color: var(--text);
   font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: none;
 }
-.layout-topbar-btn:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: translateY(-1px); }
+.layout-topbar-btn:hover { border-color: var(--accent); box-shadow: var(--shadow); }
 
 /* ---- theme toggle: animated sun/moon icon button */
 .theme-toggle {
@@ -1146,13 +1131,12 @@ select option { background-color: var(--surface); color: var(--text); }
   background: var(--surface-2); color: var(--text);
   border: 1px solid var(--border); border-radius: 999px;
   padding: 7px 10px; margin: 0; box-shadow: none;
-  transition: background-color 0.3s ease, transform 0.2s ease;
+  transition: background-color 0.3s ease;
 }
-.theme-toggle:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.theme-toggle:hover { box-shadow: var(--shadow); }
 .theme-toggle-track { position: relative; width: 18px; height: 18px; display: inline-block; overflow: hidden; }
 .theme-toggle-sun, .theme-toggle-moon {
   position: absolute; inset: 0;
-  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease;
 }
 .theme-toggle-light .theme-toggle-sun { transform: rotate(0deg) scale(1); opacity: 1; }
 .theme-toggle-light .theme-toggle-moon { transform: rotate(90deg) scale(0.4); opacity: 0; }
@@ -1163,11 +1147,6 @@ select option { background-color: var(--surface); color: var(--text); }
   border: 1px solid var(--accent); border-radius: 999px;
   padding: 1px 5px; line-height: 1.4;
 }
-/* The animated switch must not cross-fade the toggle glyphs themselves
-   (.theme-animating exclusion). */
-.theme-animating .theme-toggle-sun, .theme-animating .theme-toggle-moon, .theme-animating .theme-toggle-auto {
-  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease !important;
-}
 
 /* ---- language menu: globe icon button + dropdown */
 .language-menu { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: center; height: 38px; }
@@ -1177,9 +1156,9 @@ select option { background-color: var(--surface); color: var(--text); }
   background: var(--surface-2); color: var(--text);
   border: 1px solid var(--border); border-radius: 999px;
   box-shadow: none; cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: box-shadow 0.2s ease;
 }
-.language-menu-button:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.language-menu-button:hover { box-shadow: var(--shadow); }
 .language-menu-button svg { flex-shrink: 0; }
 .language-menu-dropdown {
   position: absolute; top: calc(100% + 10px); inset-inline-end: 0;
@@ -1188,13 +1167,8 @@ select option { background-color: var(--surface); color: var(--text); }
   background: var(--glass-menu);
   border: 1px solid var(--glass-border); border-radius: 18px;
   box-shadow: var(--shadow-lg); padding: 8px; z-index: 300;
-  animation: lm-pop 0.18s ease;
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
-}
-@keyframes lm-pop {
-  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .language-menu-dropdown button {
   display: flex; align-items: center; gap: 10px; width: 100%;
@@ -1222,21 +1196,16 @@ select option { background-color: var(--surface); color: var(--text); }
   background: var(--accent-gradient); color: #fff;
   font-size: 14px; font-weight: 700;
   border: 2px solid var(--accent-soft);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: box-shadow 0.2s ease;
 }
-.profile-menu-button:hover .profile-menu-avatar { transform: scale(1.06); box-shadow: var(--shadow); }
+.profile-menu-button:hover .profile-menu-avatar { box-shadow: var(--shadow); }
 .profile-menu-dropdown {
   position: absolute; top: calc(100% + 10px); inset-inline-end: 0;
   width: 264px; max-width: calc(100vw - 32px); background: var(--glass-menu);
   border: 1px solid var(--glass-border); border-radius: 18px;
   box-shadow: var(--shadow-lg); padding: 8px; z-index: 300;
-  animation: pm-pop 0.18s ease;
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
-}
-@keyframes pm-pop {
-  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .profile-menu-head {
   display: flex; gap: 12px; align-items: center;
@@ -1277,20 +1246,6 @@ select option { background-color: var(--surface); color: var(--text); }
   cursor: pointer;
 }
 .notif-bell-btn:hover:not(:disabled) { box-shadow: var(--shadow); transform: none; }
-.bell-ringing svg { animation: bellRing 0.5s ease; transform-origin: top center; }
-@keyframes bellRing {
-  0%, 100% { transform: rotate(0); }
-  20% { transform: rotate(14deg); }
-  40% { transform: rotate(-12deg); }
-  60% { transform: rotate(8deg); }
-  80% { transform: rotate(-6deg); }
-}
-.notif-badge { animation: badgePop 0.3s ease; }
-@keyframes badgePop {
-  0% { transform: scale(0.4); }
-  60% { transform: scale(1.25); }
-  100% { transform: scale(1); }
-}
 .notif-badge {
   position: absolute;
   top: -4px;
@@ -1314,7 +1269,6 @@ select option { background-color: var(--surface); color: var(--text); }
   flex-direction: column;
   padding: 12px;
   z-index: 300;
-  animation: fadeIn 0.2s ease;
   background: var(--glass-menu);
   border: 1px solid var(--glass-border);
   border-radius: 20px;
@@ -1415,7 +1369,6 @@ select option { background-color: var(--surface); color: var(--text); }
    * (verified live 2026-12-03: elementFromPoint at the popup centre
    * hit DIV.modal-panel, at the Jalali chip hit the modal's own input). */
   z-index: 500;
-  animation: fadeIn 0.2s ease;
   background: var(--glass-menu);
   border: 1px solid var(--glass-border);
   border-radius: 20px;
@@ -1536,15 +1489,10 @@ select option { background-color: var(--surface); color: var(--text); }
   box-shadow: var(--shadow-lg);
   padding: 8px;
   z-index: 300;
-  animation: gs-pop 0.18s ease;
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   max-height: min(60vh, 420px);
   overflow-y: auto;
-}
-@keyframes gs-pop {
-  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .global-search-empty { padding: 14px; text-align: center; color: var(--muted); font-size: 14px; }
 .global-search-group-label {
@@ -1599,7 +1547,7 @@ select option { background-color: var(--surface); color: var(--text); }
   .global-search { flex: 1 1 auto; min-width: 0; max-width: none; }
 }
 
-/* ---- mobile bottom nav: sliding pill + icons */
+/* ---- mobile bottom nav: pill highlight + icons (no slide) */
 .layout-bottomnav-indicator {
   position: absolute;
   top: 6px;
@@ -1607,7 +1555,6 @@ select option { background-color: var(--surface); color: var(--text); }
   left: 0;
   border-radius: 999px;
   background: var(--accent-soft);
-  transition: transform 0.25s ease, width 0.25s ease;
   z-index: 0;
   pointer-events: none;
 }
@@ -1636,13 +1583,13 @@ select option { background-color: var(--surface); color: var(--text); }
   box-shadow: var(--shadow);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: box-shadow 0.2s ease;
 }
 .summary-box.summary-box--violet { background: linear-gradient(135deg, color-mix(in srgb, #6D5DF6 30%, var(--surface)), color-mix(in srgb, #C1165E 22%, var(--surface))); }
 .summary-box.summary-box--blue { background: linear-gradient(135deg, color-mix(in srgb, #0284C7 30%, var(--surface)), color-mix(in srgb, #2563EB 22%, var(--surface))); }
 .summary-box.summary-box--green { background: linear-gradient(135deg, color-mix(in srgb, #16A34A 30%, var(--surface)), color-mix(in srgb, #0D9488 22%, var(--surface))); }
 .summary-box.summary-box--rose { background: linear-gradient(135deg, color-mix(in srgb, #F43F5E 30%, var(--surface)), color-mix(in srgb, #DB2777 22%, var(--surface))); }
-.summary-box:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+.summary-box:hover { box-shadow: var(--shadow-lg); }
 .summary-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 16px; background: var(--accent-gradient); color: #fff; box-shadow: 0 6px 16px rgba(109, 93, 246, 0.35); margin-bottom: 0; }
 .summary-icon svg { width: 22px; height: 22px; }
 .summary-text { min-width: 0; flex: 1; }
@@ -1701,11 +1648,12 @@ select option { background-color: var(--surface); color: var(--text); }
 .chart-title-label { flex: 1 1 auto; min-width: 0; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
 
 /* ==========================================================================
-   Popups + beauty round (2026-11-29): animated glass modals,
-   clickable rows/cards, staggered entrance, hover lift, polished empties.
+   Popups + beauty round (2026-11-29): glass modals, clickable
+   rows/cards, polished empties. No entrance animation, no hover lift
+   (all motion removed, user 2026-12-07).
    ========================================================================== */
 
-/* ---- modal: fixed root, blurred backdrop, glass panel, pop-in -------- */
+/* ---- modal: fixed root, blurred backdrop, glass panel -------- */
 .modal-root {
   position: fixed;
   inset: 0;
@@ -1721,7 +1669,6 @@ select option { background-color: var(--surface); color: var(--text); }
   background: rgba(11, 27, 77, 0.45);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  animation: modalFade 0.2s ease;
 }
 [data-theme='dark'] .modal-backdrop { background: rgba(0, 0, 0, 0.55); }
 .modal-panel {
@@ -1736,7 +1683,6 @@ select option { background-color: var(--surface); color: var(--text); }
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   padding: 20px;
-  animation: modalPop 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .modal-panel--sm { width: min(420px, 100%); }
 .modal-head {
@@ -1759,9 +1705,9 @@ select option { background-color: var(--surface); color: var(--text); }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.modal-close:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: scale(1.06); }
+.modal-close:hover { border-color: var(--accent); box-shadow: var(--shadow); }
 .modal-body { min-width: 0; }
 .modal-message { color: var(--muted); font-size: 15px; margin: 8px 0 0; line-height: 1.6; }
 .modal-actions {
@@ -1772,11 +1718,6 @@ select option { background-color: var(--surface); color: var(--text); }
   margin-top: 16px;
 }
 .modal-actions .btn-primary, .modal-actions .btn-ghost, .modal-actions .btn-danger { flex-shrink: 0; }
-@keyframes modalFade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes modalPop {
-  from { opacity: 0; transform: translateY(12px) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
 @media (max-width: 640px) {
   .modal-root { padding: 12px; }
   .modal-panel { padding: 16px; border-radius: 20px; max-height: calc(100dvh - 24px); }
@@ -1795,14 +1736,12 @@ select option { background-color: var(--surface); color: var(--text); }
   cursor: pointer;
   font-size: 14px;
   font-weight: 600;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  transition: box-shadow 0.2s ease, filter 0.2s ease;
 }
 .btn-danger:hover:not(:disabled) {
-  transform: translateY(-2px);
   box-shadow: 0 8px 20px rgba(239, 68, 68, 0.35);
   filter: brightness(1.05);
 }
-.btn-danger:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 
 /* ---- clickable rows / cards (open a popup) --------------------------- */
 .table-row-clickable { cursor: pointer; }
@@ -1814,9 +1753,9 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
   color: inherit;
   cursor: pointer;
   text-align: start;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: box-shadow 0.15s ease;
 }
-.alert-row-btn:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.alert-row-btn:hover { box-shadow: var(--shadow); }
 .service-status-row-btn {
   width: 100%;
   background: transparent;
@@ -1831,27 +1770,10 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
 }
 .service-status-row-btn:hover { background: var(--surface-2); }
 
-/* ---- staggered card entrance (fill backwards: hover lift still works
-   after the animation, because no forwards fill overrides it) -------- */
-@keyframes cardIn {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.page-grid > * { animation: cardIn 0.45s ease backwards; }
-.page-grid > *:nth-child(2) { animation-delay: 0.05s; }
-.page-grid > *:nth-child(3) { animation-delay: 0.1s; }
-.page-grid > *:nth-child(4) { animation-delay: 0.15s; }
-.page-grid > *:nth-child(5) { animation-delay: 0.2s; }
-.page-grid > *:nth-child(6) { animation-delay: 0.25s; }
-.page-grid > *:nth-child(7) { animation-delay: 0.3s; }
-.page-grid > *:nth-child(n+8) { animation-delay: 0.35s; }
-.dashboard-summary .summary-box:nth-child(2) { animation-delay: 0.05s; }
-.dashboard-summary .summary-box:nth-child(3) { animation-delay: 0.1s; }
-.dashboard-summary .summary-box:nth-child(4) { animation-delay: 0.15s; }
 
-/* ---- hover lift on glass cards --------------------------------------- */
-.glass-card { transition: transform 0.2s ease, box-shadow 0.2s ease; }
-.glass-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+/* ---- hover shadow on glass cards (no lift: no motion, user 2026-12-07) --- */
+.glass-card { transition: box-shadow 0.2s ease; }
+.glass-card:hover { box-shadow: var(--shadow-lg); }
 
 /* ---- polished empty states ------------------------------------------- */
 .dashboard-empty {
@@ -2440,28 +2362,22 @@ html[data-season] .summary-box[data-accent-slot='3']::after {
   inset-inline-start: 8px;
 }
 
-/* LIVING ACCENTS — the cycle (round 10, user 2026-12-03): a settled
- * mark occasionally slides off its host and falls away
- * (.accent-leaving), rests invisible (.accent-gone), then a NEW one
- * lands at a fresh random slot (.accent-landing). Transform/opacity
- * only — the animation never moves layout, never covers text, and
- * the ::after stays pointer-events:none. Reduced motion: no cycle
- * at all (the scheduler never starts either). */
-@keyframes accent-slide-off {
-  from { transform: translateY(0) rotate(0deg); opacity: 1; }
-  to { transform: translateY(30px) rotate(70deg); opacity: 0; }
+/* COLOUR-ONLY ACCENT CYCLE (user, 2026-12-07): the marks' slow colour
+ * cycle is the ONLY animation left in AutoDS, fixed always-on. The
+ * living-accent slide-off/land cycle was removed the same day — the
+ * marks never move, slide, scale or fade any more; each mark sits in
+ * its assigned slot and only its colour drifts, very slowly, via
+ * hue-rotate (a filter change: no position, size or opacity change).
+ * Reduced motion: no cycle at all (static marks). */
+@keyframes accent-hue {
+  from { filter: hue-rotate(-16deg); }
+  to { filter: hue-rotate(16deg); }
 }
-@keyframes accent-land {
-  0% { transform: translateY(-26px) rotate(-28deg); opacity: 0; }
-  60% { transform: translateY(2px) rotate(6deg); opacity: 1; }
-  100% { transform: translateY(0) rotate(0deg); opacity: 1; }
+html[data-season] [data-accent-slot]::after {
+  animation: accent-hue 24s ease-in-out infinite alternate;
 }
-html[data-season] .accent-leaving::after { animation: accent-slide-off 1.3s ease-in forwards; }
-html[data-season] .accent-landing::after { animation: accent-land 0.9s ease-out; }
-html[data-season] .accent-gone::after { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  html[data-season] .accent-leaving::after,
-  html[data-season] .accent-landing::after { animation: none; }
+  html[data-season] [data-accent-slot]::after { animation: none; }
 }
 
 

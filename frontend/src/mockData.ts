@@ -2814,6 +2814,8 @@ function mockGetRaw(path: string, body?: unknown): unknown {
   }
   if (clean.match(/\/roles\/\d+\/delete/)) {
     const id = Number((clean.match(/\/roles\/(\d+)\/delete/) || [])[1])
+    const target = mockRoles.find((r) => r.id === id)
+    if (target?.code === 'super_admin') throw new Error('the super_admin role cannot be deleted')
     mockRoles = mockRoles.filter((r) => r.id !== id)
     return { status: 'deleted' }
   }

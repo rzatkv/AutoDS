@@ -445,7 +445,6 @@ export function NotificationsBell() {
   const { data } = useLiveQuery<{ alerts: Alert[] }>('/usage/alerts', { alerts: [] })
   const [open, setOpen] = useState(false)
   const [readIds, setReadIds] = useState<ReadonlySet<number>>(new Set())
-  const [ringing, setRinging] = useState(false)
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null)
   const btnRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -504,14 +503,12 @@ export function NotificationsBell() {
       <button
         type="button"
         data-testid="notifications-bell"
-        className={`notif-bell-btn${ringing ? ' bell-ringing' : ''}`}
+        className="notif-bell-btn"
         ref={btnRef}
         aria-label={t(lang, 'notifications')}
         aria-expanded={open}
         onClick={() => {
           setOpen((value) => !value)
-          setRinging(true)
-          window.setTimeout(() => setRinging(false), 600)
         }}
       >
         <Bell size={20} />
@@ -715,10 +712,11 @@ export function Layout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [sidebarOpen])
 
-  // Telegram-style bottom nav (LMP v3.0.5): a sliding pill highlights
-  // the active item. Measured with getBoundingClientRect (direction-safe
+  // Telegram-style bottom nav (LMP v3.0.5): a pill highlights the
+  // active item — it jumps instantly, no slide (no motion, user
+  // 2026-12-07). Measured with getBoundingClientRect (direction-safe
   // in RTL — offsetLeft is not), re-measured on navigation, language
-  // change and resize; the pill animates with a CSS transition.
+  // change and resize.
   const bottomNavRef = useRef<HTMLElement>(null)
   const [navPill, setNavPill] = useState({ left: 0, width: 0, visible: false })
   useLayoutEffect(() => {
@@ -840,9 +838,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main className="layout-content">
-          <div className="page-enter">
-            <div data-testid="page-grid" className="page-grid grid grid-cols-1 gap-4 lg:grid-cols-2">{children}</div>
-          </div>
+          <div data-testid="page-grid" className="page-grid grid grid-cols-1 gap-4 lg:grid-cols-2">{children}</div>
         </main>
       </div>
       <nav className="layout-bottomnav" aria-label={t(lang, 'menu')} ref={bottomNavRef}>

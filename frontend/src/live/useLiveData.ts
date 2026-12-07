@@ -43,6 +43,15 @@ export const MOCK_POLL_MS = LIVE_TICK_MS
 /** Poll interval against the real backend. */
 export const API_POLL_MS = 30000
 
+/** A 429 is server backpressure, not a data failure: the backend limit
+ * for authenticated admins was raised and apiGet already retried once
+ * after Retry-After, so a 429 reaching the hook is a burst the next
+ * 30s tick will retry. It must never raise the failure banner (live
+ * 429s on the admins page, user 2026-12-07) — the hook keeps the old
+ * data and stays silent, exactly as it does for any failed tick. */
+const isRateLimited = (err: unknown): boolean =>
+  err instanceof Error && err.message.startsWith('API 429')
+
 export type LiveDataResult<T> = {
   data: T | null
   source: 'mock' | 'api'
@@ -126,7 +135,10 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
     } catch (err) {
       // Keep the old data, retry on the next tick — but record the error
       // so the UI can show the retry banner instead of loading forever.
-      setError(err instanceof Error ? err.message : 'fetch failed')
+      // Except a 429: backpressure, never a banner (see isRateLimited).
+      if (!isRateLimited(err)) {
+        setError(err instanceof Error ? err.message : 'fetch failed')
+      }
     }
   }, [path])
 
@@ -151,7 +163,10 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
         if (!active) return
         // Keep the old data, retry on the next tick — but record the error
         // so the UI can show the retry banner instead of loading forever.
-        setError(err instanceof Error ? err.message : 'fetch failed')
+        // Except a 429: backpressure, never a banner (see isRateLimited).
+        if (!isRateLimited(err)) {
+          setError(err instanceof Error ? err.message : 'fetch failed')
+        }
       })
     return () => {
       active = false

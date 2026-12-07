@@ -208,7 +208,7 @@ function GoogleIcon({ size = 20 }: { size?: number }) {
 
 /** One social login button in LMP's style (SocialButtons.css +
  * Login.css .social-btn, v3.0.15/v3.0.18): full-width, 48px tall,
- * brand colour + mark, hover lift, visible focus ring. The brand
+ * brand colour + mark, hover colour/shadow only (no lift), visible focus ring. The brand
  * styling is inline here because login.css belongs to another track —
  * the handlers and testids are unchanged, style only. */
 const SOCIAL_BTN_BASE: CSSProperties = {
@@ -223,7 +223,7 @@ const SOCIAL_BTN_BASE: CSSProperties = {
   fontWeight: 700,
   fontFamily: 'inherit',
   cursor: 'pointer',
-  transition: 'transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease, background-color 0.2s ease',
+  transition: 'box-shadow 0.2s ease, filter 0.2s ease, background-color 0.2s ease',
 }
 
 const SOCIAL_BRANDS = {
@@ -283,7 +283,7 @@ function SocialButton({
       style={{
         ...SOCIAL_BTN_BASE,
         ...brand.base,
-        ...(hover && !disabled ? { ...brand.hover, transform: 'translateY(-2px)' } : {}),
+        ...(hover && !disabled ? { ...brand.hover } : {}),
         ...(disabled ? { opacity: 0.6, cursor: 'not-allowed' } : {}),
       }}
     >
@@ -389,7 +389,7 @@ export function LoginPage({ weather }: { weather?: WeatherState }) {
   // Hero slides are STATIC (user, 2026-12-07: the loginHero auto-
   // rotation was removed with every other animation): the user picks
   // a slide with the dots below; nothing rotates on its own. Only
-  // the accent marks' slow colour cycle still moves on this page.
+  // the accent marks' slow colour cycle still changes colour on this page.
   const [slide, setSlide] = useState(0)
   // GAP 1 — social login (public config; fails quietly to "not
   // configured" when the backend has no credentials). In demo mode

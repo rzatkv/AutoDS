@@ -176,7 +176,40 @@ class RateLimitTests(TestCase):
 
     def test_default_limit_setting(self):
         self.assertEqual(dj_settings.AUTODS_API_RATE_LIMIT_PER_MIN, LIMIT)
+        # Authenticated admins poll every 30s from every mounted live
+        # hook, so their default limit is higher (live 429s, user
+        # 2026-12-07: two dashboard tabs alone exceed 60/min).
+        self.assertEqual(dj_settings.AUTODS_API_RATE_LIMIT_PER_MIN_AUTH, 300)
 
+    @override_settings(AUTODS_API_RATE_LIMIT_PER_MIN_AUTH=3)
+    def test_authenticated_limit_uses_auth_setting(self):
+        # The per-user AND per-IP buckets both use the auth limit for a
+        # logged-in admin: 3 requests pass, the 4th is throttled.
+        codes = [self.get_usage().status_code for _ in range(3)]
+        self.assertTrue(all(code == 200 for code in codes), codes)
+        response = self.get_usage()
+        self.assertEqual(response.status_code, 429, response.content)
+        self.assertIn("Retry-After", response)
+
+    @override_settings(AUTODS_API_RATE_LIMIT_PER_MIN=3)
+    def test_anonymous_limit_uses_anonymous_setting(self):
+        # Anonymous callers keep the 60/min default (3 here via
+        # override): the public captcha config is a read-only,
+        # side-effect-free endpoint to exercise the IP bucket without
+        # credentials. The user throttle never applies anonymously.
+        codes = [
+            Client().get("/api/v1/auth/captcha/config").status_code
+            for _ in range(3)
+        ]
+        self.assertTrue(all(code == 200 for code in codes), codes)
+        response = Client().get("/api/v1/auth/captcha/config")
+        self.assertEqual(response.status_code, 429, response.content)
+        self.assertIn("Retry-After", response)
+
+    # The authenticated tests below run against the 60/min anonymous
+    # limit value (via override) so they stay fast; the real auth
+    # default is 300 (see test_default_limit_setting).
+    @override_settings(AUTODS_API_RATE_LIMIT_PER_MIN_AUTH=60)
     def test_exceeding_limit_returns_429(self):
         codes = [self.get_usage().status_code for _ in range(LIMIT)]
         self.assertTrue(all(code == 200 for code in codes), codes[-5:])
@@ -184,6 +217,7 @@ class RateLimitTests(TestCase):
         self.assertEqual(response.status_code, 429, response.content)
         self.assertIn("Retry-After", response)
 
+    @override_settings(AUTODS_API_RATE_LIMIT_PER_MIN_AUTH=60)
     def test_rate_limit_is_logged(self):
         for _ in range(LIMIT):
             self.get_usage()
@@ -195,6 +229,7 @@ class RateLimitTests(TestCase):
         self.assertIn("identity_hash", ctx)
         self.assertEqual(ctx["limit"], LIMIT)
 
+    @override_settings(AUTODS_API_RATE_LIMIT_PER_MIN_AUTH=60)
     def test_recovery_after_window(self):
         for _ in range(LIMIT):
             self.get_usage()
@@ -203,6 +238,7 @@ class RateLimitTests(TestCase):
             response = self.get_usage()
         self.assertEqual(response.status_code, 200, response.content)
 
+    @override_settings(AUTODS_API_RATE_LIMIT_PER_MIN_AUTH=60)
     def test_ip_based_limit(self):
         token = self.token()
         # Isolate the IP throttle: this test is about per-IP windows only.
@@ -223,6 +259,7 @@ class RateLimitTests(TestCase):
                        "REMOTE_ADDR": ip},
                 ).status_code, 429)
 
+    @override_settings(AUTODS_API_RATE_LIMIT_PER_MIN_AUTH=60)
     def test_user_based_limit(self):
         for admin, ip in ((self.admin, "198.51.100.10"),
                           (self.other, "198.51.100.11")):

@@ -1,4 +1,13 @@
-"""Global DRF rate limiting: per-IP and per-user, 60 requests/minute default.
+"""Global DRF rate limiting: per-IP and per-user.
+
+Anonymous requests: 60 requests/minute (AUTODS_API_RATE_LIMIT_PER_MIN).
+Authenticated admins: 300 requests/minute
+(AUTODS_API_RATE_LIMIT_PER_MIN_AUTH) — the app polls every 30s from
+every mounted live hook (dashboard ~17, admins page 7), so one account
+with two dashboard tabs legitimately issues ~68/min, above the old
+single 60/min limit; that produced live 429s on the admins page and
+elsewhere (user, 2026-12-07). The anonymous limit still bounds the
+unauthenticated surface (login/captcha).
 
 In-memory sliding window (lab-safe, no new table). HMAC/WHMCS endpoints keep
 their own limiter and are explicitly exempt. Rejected requests are logged
@@ -57,7 +66,15 @@ class _BaseRateThrottle(BaseThrottle):
             return False
         return True
 
-    def _limit(self):
+    def _limit(self, request):
+        # Authenticated admins get the higher limit: their own polling
+        # (see the module docstring) legitimately exceeds the anonymous
+        # 60/min. Anonymous requests keep 60/min. request.user is
+        # already resolved here — DRF authenticates before throttling —
+        # and is None for anonymous callers (UNAUTHENTICATED_USER=None).
+        admin = getattr(request, "user", None)
+        if admin is not None and getattr(admin, "id", None):
+            return int(getattr(settings, "AUTODS_API_RATE_LIMIT_PER_MIN_AUTH", 300))
         return int(getattr(settings, "AUTODS_API_RATE_LIMIT_PER_MIN", 60))
 
     def _identity(self, request):
@@ -70,14 +87,15 @@ class _BaseRateThrottle(BaseThrottle):
         identity = self._identity(request)
         if identity is None:
             return True
-        allowed, wait = hit("%s:%s" % (self.scope, identity), self._limit())
+        limit = self._limit(request)
+        allowed, wait = hit("%s:%s" % (self.scope, identity), limit)
         self.wait_seconds = wait
         if not allowed:
             log_system("warn", "api", "rate limit exceeded", {
                 "scope": self.scope,
                 "identity_hash": _hash(identity),
                 "path": request.path[:120],
-                "limit": self._limit(),
+                "limit": limit,
                 "window_seconds": _WINDOW_SECONDS,
             })
         return allowed

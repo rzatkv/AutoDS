@@ -52,7 +52,7 @@ export function ResetPasswordPage() {
   return (
     <div data-testid="reset-password-page" className="login-container">
       <div className="login-layout">
-        <form className="login-form login-anim" onSubmit={submit} data-testid="reset-password-form">
+        <form className="login-form" onSubmit={submit} data-testid="reset-password-form">
           <h1>{t(lang, 'resetPasswordTitle')}</h1>
           <p className="login-subtitle">{t(lang, 'resetPasswordHint')}</p>
           {!token && (

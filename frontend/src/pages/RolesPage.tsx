@@ -221,9 +221,11 @@ export function RolesPage() {
                           <button type="button" data-testid={`role-edit-${role.code}`} className="btn-ghost" onClick={() => setEditing(role)}>
                             {t(lang, 'edit')}
                           </button>
-                          <button type="button" data-testid={`role-delete-${role.code}`} className="btn-ghost" onClick={() => setPendingDelete(role)}>
-                            {t(lang, 'delete')}
-                          </button>
+                          {role.code !== 'super_admin' && (
+                            <button type="button" data-testid={`role-delete-${role.code}`} className="btn-ghost" onClick={() => setPendingDelete(role)}>
+                              {t(lang, 'delete')}
+                            </button>
+                          )}
                         </div>
                       )}
                     </li>

@@ -488,6 +488,14 @@ class PolicyScopeRoleTests(BaseRound2):
         deleted = self.client.delete("/api/v1/roles/%d/delete" % role_id)
         self.assertEqual(deleted.status_code, 200, deleted.content)
 
+    def test_super_admin_role_cannot_be_deleted(self):
+        super_admin = Roles.objects.get(code="super_admin")
+        denied = self.client.delete(
+            "/api/v1/roles/%d/delete" % super_admin.id)
+        self.assertEqual(denied.status_code, 403, denied.content)
+        self.assertTrue(
+            Roles.objects.filter(code="super_admin").exists())
+
 
 # ------------------------------------------------------------ §12/§13 ----
 

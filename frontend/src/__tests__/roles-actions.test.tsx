@@ -103,6 +103,14 @@ describe('GAP 4: separate Roles page', () => {
     expect(screen.getByTestId('role-operator')).toBeInTheDocument()
   })
 
+  it('does not offer delete for the default super_admin role', async () => {
+    renderAuthed('roles')
+    await waitFor(() => expect(screen.getByTestId('roles-list')).toBeInTheDocument())
+    expect(screen.getByTestId('role-super_admin')).toBeInTheDocument()
+    expect(screen.queryByTestId('role-delete-super_admin')).not.toBeInTheDocument()
+    expect(screen.getByTestId('role-delete-operator')).toBeInTheDocument()
+  })
+
   it('Admins page still works and no longer carries the roles section', async () => {
     renderAuthed('admins')
     await waitFor(() => expect(screen.getByTestId('admins-table')).toBeInTheDocument())

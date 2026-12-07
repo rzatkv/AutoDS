@@ -371,13 +371,17 @@ def role_update(role, data, admin=None):
     return role
 
 
+# Default roles are seeded by migration and must never be deleted.
+DEFAULT_ROLE_CODES = frozenset({"super_admin"})
+
+
 def role_delete(role, admin=None):
     from core.services_audit import Audit
     from core.models_generated import AdminRoles
+    if role.code in DEFAULT_ROLE_CODES:
+        raise ServicesError("the super_admin role cannot be deleted", 403)
     if AdminRoles.objects.filter(role_id=role).exists():
         raise ServicesError("role is assigned to admins", 409)
-    if role.code == "super_admin":
-        raise ServicesError("the super_admin role cannot be deleted", 403)
     RolePermissions.objects.filter(role_id=role).delete()
     role.delete()
     Audit("admin", getattr(admin, "id", None), "role.deleted",

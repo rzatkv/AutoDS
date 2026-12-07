@@ -168,6 +168,16 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 AUTODS_API_RATE_LIMIT_PER_MIN = int(os.environ.get("AUTODS_API_RATE_LIMIT_PER_MIN", "60"))
+# Authenticated admins poll the API every 30s from every mounted live
+# hook (dashboard ~17 hooks, admins page 7) and the user keeps several
+# tabs open on phone + desktop, so one account legitimately issues far
+# more than 60 requests/minute — the 60/min default was a Phase 6
+# proposal (docs/04 D-06), never validated by a load test, and the
+# app's own polling exceeds it with two dashboard tabs (2 x 34/min).
+# Authenticated requests therefore get a higher limit; the 60/min
+# anonymous limit still bounds the unauthenticated surface
+# (login/captcha). See core/rate_limit.py.
+AUTODS_API_RATE_LIMIT_PER_MIN_AUTH = int(os.environ.get("AUTODS_API_RATE_LIMIT_PER_MIN_AUTH", "300"))
 # The lab suite disables the global limiter so cross-test request counts do not
 # cause 429s. Dedicated tests enable it with override_settings; production enables it.
 AUTODS_RATE_LIMIT_ENABLED = os.environ.get("AUTODS_RATE_LIMIT_ENABLED", "1") == "1"

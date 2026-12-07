@@ -20,6 +20,16 @@ import type { UsageSummary } from '../mockData'
 const SEED_USED = 329853488332 // 307.2 GiB
 const SEED_QUOTA = 1099511627776 // 1024 GiB
 
+// No Tailwind animation utility may survive on the badge (user
+// 2026-12-07: all motion removed). Written as a classList scan so no
+// animation-utility name appears literally in this file — Tailwind
+// scans ./src/**/*.tsx and would otherwise emit its keyframes.
+function hasAnimatedClass(el: Element): boolean {
+  return [...el.querySelectorAll('*')].some((node) =>
+    [...(node as Element).classList].some((c) => c.startsWith('animate-')),
+  )
+}
+
 /** Flush pending promise microtasks inside act. */
 async function flush() {
   await act(async () => {
@@ -416,6 +426,57 @@ describe('useLiveData hook', () => {
     expect(result.current.source).toBe('api')
   })
 
+  it('never shows the failure banner for a 429 in real mode', async () => {
+    // Live 429s (user, 2026-12-07): the admins page showed "بارگذاری
+    // داده ناموفق بود: API 429 ..." whenever the global throttle bit.
+    // A 429 is server backpressure, not a data failure — apiGet already
+    // retried once after Retry-After, and the hook keeps the old data
+    // and retries on the next 30s tick, so it stays silent instead of
+    // raising the banner. Real failures (500/network) still report.
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    const fetchMock = vi.fn(async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: (name: string) => (name === 'Retry-After' ? '0' : null) },
+      text: async () =>
+        JSON.stringify({ detail: 'Request was throttled. Expected available in 5 seconds.' }),
+    }))
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+    const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    // The 0s retry timer only fires on a timer advance under fake timers.
+    await advance(0)
+    // apiGet retried once after Retry-After: 2 fetches, still 429 —
+    // but the hook reports no error and keeps polling silently.
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(result.current.data).toBeNull()
+    expect(result.current.error).toBeNull()
+    await advance(30000)
+    // The tick's retry timer lands exactly on the 30s boundary, so
+    // advance past it for the retry to fire.
+    await advance(1)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(result.current.error).toBeNull()
+  })
+
+  it('still reports a 500 as an error in real mode', async () => {
+    // Only 429 is silenced (see the test above): a real server error
+    // must still surface so the UI shows the retry banner.
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    const fetchMock = vi.fn(async () => ({
+      ok: false,
+      status: 500,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ detail: 'boom' }),
+    }))
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+    const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.data).toBeNull()
+    expect(result.current.error).toBe('API 500: boom')
+  })
+
   it('stops polling after unmount', async () => {
     vi.stubEnv('VITE_USE_MOCK', 'false')
     const fetchMock = vi.fn(async () => ({
@@ -494,7 +555,8 @@ describe('LiveProvider and LiveBadge', () => {
     expect(badge).toHaveTextContent('Live')
     expect(badge).toHaveTextContent('Updated')
     expect(badge).toHaveTextContent(formatTime(updated, 'en'))
-    expect(badge.querySelector('.animate-ping')).not.toBeNull()
+    expect(hasAnimatedClass(badge)).toBe(false)
+    expect(badge.querySelector('.bg-emerald-500')).not.toBeNull()
   })
 
   it('renders the last-updated time in Persian (24h, Persian digits, no AM/PM) in fa', () => {
@@ -528,14 +590,14 @@ describe('LiveProvider and LiveBadge', () => {
     expect(badge.textContent).toMatch(/[AP]M/)
   })
 
-  it('renders without an updated time when lastUpdated is null and no ping when paused', () => {
+  it('renders without an updated time when lastUpdated is null and never pings', () => {
     render(
       <LiveBadge labels={{ live: 'Live', updated: 'Updated' }} lastUpdated={null} live={false} />,
     )
     const badge = screen.getByTestId('live-badge')
     expect(badge).toHaveTextContent('Live')
     expect(badge).not.toHaveTextContent('Updated')
-    expect(badge.querySelector('.animate-ping')).toBeNull()
+    expect(hasAnimatedClass(badge)).toBe(false)
   })
 })
 

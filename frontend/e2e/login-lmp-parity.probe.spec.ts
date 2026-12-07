@@ -121,12 +121,9 @@ async function measure(
     await expect(page.locator('.social-panel')).toBeVisible()
     expect(await page.locator('.captcha-box').count()).toBe(0)
   }
-  // The form/panel entrance animation (login-rise, 0.55s, scale 0.98)
-  // is still running when the elements first become visible: measure
-  // after it finishes or every box reads ~2% small. Poll for a
-  // stable box rather than a fixed sleep — the panel mounts late
-  // (after the social-config fetch) and a fixed sleep can still
-  // catch it mid-animation.
+  // No entrance animation any more (login-rise removed, user
+  // 2026-12-07), but the panel mounts late (after the social-config
+  // fetch): poll for a stable box rather than a fixed sleep.
   await waitForStableBox(page, '.login-form')
   await waitForStableBox(page, '.social-panel')
   const layout = (await box(page, '.login-layout')) as Box

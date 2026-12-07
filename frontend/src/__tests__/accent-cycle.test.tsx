@@ -1,19 +1,20 @@
 // Accent cycle (user, 2026-12-07): the ONLY animation left in AutoDS,
 // fixed always-on — no settings, no parts, no scope. AccentCycle
-// assigns each accent host a random slot and runs the slow living
-// cycle (first landing ~15s or later, never before ~10s). A stale
-// localStorage animation dict must not change anything, because
-// nothing reads it any more.
+// assigns each accent host a random slot and the marks NEVER move:
+// the old slide-off/gone/land scheduler was removed 2026-12-07
+// with every other animation, and the only motion left is the marks'
+// slow COLOUR drift (CSS hue-rotate, styles.css @keyframes
+// accent-hue). A stale localStorage animation dict must not change
+// anything, because nothing reads it any more.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import { AccentCycle } from '../components/AccentCycle'
 
 beforeEach(() => {
-  // Fake performance too: the scheduler's deadlines run on
-  // performance.now(), so the cycle only advances under fake
-  // timers if the clock is faked as well.
   vi.useFakeTimers({
-    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'],
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   })
 })
 
@@ -24,7 +25,7 @@ afterEach(() => {
 })
 
 describe('accent cycle is fixed always-on (user, 2026-12-07)', () => {
-  it('enrolls hosts with a random slot and cycles leaving → gone → landing → settled', () => {
+  it('enrolls hosts with a random slot and never moves them', () => {
     const host = document.createElement('button')
     host.className = 'btn-primary'
     host.textContent = 'Save'
@@ -34,47 +35,16 @@ describe('accent cycle is fixed always-on (user, 2026-12-07)', () => {
     const slot = host.getAttribute('data-accent-slot')
     expect(slot).not.toBeNull()
     expect(['0', '1', '2', '3']).toContain(slot)
-    // Advance one tick at a time until the expected phase shows —
-    // the settled/gone waits are random (10–30s / 4–12s), so a fixed
-    // jump can land in any phase.
-    const advanceUntil = (cond: () => boolean, maxMs: number) => {
-      let advanced = 0
-      while (!cond() && advanced < maxMs) {
-        vi.advanceTimersByTime(700)
-        advanced += 700
-      }
-      expect(cond()).toBe(true)
+    // 60s of ticks: no phase class ever appears and the slot never
+    // re-rolls — the marks sit still; only their colour cycles (CSS).
+    for (let i = 0; i < 60; i++) {
+      vi.advanceTimersByTime(1000)
+      expect(host.classList.contains('accent-leaving')).toBe(false)
+      expect(host.classList.contains('accent-gone')).toBe(false)
+      expect(host.classList.contains('accent-landing')).toBe(false)
+      expect(host.getAttribute('data-accent-slot')).toBe(slot)
     }
-    // First settled wait is 10–30s (slow by order), then it slides off.
-    advanceUntil(() => host.classList.contains('accent-leaving'), 40000)
-    // Slide-off takes 1.3s; then the mark is gone.
-    vi.advanceTimersByTime(2000)
-    expect(host.classList.contains('accent-leaving')).toBe(false)
-    expect(host.classList.contains('accent-gone')).toBe(true)
-    // Gone 4–12s; then a new mark lands (at a valid slot).
-    advanceUntil(() => host.classList.contains('accent-landing'), 20000)
-    expect(host.classList.contains('accent-gone')).toBe(false)
-    expect(['0', '1', '2', '3']).toContain(host.getAttribute('data-accent-slot'))
-    // Landing takes 0.9s; then it settles again, mark visible.
-    vi.advanceTimersByTime(1500)
-    expect(host.classList.contains('accent-landing')).toBe(false)
-    expect(host.classList.contains('accent-gone')).toBe(false)
-    expect(host.classList.contains('accent-leaving')).toBe(false)
-    unmount()
-  })
-
-  it('the first landing never happens before ~10s (slow and subtle)', () => {
-    const host = document.createElement('button')
-    host.className = 'btn-primary'
-    document.body.appendChild(host)
-    const { unmount } = render(<AccentCycle season="autumn" />)
-    // 10s of ticks: the first settled wait alone is 10–30s, so no
-    // host can have left, let alone landed, yet.
-    vi.advanceTimersByTime(10000)
-    expect(host.classList.contains('accent-leaving')).toBe(false)
-    expect(host.classList.contains('accent-gone')).toBe(false)
-    expect(host.classList.contains('accent-landing')).toBe(false)
-    expect(host.getAttribute('data-accent-slot')).not.toBeNull()
+    expect(document.querySelectorAll('.accent-leaving, .accent-gone, .accent-landing').length).toBe(0)
     unmount()
   })
 
@@ -128,14 +98,31 @@ describe('accent cycle is fixed always-on (user, 2026-12-07)', () => {
     host.className = 'btn-primary'
     document.body.appendChild(host)
     const { unmount } = render(<AccentCycle season="autumn" />)
-    // Slots are assigned and the cycle runs despite the stored OFFs.
+    // Slots are assigned despite the stored OFFs, and nothing ever moves.
     expect(host.getAttribute('data-accent-slot')).not.toBeNull()
-    let lived = false
-    for (let i = 0; i < 60 && !lived; i++) {
-      vi.advanceTimersByTime(1000)
-      lived = document.querySelectorAll('.accent-leaving, .accent-gone, .accent-landing').length > 0
-    }
-    expect(lived).toBe(true)
+    vi.advanceTimersByTime(60000)
+    expect(document.querySelectorAll('.accent-leaving, .accent-gone, .accent-landing').length).toBe(0)
     unmount()
+  })
+
+  it('the only accent animation in CSS is the colour-only hue cycle', () => {
+    const css = readFileSync(join(process.cwd(), 'src/styles.css'), 'utf8')
+    expect(css).toContain('@keyframes accent-hue')
+    expect(css).toContain('animation: accent-hue 24s ease-in-out infinite alternate;')
+    for (const gone of [
+      'accent-slide-off',
+      'accent-land',
+      'accent-leaving',
+      'accent-gone',
+      'accent-landing',
+    ]) {
+      expect(css, `${gone} must be gone`).not.toContain(gone)
+    }
+    // No other keyframes survive anywhere in the frontend CSS.
+    const keyframes = [...css.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g)].map((m) => m[1])
+    expect(keyframes).toEqual(['accent-hue'])
+    const loginCss = readFileSync(join(process.cwd(), 'src/login.css'), 'utf8')
+    expect(loginCss).not.toContain('@keyframes')
+    expect(loginCss).not.toContain('animation:')
   })
 })
