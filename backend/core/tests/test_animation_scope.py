@@ -30,7 +30,8 @@ ensure_test_env()
 from django.test import TestCase
 
 from core.models import AdminPreference, SiteSettings
-from core.models_generated import AdminRoles, Roles
+from core.models_generated import AdminRoles, RolePermissions, Roles
+from core.rate_limit import reset_rate_limits
 from core.services_new import ANIMATION_PART_IDS, DEFAULT_ANIMATION_PARTS
 
 ALL_PARTS = dict(DEFAULT_ANIMATION_PARTS)
@@ -59,6 +60,9 @@ class AnimationScopeTests(TestCase):
         AdminRoles.objects.create(admin_id=cls.viewer, role_id=role)
 
     def setUp(self):
+        # The global in-memory IP/user throttle (60/min) is shared across
+        # test cases; reset it so each test starts with a fresh budget.
+        reset_rate_limits()
         self.boss_client = auth_client("anim_boss")
         self.viewer_client = auth_client("anim_viewer")
 
@@ -260,3 +264,78 @@ class AnimationScopeTests(TestCase):
         data = self._get().json()
         self.assertEqual(data["animation_scope"], "global")
         self.assertFalse(data["animation_parts"]["sway"])
+
+
+class InstallerAdminNoRoleTests(TestCase):
+    """An admin created the way the installer creates one — username /
+    email / password only, NO roles at all — must not be able to change
+    the global scope, and a parts PUT must not move the shared global
+    store (2026-12-07: this was the live bug — everything ON and
+    unchangeable in global mode)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.bare = make_admin("anim_bare")
+
+    def setUp(self):
+        # Same shared-throttle reset as AnimationScopeTests above.
+        reset_rate_limits()
+        self.bare_client = auth_client("anim_bare")
+
+    def _get(self, client=None):
+        return (client or self.bare_client).get(
+            "/api/v1/users/me/preferences")
+
+    def _put(self, client=None, **extra):
+        return (client or self.bare_client).put(
+            "/api/v1/users/me/preferences", _payload(**extra),
+            content_type="application/json")
+
+    def _site(self):
+        site, _ = SiteSettings.objects.get_or_create(id=1, defaults={})
+        return site
+
+    def test_roleless_admin_scope_change_403(self):
+        denied = self._put(animation_scope="per_admin")
+        self.assertEqual(denied.status_code, 403, denied.content)
+        self.assertEqual(self._get().json()["animation_scope"], "global")
+
+    def test_roleless_admin_parts_put_leaves_global_store_untouched(self):
+        put = self._put(animation_parts={"sway": False})
+        self.assertEqual(put.status_code, 200, put.content)
+        # The PUT was accepted but routed to the invisible own row.
+        self.assertNotIn("sway", self._site().animation_parts_global)
+        # GET in global mode still shows the shared all-ON set.
+        self.assertTrue(put.json()["animation_parts"]["sway"])
+        self.assertTrue(self._get().json()["animation_parts"]["sway"])
+        pref = AdminPreference.objects.get(admin=self.bare)
+        self.assertFalse(pref.animation_parts["sway"])
+
+
+class SeedSuperAdminMigrationTests(TestCase):
+    """Migration 0030: a fresh DB gets the super_admin role with every
+    permission code, and the first admin holds the role when no admin
+    holds it yet."""
+
+    def test_seed_assigns_super_admin_to_first_admin(self):
+        import importlib
+
+        from django.apps import apps
+
+        first = make_admin("anim_first")
+        second = make_admin("anim_second")
+        mod = importlib.import_module("core.migrations.0030_seed_super_admin")
+        mod.seed(apps, None)
+        role = Roles.objects.get(code="super_admin")
+        granted = set(RolePermissions.objects.filter(
+            role_id=role).values_list("permission_id__code", flat=True))
+        for code in mod.PERMISSION_CODES:
+            self.assertIn(code, granted)
+        self.assertTrue(
+            AdminRoles.objects.filter(admin_id=first, role_id=role).exists())
+        self.assertFalse(
+            AdminRoles.objects.filter(admin_id=second, role_id=role).exists())
+        # Idempotent: a second run changes nothing.
+        mod.seed(apps, None)
+        self.assertEqual(
+            AdminRoles.objects.filter(admin_id=first, role_id=role).count(), 1)

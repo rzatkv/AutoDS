@@ -43,6 +43,9 @@ x-backend-env: &backend-env
   # Redis with auth (REDIS_PASSWORD is URL-embedded — keep it URL-safe).
   AUTODS_REDIS_URL: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379/0"
   PYTHONUNBUFFERED: "1"
+  # Demo mode OFF: the backend must never fabricate usage/traffic rows
+  # for unconfigured integrations in production (fresh install = empty).
+  AUTODS_DEMO_MODE: "0"
   PYTHONDONTWRITEBYTECODE: "1"
 
 services:
@@ -281,6 +284,10 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_BASE: /
+        # Real API in production: without this the built bundle calls
+        # the frontend mock (api.ts defaults VITE_USE_MOCK to mock ON),
+        # so a fresh install shows demo services instead of empty data.
+        VITE_USE_MOCK: "false"
     image: autods-frontend:local
     container_name: autods-nginx
     restart: unless-stopped

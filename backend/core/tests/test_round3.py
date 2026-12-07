@@ -25,7 +25,7 @@ from core.tests.helpers import (
 
 ensure_test_env()
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from core.crypto import encrypt
@@ -527,6 +527,7 @@ class DeviceTests(BaseRound3):
         self.assertEqual(gone.status_code, 200, gone.content)
         self.assertEqual(self.client.get(url).json()["shells"], [])
 
+    @override_settings(DEMO_MODE=True)
     def test_nfsen_consumed_mock_filters(self):
         resp = self.client.get("/api/v1/nfsen/consumed")
         self.assertEqual(resp.status_code, 200, resp.content)
@@ -552,6 +553,14 @@ class DeviceTests(BaseRound3):
             [])
         bad = self.client.get("/api/v1/nfsen/consumed?ip=not-an-ip")
         self.assertEqual(bad.status_code, 400, bad.content)
+
+    def test_nfsen_consumed_empty_in_production(self):
+        # Production (DEMO_MODE off, the default): no fabricated flows.
+        resp = self.client.get("/api/v1/nfsen/consumed")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        self.assertEqual(body["source"], "nfdump-ssh")
+        self.assertEqual(body["rows"], [])
 
 
 # ------------------------------------------------------------------ services --
@@ -1143,6 +1152,7 @@ class NfsenPullTests(BaseRound3):
         self.assertTrue(TrafficAlerts.objects.filter(
             service_id=self.pull_service, threshold_percent=100).exists())
 
+    @override_settings(DEMO_MODE=True)
     def test_celery_tasks_and_command_run_on_demand(self):
         from core.tasks import nfsen_pull as pull_task
         from core.tasks import webhook_push_usage as push_task

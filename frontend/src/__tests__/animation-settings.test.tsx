@@ -137,6 +137,30 @@ describe('animation scope switch (user, 2026-12-06)', () => {
     expect(sway.checked).toBe(false)
     expect(JSON.parse(window.localStorage.getItem('autods.animation.parts') || '{}').sway).toBe(false)
   })
+
+  it('admin with no login-time role but server super_admin: toggles enabled in global mode', async () => {
+    // 2026-12-07: the real login response carries no role, so the
+    // stored user has no role at all — the lock must follow the
+    // server's /auth/me roles, not localStorage.
+    setMockCurrentMe(['super_admin'], ['settings.manage'])
+    window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'demo@autods.local' }))
+    await openAnimationsTab()
+    await waitFor(() => expect((screen.getByTestId('animation-sway') as HTMLInputElement).disabled).toBe(false))
+    expect(screen.queryByTestId('animation-global-note')).toBeNull()
+    const sway = screen.getByTestId('animation-sway') as HTMLInputElement
+    fireEvent.click(sway)
+    expect(sway.checked).toBe(false)
+  })
+
+  it('stale localStorage super_admin role does not unlock when the server says otherwise', async () => {
+    setMockCurrentMe([], [])
+    window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+    await openAnimationsTab()
+    await waitFor(() => expect(screen.getByTestId('animation-global-note')).toBeInTheDocument())
+    for (const part of ANIMATION_PARTS) {
+      expect((screen.getByTestId(`animation-${part}`) as HTMLInputElement).disabled).toBe(true)
+    }
+  })
 })
 
 describe('accents / accentCycle matrix (WeatherBackground split, 2026-12-06)', () => {

@@ -21,6 +21,13 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 ARG VITE_BASE=/
+# Production must NOT serve the canned demo data: api.ts uses the mock
+# backend unless VITE_USE_MOCK is exactly 'false' at build time, and
+# the Docker build never set it — so a fresh Docker install showed 6
+# demo services / 1024 GiB quota from mockData.ts instead of the real
+# (empty) API. The gh-pages demo build leaves this unset on purpose
+# (mock ON there); only the Docker production build sets it false.
+ARG VITE_USE_MOCK=false
 RUN npx tsc -b && npx vite build
 
 FROM nginx:1.27.5-alpine

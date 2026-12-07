@@ -144,6 +144,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [animationParts, setAnimationPartsState] = useState<AnimationParts>(() =>
     resolveAnimationParts(getStoredAnimationScope(), getStoredGlobalAnimationParts(), getStoredAnimationParts()))
   const [animationScope, setAnimationScopeState] = useState<AnimationScope>(getStoredAnimationScope)
+  // Server roles/permissions of the current admin (GET /auth/me) — the
+  // animation lock must follow these, not the login-time user.role
+  // (see loadMeRoles below).
+  const [meRoles, setMeRoles] = useState<string[]>([])
+  const [mePermissions, setMePermissions] = useState<string[]>([])
   const [route, setRoute] = useState<Route>(routeFromHash)
   const [authenticated, setAuthenticated] = useState<boolean>(() => initialSession().authenticated)
   const [user, setUser] = useState<LoggedInUser | null>(() => initialSession().user)
@@ -235,6 +240,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAnimationScopeState(scope)
     setAnimationPartsState(resolveAnimationParts(scope, getStoredGlobalAnimationParts(), getStoredAnimationParts()))
   }, [])
+  // Pull the current admin's roles/permissions from the server (GET
+  // /auth/me). Used on mount, after sign-in, and after a scope flip —
+  // same moments as loadAnimationSettings. In demo/mock mode the mock
+  // answers roles ['super_admin'], so the demo admin stays unlocked.
+  const loadMeRoles = useCallback(async () => {
+    try {
+      const { data } = await apiGet<{ roles?: unknown; permissions?: unknown }>('/auth/me')
+      const roles = Array.isArray(data?.roles) ? data.roles.filter((r): r is string => typeof r === 'string') : []
+      const perms = Array.isArray(data?.permissions) ? data.permissions.filter((p): p is string => typeof p === 'string') : []
+      setMeRoles(roles)
+      setMePermissions(perms)
+    } catch {
+      // Fail closed: keep the previous roles (possibly none), so the
+      // animation toggles stay locked rather than wrongly editable.
+    }
+  }, [])
   // Re-apply the resolved theme on mount / when it changes — DOM only.
   // This MUST NOT persist the resolved value (see applyResolvedTheme):
   // the old applyTheme() call here overwrote a stored 'auto' mode with
@@ -253,14 +274,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (system) setCalendarSystemState(system)
       })
       void loadAnimationSettings()
+      void loadMeRoles()
     }
-  }, [loadAnimationSettings])
+  }, [loadAnimationSettings, loadMeRoles])
 
   useEffect(() => {
     const onHash = () => setRoute(routeFromHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+
+  // Animation edit right (2026-12-07): settings.manage holders edit the
+  // shared set in global mode; everyone else sees locked toggles + note.
+  const canManageAnimation = meRoles.includes('super_admin') || mePermissions.includes('settings.manage')
 
   const value = useMemo<AppState>(() => ({
     lang,
@@ -286,6 +312,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (system) setCalendarSystemState(system)
       })
       void loadAnimationSettings()
+      void loadMeRoles()
     },
     signOut: () => {
       clearToken()
@@ -293,6 +320,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.localStorage.removeItem(SSO_SERVICE_KEY)
       setSsoService(null)
       setUser(null)
+      setMeRoles([])
+      setMePermissions([])
       setAuthenticated(false)
       window.location.hash = '/login'
       setRoute('login')
@@ -320,13 +349,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // resolve runs immediately).
       void saveAnimationScope(scope).then(() => loadAnimationSettings())
     },
-    // Locked when the scope is global and the current user is not an
-    // admin (login role admin/super_admin; the demo user is
-    // super_admin). A locked user sees the toggles disabled + the
-    // global note; an admin in global mode edits the shared set.
-    isAnimationLocked: animationScope === 'global' && user?.role !== 'admin' && user?.role !== 'super_admin',
-    canEditAnimationParts: !(animationScope === 'global' && user?.role !== 'admin' && user?.role !== 'super_admin'),
-  }), [lang, setLangAndSyncMock, langVersion, theme, route, authenticated, user, ssoService, calendarSystem, animationParts, animationScope, loadAnimationSettings])
+    // Locked when the scope is global and the current admin may not
+    // manage settings. The gate follows the SERVER's roles/permissions
+    // (GET /auth/me via loadMeRoles) — NOT the login-time user.role
+    // from localStorage: the real login response carries no role, so
+    // user.role is undefined and the toggles locked for everyone,
+    // super admin included. Same gate as the backend: settings.manage,
+    // with super_admin implying every permission (see usePermissions).
+    isAnimationLocked: animationScope === 'global' && !canManageAnimation,
+    canEditAnimationParts: !(animationScope === 'global' && !canManageAnimation),
+  }), [lang, setLangAndSyncMock, langVersion, theme, route, authenticated, user, ssoService, calendarSystem, animationParts, animationScope, loadAnimationSettings, meRoles, mePermissions, loadMeRoles, canManageAnimation])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

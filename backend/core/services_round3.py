@@ -21,6 +21,7 @@ import time
 import uuid
 from datetime import timedelta, timezone as dt_timezone
 
+from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 
@@ -682,9 +683,13 @@ def action_shell_update(row, data):
 
 def nfsen_consumed(filters=None):
     """All consumed traffic from NfSen, filterable by interface, single IP
-    and IP range. MOCK: the live NfSen integration is mock today, so rows
-    are derived deterministically from the services' recorded consumption
-    and IP ranges, and the response is marked {"source": "mock"}."""
+    and IP range. MOCK (demo mode only): the live NfSen integration is mock
+    today, so rows are derived deterministically from the services' recorded
+    consumption and IP ranges, and the response is marked {"source": "mock"}.
+    In production the flow counts come only from a real nfdump read — until
+    that exists the endpoint returns no rows instead of fabricated ones."""
+    if not settings.DEMO_MODE:
+        return {"source": "nfdump-ssh", "rows": []}
     filters = filters or {}
     interface = (filters.get("interface") or "").strip()
     ip = (filters.get("ip") or "").strip()
@@ -1640,10 +1645,10 @@ def run_nfsen_pull_if_due(force=False, now=None):
     # Core spec (2026-12-01) beat wiring: the REAL puller
     # (pull_nfsen_for_all_services — nfdump over SSH, with the quota
     # trigger wired in) runs when a real NfSen server is configured
-    # AND paramiko is available; otherwise the existing mock cycle
-    # runs and says so plainly — the demo keeps showing mock numbers
-    # clearly marked as mock, and no shell is ever executed on the
-    # mock path.
+    # AND paramiko is available. Otherwise the mock cycle runs ONLY
+    # under DEMO_MODE — in production (fresh install, NfSen not yet
+    # configured) the pull is skipped and nothing is fabricated, so a
+    # production DB never fills with simulated usage rows.
     available, reason = _real_pull_available()
     if available:
         from core.services_services import pull_nfsen_for_all_services
@@ -1651,6 +1656,12 @@ def run_nfsen_pull_if_due(force=False, now=None):
         result = pull_nfsen_for_all_services(now=now)
         result["due"] = True
         return result
+    if not settings.DEMO_MODE:
+        log_system("info", "beat",
+                   "NfSen pull skipped (not configured): " + reason,
+                   {"source": "unconfigured"})
+        return {"due": True, "skipped": True, "source": "unconfigured",
+                "real_pull_unavailable_reason": reason}
     result = nfsen_pull_cycle(now=now)
     result["due"] = True
     result["real_pull_unavailable_reason"] = reason

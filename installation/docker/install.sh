@@ -777,6 +777,30 @@ else:
     a.set_password(password)
     a.save()
     print("admin created:", email)
+# The first admin must be a FULL super admin. Without a role the account
+# has no permissions at all (settings.manage included), so in the default
+# global animation scope nobody could ever edit the shared settings.
+# Idempotent: safe when the admin already existed or the role exists.
+# (Existing installs are healed by migration 0030 instead — Step 7 is
+# skipped on --repair, so this snippet only covers fresh installs.)
+from core.models_generated import AdminRoles, Permissions, RolePermissions, Roles
+role, _ = Roles.objects.get_or_create(code="super_admin", defaults={"name_en": "Super Admin", "name_fa": "مدیر ارشد"})
+for code in ("settings.manage", "services.read", "services.write",
+             "policies.read", "policies.write",
+             "usage.read", "usage.write", "usage.push",
+             "nfsen.read", "nfsen.write",
+             "templates.read", "templates.write", "templates.execute",
+             "templates.dry_run", "templates.approve",
+             "admins.manage", "admins.create", "admins.update", "admins.delete",
+             "roles.read", "roles.write",
+             "audit.read", "reports.read", "sessions.manage"):
+    perm, _ = Permissions.objects.get_or_create(code=code, defaults={"description": code})
+    RolePermissions.objects.get_or_create(role_id=role, permission_id=perm)
+for perm in Permissions.objects.all():
+    RolePermissions.objects.get_or_create(role_id=role, permission_id=perm)
+admin = Admin.objects.get(email=email)
+AdminRoles.objects.get_or_create(admin_id=admin, role_id=role)
+print("admin is super_admin:", email)
 PYEOF
     info "Admin step done (existing admin kept, new admin created only when missing)."
 fi
