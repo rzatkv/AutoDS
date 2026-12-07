@@ -203,7 +203,6 @@ input, button, select, textarea {
   flex-shrink: 0;
 }
 .status-active { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.4); color: var(--success); }
-.status-active .pulse-dot { animation: pulseDot 1.6s ease-in-out infinite; }
 .status-inactive { background: var(--surface-2); color: var(--muted); }
 .status-expired { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.4); color: var(--danger); }
 .status-revoked { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.4); color: var(--warning); }
@@ -333,20 +332,10 @@ input, button, select, textarea {
   .theme-animating, .theme-animating * { transition: none !important; }
 }
 
-@keyframes pulseDot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.75); }
-}
-
-@keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
 .skeleton {
   border-radius: 12px;
   background: linear-gradient(90deg, var(--surface-2) 25%, var(--border) 50%, var(--surface-2) 75%);
   background-size: 200% 100%;
-  animation: shimmer 1.4s ease-in-out infinite;
 }
 
 @media (max-width: 767px) {

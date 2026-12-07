@@ -761,6 +761,7 @@ class UsageTests(BaseRound3):
         self.assertEqual(len(resp.json()["purchase_log"]), 1)
         self.assertNotIn("shaped", resp.text)
 
+    @override_settings(DEMO_MODE=True)
     def test_shape_check_applies_once(self):
         url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
         first = self.client.post(url, {"policy": "POLICY-1", "direction": "output"},
@@ -784,6 +785,16 @@ class UsageTests(BaseRound3):
         logs = self.client.get("/api/v1/actions/log")
         self.assertTrue(any(
             item["action"] == "shape" for item in logs.json()["items"]))
+
+    def test_shape_check_unavailable_in_production(self):
+        # DEMO_MODE off (the default): no fake "succeeded" ActionLog
+        # row is written and the endpoint reports 501 (user, 2026-12-07).
+        url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
+        resp = self.client.post(url, {"policy": "POLICY-1", "direction": "output"},
+                                content_type="application/json")
+        self.assertEqual(resp.status_code, 501, resp.content)
+        self.assertFalse(ActionLog.objects.filter(
+            action="shape", service=self.service).exists())
 
     def test_module_logs_categories(self):
         log = ModuleLog.objects.create(

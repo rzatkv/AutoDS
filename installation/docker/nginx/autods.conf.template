@@ -56,6 +56,24 @@ server {
 
     client_max_body_size 1m;
 
+    # Compression — the production JS bundle is a single ~2.1 MB chunk
+    # served on every load (the service worker does not cache bundles),
+    # so gzip it on the wire. These directives apply to responses nginx
+    # serves itself (the SPA files). /api/ and /ws/ responses are
+    # proxied, and nginx only gzips proxied responses when gzip_proxied
+    # is set — deliberately left unset here, so API behaviour is
+    # unchanged. Brotli is NOT enabled: the serving image is the stock
+    # nginx:1.27.5-alpine image (frontend/Dockerfile), which ships no
+    # brotli module; adding it would need a custom nginx build, i.e. a
+    # new dependency — out of scope for this round.
+    # NOTE: setting gzip_types replaces nginx's built-in default
+    # (text/html only), so text/html is listed explicitly.
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_comp_level 6;
+    gzip_types text/html text/plain text/css application/json application/javascript text/javascript text/xml application/xml application/xml+rss image/svg+xml;
+
     root /usr/share/nginx/html;
     index index.html;
 
@@ -78,6 +96,47 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
         proxy_read_timeout 3600s;
+    }
+
+    # Long-lived immutable caching for hashed Vite output ONLY.
+    # Vite emits every content-hashed file under /assets/ with an
+    # 8-char hash before the extension (index-<hash>.js/.css, fonts,
+    # ... — verified against frontend/dist/assets), so a changed file
+    # always gets a new URL and the old one is safe to cache for a
+    # year. Unhashed files (index.html, sw.js, logo.svg, manifest,
+    # icons/) do NOT match and keep default behaviour. /api/ and /ws/
+    # are separate prefix locations and are untouched by this regex.
+    # try_files ... =404: a stale hashed URL must 404, never fall
+    # through to /index.html — a 200 HTML body served under a .js URL
+    # would then be cached for a year.
+    # NOTE: add_header is NOT inherited in nginx — any location that
+    # sets one loses the server-level security headers, so they are
+    # repeated here verbatim.
+    location ~* ^/assets/.*-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|ttf|otf|png|jpg|jpeg|gif|webp|avif|svg|ico|map)$ {
+        try_files $uri =404;
+        add_header Cache-Control "public, immutable, max-age=31536000";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://__DOMAIN__; img-src 'self' data:; style-src 'self' 'unsafe-inline'" always;
+    }
+
+    # index.html must never be cached: it is the entry point the SPA
+    # fallback serves, and a cached copy would pin users to a stale
+    # bundle hash after a deploy. no-cache still allows revalidation
+    # (ETag/Last-Modified) — it just forces a check on every load.
+    # Exact match (=) wins over the regex above and over location /,
+    # including for the internal redirect from try_files, so fallback
+    # responses get no-cache too. Security headers repeated for the
+    # same add_header-inheritance reason as above.
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://__DOMAIN__; img-src 'self' data:; style-src 'self' 'unsafe-inline'" always;
     }
 
     location / {

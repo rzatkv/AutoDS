@@ -604,6 +604,7 @@ def whmcs_service_shape_apply(request, service_id: int):
             raise AutoDSApiError(400, "body must be a JSON object")
         from core.models_generated import Services
         from core.services_round3 import (
+            ServicesError,
             shape_apply,
             shape_policy_for_bandwidth,
         )
@@ -626,7 +627,12 @@ def whmcs_service_shape_apply(request, service_id: int):
             if direction not in ("input", "output"):
                 raise AutoDSApiError(
                     400, 'direction must be "input" or "output"')
-        return JsonResponse(shape_apply(svc, policy, direction))
+        try:
+            return JsonResponse(shape_apply(svc, policy, direction))
+        except ServicesError as exc:
+            # Production gate: the mock shape store runs in demo mode
+            # only; surface its 501 instead of a bare 500.
+            raise AutoDSApiError(exc.status, exc.message)
     except AutoDSApiError as e:
         from api_security.whmcs_verify import api_error_response
 

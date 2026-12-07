@@ -16,6 +16,10 @@
 #     then the full HTTPS vhost)
 #   - First admin account created automatically via manage.py shell
 #   - systemd unit autods-docker.service starts the whole stack
+#   - After every build, dangling images + build cache are pruned and
+#     stale autods-backend/autods-frontend images no running container
+#     uses are removed (volumes are never touched; the stack is never
+#     stopped for cleanup)
 #   - The script fetches the code itself (git clone of the GitHub repo)
 #     when the project files are not already on this machine, so the
 #     quick-install command works from ANY directory:
@@ -247,6 +251,63 @@ wait_healthy() {
 # container_running NAME - 0 when the container exists and is running.
 container_running() {
     [ "$(docker inspect --format '{{.State.Running}}' "$1" 2>/dev/null || echo false)" = "true" ]
+}
+
+# docker_cleanup_step - reclaim disk from stale Docker images and build
+# cache left by previous builds. Runs right after 'docker compose build'
+# in step 4, in both fresh installs and --repair (step 4 is shared by
+# both paths), so it can never run before the build.
+#
+# SAFETY (hard rules, do not relax):
+#   - NEVER touches volumes: no 'docker volume prune', no
+#     'docker system prune --volumes', nothing that deletes data.
+#   - NEVER removes an image a running container uses: 'docker image
+#     prune' only removes dangling images no container references, and
+#     the explicit stale-image loop below skips every image ID a
+#     running container references (docker ps + docker inspect) and
+#     every image the fresh build just tagged. 'docker rmi' without
+#     -f additionally refuses an image any container (even stopped)
+#     still references.
+#   - NEVER stops the stack for cleanup.
+# Failure-tolerant: any prune/rmi failure only warns and the install
+# continues (a full disk is the operator's problem to fix by hand, not
+# a reason to fail an otherwise good install).
+docker_cleanup_step() {
+    step "Step 4b/10 - Docker cleanup (dangling images + build cache; volumes untouched)"
+    if [ "$DRY_RUN" = "1" ]; then
+        info "Would run: docker system df  (disk usage before cleanup)"
+        info "Would run: docker image prune -f  (dangling images only, never images a container uses)"
+        info "Would run: docker builder prune -f  (build cache only)"
+        info "Would remove previous autods-backend / autods-frontend images that no running container references (checked via 'docker ps' + 'docker inspect'; the freshly built autods-backend:local / autods-frontend:local images are always kept)."
+        info "Would run: docker system df  (disk usage after cleanup)"
+        return 0
+    fi
+    info "Docker disk usage before cleanup:"
+    docker system df 2>/dev/null || warn "Could not read 'docker system df' output (continuing)."
+    local prune_out=""
+    prune_out="$(docker image prune -f 2>&1)" || warn "docker image prune failed (continuing; stale images were not reclaimed)."
+    [ -n "$prune_out" ] && printf '%s\n' "$prune_out" | sed 's/^/    /'
+    prune_out="$(docker builder prune -f 2>&1)" || warn "docker builder prune failed (continuing; build cache was not reclaimed)."
+    [ -n "$prune_out" ] && printf '%s\n' "$prune_out" | sed 's/^/    /'
+    # Previous tagged images of THIS project only: the two images
+    # docker-compose.production.yml builds, autods-backend:local (api /
+    # worker / beat / migrate) and autods-frontend:local (nginx).
+    # An image is removed only when no running container references it
+    # AND it is not the image the fresh build just tagged. Image IDs
+    # are compared as 12-char short IDs ('docker images' prints short
+    # IDs; 'docker inspect' prints full sha256: IDs), so both sides
+    # are normalised the same way before comparing.
+    local in_use="" current="" img=""
+    in_use="$(docker ps -q 2>/dev/null | xargs -r docker inspect --format '{{.Image}}' 2>/dev/null | sed 's/^sha256://' | cut -c1-12 | sort -u | tr '\n' ' ' || true)"
+    current="$(docker images -q 'autods-backend:local' 'autods-frontend:local' 2>/dev/null | sed 's/^sha256://' | cut -c1-12 | sort -u | tr '\n' ' ' || true)"
+    for img in $(docker images --format '{{.ID}} {{.Repository}}' 2>/dev/null | awk '$2 == "autods-backend" || $2 == "autods-frontend" { print $1 }' | sed 's/^sha256://' | cut -c1-12 | sort -u || true); do
+        case " $in_use " in *" $img "*) info "Keeping image $img: a running container still uses it."; continue ;; esac
+        case " $current " in *" $img "*) continue ;; esac
+        info "Removing stale project image $img (not referenced by any running container)."
+        docker rmi "$img" >/dev/null 2>&1 || warn "Could not remove image $img (continuing)."
+    done
+    info "Docker disk usage after cleanup:"
+    docker system df 2>/dev/null || warn "Could not read 'docker system df' output (continuing)."
 }
 
 # ---------------------------------------------------------------------------
@@ -648,7 +709,8 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 4 - Build images, start the data plane (db + redis), wait healthy
+# Step 4 - Build images, clean up stale images/cache (step 4b), start the
+# data plane (db + redis), wait healthy
 # ---------------------------------------------------------------------------
 step "Step 4/10 - Build images, start db + redis"
 
@@ -684,6 +746,7 @@ EOF
 if [ "$DRY_RUN" = "1" ]; then
     info "Would write the bootstrap nginx conf to $RENDERED_CONF (HTTP-only: ACME challenge only, everything else 503)."
     info "Would run: docker compose -f docker-compose.production.yml build"
+    docker_cleanup_step
     info "Would run: docker compose -f docker-compose.production.yml up -d db redis"
     info "Would wait up to 120s for autods-db and autods-redis to become healthy (docker inspect)."
 else
@@ -695,6 +758,10 @@ else
     fi
     run docker compose -f docker-compose.production.yml build \
         || die "Step 4 failed: 'docker compose build' did not succeed. Check the build output above."
+    # Reclaim disk from the previous build's images/cache right after
+    # the fresh build (step 4b). Never before the build, never by
+    # stopping the stack.
+    docker_cleanup_step
     run docker compose -f docker-compose.production.yml up -d db redis \
         || die "Step 4 failed: 'docker compose up -d db redis' did not succeed."
     wait_healthy autods-db 120 "Step 4 (db)"

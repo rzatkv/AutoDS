@@ -26,7 +26,7 @@ from core.tests.helpers import (
 
 ensure_test_env()
 
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.core.cache import cache
 
 from core.crypto import encrypt
@@ -141,6 +141,7 @@ class WhmcsModuleEndpointsTests(TestCase):
         self.assertEqual(resp.status_code, 401, resp.content)
 
     # -- shape-apply ---------------------------------------------------
+    @override_settings(DEMO_MODE=True)
     def test_shape_apply_module_fields_applies_once(self):
         url = "/api/v1/whmcs/services/840001/shape-apply"
         first = self._post(url, {"bandwidth_mbps": 10, "type": "output"})
@@ -157,6 +158,7 @@ class WhmcsModuleEndpointsTests(TestCase):
         self.assertEqual(second.json()["configured"], True)
         self.assertEqual(second.json()["applied"], False)
 
+    @override_settings(DEMO_MODE=True)
     def test_shape_apply_panel_fields(self):
         resp = self._post("/api/v1/whmcs/services/840001/shape-apply",
                           {"policy": "POLICY-9", "direction": "input"})
@@ -165,6 +167,7 @@ class WhmcsModuleEndpointsTests(TestCase):
         self.assertEqual(resp.json()["direction"], "input")
         self.assertEqual(resp.json()["applied"], True)
 
+    @override_settings(DEMO_MODE=True)
     def test_shape_apply_validation_and_404(self):
         url = "/api/v1/whmcs/services/840001/shape-apply"
         bad = self._post(url, {"bandwidth_mbps": 10, "type": "sideways"})
@@ -259,6 +262,7 @@ class WhmcsModuleEndpointsTests(TestCase):
         self.assertEqual(resp.json()["points"], [])
 
     # -- shape-check: module HMAC + fields ------------------------------
+    @override_settings(DEMO_MODE=True)
     def test_shape_check_module_hmac_and_fields(self):
         check = self._post("/api/v1/whmcs/services/840001/shape-check",
                            {"bandwidth_mbps": 25, "type": "input"})
@@ -275,6 +279,7 @@ class WhmcsModuleEndpointsTests(TestCase):
         self.assertEqual(apply_resp.json()["configured"], True)
         self.assertEqual(apply_resp.json()["applied"], False)
 
+    @override_settings(DEMO_MODE=True)
     def test_shape_check_panel_session_still_works(self):
         admin_client = auth_client("epadmin")
         url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
@@ -283,3 +288,12 @@ class WhmcsModuleEndpointsTests(TestCase):
             content_type="application/json")
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertEqual(resp.json()["applied"], True)
+
+    def test_shape_apply_unavailable_in_production(self):
+        # DEMO_MODE off (the default): the WHMCS module gets a 501,
+        # not a fake "applied" row (user, 2026-12-07).
+        resp = self._post("/api/v1/whmcs/services/840001/shape-apply",
+                          {"bandwidth_mbps": 10, "type": "output"})
+        self.assertEqual(resp.status_code, 501, resp.content)
+        self.assertFalse(ActionLog.objects.filter(
+            action="shape", service=self.service).exists())

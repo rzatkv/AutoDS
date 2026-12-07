@@ -9,6 +9,7 @@ notifications, outbox_events and system_logs. No schema change is made.
 import json
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 
 from core.models_generated import Notifications, Settings
@@ -433,7 +434,11 @@ def _record_sent_delivery(event, payload):
 def dispatch_notifications(limit=20):
     """Deliver due notifications: email-channel events go out over the
     configured SMTP server when one exists (see _deliver_email_event);
-    everything else is Mock delivery (log only). Handles lease recovery."""
+    everything else is Mock delivery (log only) — DEMO MODE ONLY. In
+    production an event with no real delivery channel stays pending
+    (retried in an hour) instead of being marked "sent" without
+    anything being delivered (user, 2026-12-07 — demo data on the
+    live site). Handles lease recovery."""
     from core.models_generated import OutboxEvents
     now = timezone.now()
     stale = list(OutboxEvents.objects.filter(
@@ -457,6 +462,25 @@ def dispatch_notifications(limit=20):
         if payload.get("channel_type") == "email" and _deliver_email_event(event, payload):
             _record_sent_delivery(event, payload)
             processed.append(event)
+            continue
+        if not settings.DEMO_MODE:
+            # No real delivery channel for this event (SMS / Telegram /
+            # webhook have no real sender; email has no SMTP): leave it
+            # pending instead of faking a "sent" delivery.
+            event.status = "pending"
+            event.lease_until = None
+            event.next_attempt_at = now + timedelta(hours=1)
+            event.last_error = "no delivery channel configured"
+            event.save(update_fields=[
+                "status", "lease_until", "next_attempt_at", "last_error"])
+            log_system(
+                "warn", "notifier",
+                "notification delivery skipped (no delivery channel configured)",
+                {"event_id": event.id,
+                 "channel_type": payload.get("channel_type"),
+                 "recipient": payload.get("recipient"),
+                 "real_delivery": False},
+            )
             continue
         log_system(
             "info", "notifier",

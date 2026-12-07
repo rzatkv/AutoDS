@@ -111,7 +111,7 @@ def collect_usage(service, source, buckets, admin=None):
         object_id=str(service.id),
         after={"created": created, "updated": updated, "source_id": int(source.id)},
     )
-    log_system("info", "collector", "mock usage collected", {
+    log_system("info", "collector", "usage collected", {
         "service_id": int(service.id), "created": created,
         "updated": updated, "sampling_rate": sampling,
     })
@@ -346,9 +346,9 @@ def _create_notifications(service, alert, threshold, admin=None):
         )
     log_system(
         "warn" if severity != "info" else "info", "notifier",
-        "mock alert delivery (no email/SMS sent)",
+        "quota alert recorded (no email/SMS sent)",
         {"service_id": int(service.id), "threshold": threshold,
-         "severity": severity, "channel": "mock", "user_notified": True,
+         "severity": severity, "channel": "mock", "user_notified": False,
          "admin_notified": admins.count(), "alert_id": int(alert.id)},
     )
     Audit(

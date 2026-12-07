@@ -7,6 +7,7 @@ import hashlib
 import uuid
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -833,8 +834,20 @@ def recover_expired_leases(now=None):
 
 
 def dispatch_due(limit=20):
-    """Process due events with a MOCK executor. No device/network I/O."""
+    """Process due events with a MOCK executor. No device/network I/O.
+
+    DEMO MODE ONLY: in production the mock executor must never mark a
+    sandbox execution "succeeded" without contacting any device (user,
+    2026-12-07 — demo data on the live site). Due events stay pending;
+    the real path is template_execute(real=True) over SSH.
+    """
     recovered = recover_expired_leases()
+    if not settings.DEMO_MODE:
+        log_system(
+            "info", "worker",
+            "command dispatch skipped (no real device transport configured)",
+            {"source": "unconfigured"})
+        return [], recovered
     now = _now()
     due = list(OutboxEvents.objects.filter(
         aggregate_type="command_execution", status="pending",

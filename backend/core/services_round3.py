@@ -940,7 +940,17 @@ def _shape_record(service, policy, direction):
     """Shared mock store for shape check/apply: if the policy is
     already recorded as configured on the device, report
     already-configured; otherwise record the applied action
-    (ActionLog + module log category "shape") and report applied."""
+    (ActionLog + module log category "shape") and report applied.
+
+    DEMO MODE ONLY: in production there is no real Cisco device
+    check in this round, so a shape check/apply must NOT write a fake
+    "succeeded" ActionLog row (user, 2026-12-07 — demo data on the
+    live site). Production callers get 501 and nothing is written.
+    """
+    if not settings.DEMO_MODE:
+        raise ServicesError(
+            "shape check is not available: no real device check is "
+            "configured", 501)
     if direction not in ("input", "output"):
         raise ServicesError('direction must be "input" or "output"', 400)
     if not (policy or "").strip():
@@ -967,20 +977,18 @@ def _shape_record(service, policy, direction):
 
 
 def shape_check(service, policy, direction):
-    """Mock device check (the real Cisco check is out of scope for this
-    round): if the policy is not recorded as configured on the device,
-    record an applied action (ActionLog + module log category "shape")."""
+    """Mock device check, DEMO MODE ONLY (see _shape_record): in
+    production this raises 501 and writes nothing — the real Cisco
+    check is out of scope for this round."""
     return _shape_record(service, policy, direction)
 
 
 def shape_apply(service, policy, direction):
-    """Apply a Shape limit on the device (mock-safe): the same store
-    shape_check reads — if the policy is already recorded as
-    configured, report already-configured; otherwise record the
-    applied action and report applied. The real Cisco SSH apply is
-    out of scope for this round (no real router in this
-    environment); the provision flow (provision_service) is the one
-    that runs router shells."""
+    """Apply a Shape limit on the device, DEMO MODE ONLY (see
+    _shape_record): in production this raises 501 and writes nothing.
+    The real Cisco SSH apply is out of scope for this round (no real
+    router in this environment); the provision flow
+    (provision_service) is the one that runs router shells."""
     return _shape_record(service, policy, direction)
 
 

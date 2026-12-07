@@ -84,7 +84,7 @@ import django
 
 django.setup()
 
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from core.rate_limit import reset_rate_limits
 from django.utils import timezone
 
@@ -688,6 +688,7 @@ class QueueTests(BasePhase3):
             aggregate_type="command_execution"
         ).count(), 1)
 
+    @override_settings(DEMO_MODE=True)
     def test_dispatch_dry_run_and_success(self):
         body = self.execute("P3_DISPATCH")
         processed, recovered = dispatch_due()
@@ -697,6 +698,7 @@ class QueueTests(BasePhase3):
         self.assertEqual(CommandExecutions.objects.get(
             id=body["execution_id"]).status, "succeeded")
 
+    @override_settings(DEMO_MODE=True)
     def test_retry_after_failure(self):
         body = self.execute("P3_RETRY")
         event = queue_get(body["event_id"])
@@ -712,6 +714,7 @@ class QueueTests(BasePhase3):
         dispatch_due()
         self.assertEqual(queue_status(queue_get(event.id)), "success")
 
+    @override_settings(DEMO_MODE=True)
     def test_dead_after_six_failures(self):
         body = self.execute("P3_DEAD")
         event = queue_get(body["event_id"])
@@ -726,6 +729,7 @@ class QueueTests(BasePhase3):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(queue_status(queue_get(event.id)), "pending")
 
+    @override_settings(DEMO_MODE=True)
     def test_crash_recovery_of_stale_lease(self):
         body = self.execute("P3_CRASH")
         event = queue_get(body["event_id"])
@@ -737,12 +741,23 @@ class QueueTests(BasePhase3):
         self.assertEqual(len(processed), 1)
         self.assertEqual(queue_status(queue_get(event.id)), "success")
 
+    @override_settings(DEMO_MODE=True)
     def test_status_filter_and_no_duplicate_dispatch(self):
         self.execute("P3_FILTER")
         dispatch_due()
         dispatch_due()
         self.assertEqual(len(queue_list("success")), 1)
         self.assertEqual(len(queue_list("pending")), 0)
+
+    def test_dispatch_skipped_in_production(self):
+        # DEMO_MODE off (the default): the mock executor must never
+        # mark a sandbox execution "succeeded" (user, 2026-12-07).
+        body = self.execute("P3_PROD")
+        processed, _recovered = dispatch_due()
+        self.assertEqual(processed, [])
+        self.assertEqual(queue_status(queue_get(body["event_id"])), "pending")
+        self.assertEqual(CommandExecutions.objects.get(
+            id=body["execution_id"]).status, "pending")
 
 
 class LogTests(BasePhase3):

@@ -386,6 +386,36 @@ describe('useLiveData hook', () => {
     expect(result.current.live).toBe(true)
   })
 
+  it('never shows mock data when the FIRST fetch fails in real mode', async () => {
+    // Regression (user, 2026-12-07): the dashboard's /usage/summary,
+    // /usage/alerts and /reports/usage have no global real-backend
+    // endpoint (service_id is required), so in a real-mode bundle their
+    // first fetch 400s. The hook used to start with source 'mock' and
+    // only flip on a SUCCESSFUL fetch, so it stayed on the mock ticker
+    // and fed demo data (1024 GiB quota, demo services/alerts) into the
+    // live site forever. Real mode must start as 'api' and keep polling
+    // the API: failed fetches show no data + the error, never the demo.
+    vi.stubEnv('VITE_USE_MOCK', 'false')
+    const fetchMock = vi.fn(async () => {
+      throw new Error('network down')
+    })
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+    const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.current.source).toBe('api')
+    expect(result.current.data).toBeNull()
+    expect(result.current.error).toBe('network down')
+    // Ticks keep polling the API, never the mock simulation: the demo
+    // summary (1024 GiB quota) must never appear, even after 30s.
+    await advance(5000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await advance(25000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(result.current.data).toBeNull()
+    expect(result.current.source).toBe('api')
+  })
+
   it('stops polling after unmount', async () => {
     vi.stubEnv('VITE_USE_MOCK', 'false')
     const fetchMock = vi.fn(async () => ({
@@ -508,3 +538,4 @@ describe('LiveProvider and LiveBadge', () => {
     expect(badge.querySelector('.animate-ping')).toBeNull()
   })
 })
+

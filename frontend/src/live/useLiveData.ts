@@ -14,6 +14,11 @@
 //     advanced the shared state once per interval (7x growth, daily
 //     window sliding 7 days per tick).
 //   - In real-backend mode the hook re-fetches via apiGet every 30s.
+//     A failed first fetch NEVER falls back to the mock simulation:
+//     the source starts as 'api' when VITE_USE_MOCK=false, so the
+//     mock ticker is never subscribed in a real-mode bundle and the
+//     widgets show their empty fallback + retry banner instead of
+//     demo data (user, 2026-12-07).
 //   - PAUSES while the tab is hidden (the central ticker stops; this
 //     hook reports live=false) and the ticker advances exactly once
 //     immediately when the tab becomes visible again, then restarts.
@@ -27,7 +32,7 @@
 //   - When rendered inside a LiveProvider, each successful fetch /
 //     visibility change is reported there so the header badge stays current.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiGet } from '../api'
+import { apiGet, isMockMode } from '../api'
 import { useApp } from '../context'
 import type { Lang } from '../i18n'
 import { getLiveMock, LIVE_TICK_MS, subscribeLiveTick } from './liveMock'
@@ -72,8 +77,20 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
     lang = 'fa'
   }
   const [data, setData] = useState<T | null>(null)
-  // 'mock' until the first successful fetch says otherwise.
-  const [source, setSource] = useState<'mock' | 'api'>('mock')
+  // Demo-data leak (user, 2026-12-07): this used to start as 'mock'
+  // unconditionally and only flipped to 'api' when an apiGet SUCCEEDED.
+  // Any path whose real-backend call FAILS — e.g. the dashboard's
+  // /usage/summary, /usage/alerts and /reports/usage, which the backend
+  // only serves per-service (service_id is required) — never flipped,
+  // so the mock ticker below kept feeding demo data (1024 GiB quota,
+  // demo services/alerts) into a real-mode bundle forever, on every
+  // 5s tick. The build-time flag is the authority, not a fetch result:
+  // in real mode the source starts as 'api' and the mock simulation is
+  // never subscribed, so a failed fetch shows the empty fallback +
+  // retry banner, never demo rows. In mock mode nothing changes.
+  const [source, setSource] = useState<'mock' | 'api'>(() =>
+    isMockMode() ? 'mock' : 'api',
+  )
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [live, setLive] = useState<boolean>(
     () => typeof document === 'undefined' || !document.hidden,
@@ -85,14 +102,17 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
   sourceRef.current = source
 
   // One poll step: mock mode only READS the shared simulation (the central
-  // ticker owns advancing); real mode re-fetches via apiGet.
+  // ticker owns advancing); real mode re-fetches via apiGet. The mock
+  // branch is gated on the build-time flag, not just on the local
+  // source state: in real mode a failed first fetch must never fall
+  // through to the demo simulation (see the source-state note above).
   // Silent on failure by design — old data is kept, next tick retries.
   // An empty path means "nothing selected yet" (detail queries): skip
   // entirely instead of requesting a bogus id-0 URL.
   const fetchTick = useCallback(async () => {
     if (!path) return
     try {
-      if (sourceRef.current === 'mock') {
+      if (isMockMode() && sourceRef.current === 'mock') {
         setData(getLiveMock(path) as T)
         setLastUpdated(new Date())
         setError(null)
@@ -140,10 +160,13 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
 
   // Polling: mock mode subscribes to the single shared ticker and only
   // re-reads on notification; real mode polls apiGet on its own 30s timer.
-  // An empty path (nothing selected) subscribes to nothing.
+  // The mock branch is gated on the build-time flag (see the source-state
+  // note above): a real-mode hook whose first fetch failed must poll the
+  // API, never the demo simulation. An empty path (nothing selected)
+  // subscribes to nothing.
   useEffect(() => {
     if (!path) return undefined
-    if (source === 'mock') {
+    if (isMockMode() && source === 'mock') {
       const onTick = () => {
         setData(getLiveMock(path) as T)
         setLastUpdated(new Date())
