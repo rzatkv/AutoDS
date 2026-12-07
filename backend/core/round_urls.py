@@ -11,6 +11,7 @@ from core import api_views_round as v
 
 urlpatterns = [
     # settings (admin-only, settings.manage)
+    path("settings", v.settings_general, name="round-settings-general"),
     path("settings/email", v.email_settings_get, name="round-email-settings-get"),
     path("settings/email/update", v.email_settings_put, name="round-email-settings-put"),
     path("settings/email/test", v.email_test, name="round-email-test"),

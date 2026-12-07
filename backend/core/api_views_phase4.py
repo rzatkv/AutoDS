@@ -11,6 +11,8 @@ from core.phase3_services import log_system
 from core.phase4_serializers import (
     AlertsReportQuerySerializer,
     CollectSerializer,
+    GlobalReportQuerySerializer,
+    GlobalServiceQuerySerializer,
     ReportQuerySerializer,
     ResetSerializer,
     ServiceQuerySerializer,
@@ -22,6 +24,9 @@ from core.phase4_services import (
     alerts_report,
     collect_usage,
     dashboard,
+    global_alerts,
+    global_usage_report,
+    global_usage_summary,
     notifications_for,
     reset_period,
     series,
@@ -86,9 +91,13 @@ def usage_collect(request):
 def usage_summary_view(request):
     if _admin(request) is None:
         return _auth_error()
-    ser = ServiceQuerySerializer(data=request.query_params)
+    ser = GlobalServiceQuerySerializer(data=request.query_params)
     ser.is_valid(raise_exception=True)
-    service = _service(ser.validated_data["service_id"])
+    service_id = ser.validated_data.get("service_id")
+    if service_id is None:
+        # No service → the dashboard's global aggregate (all live services).
+        return Response(global_usage_summary())
+    service = _service(service_id)
     if service is None:
         return _missing("service")
     return Response(usage_summary(service))
@@ -119,9 +128,13 @@ def usage_series_view(request):
 def usage_alerts_view(request):
     if _admin(request) is None:
         return _auth_error()
-    ser = ServiceQuerySerializer(data=request.query_params)
+    ser = GlobalServiceQuerySerializer(data=request.query_params)
     ser.is_valid(raise_exception=True)
-    service = _service(ser.validated_data["service_id"])
+    service_id = ser.validated_data.get("service_id")
+    if service_id is None:
+        # No service → the dashboard's global aggregate alerts.
+        return Response({"alerts": global_alerts()})
+    service = _service(service_id)
     if service is None:
         return _missing("service")
     return Response({"alerts": alerts_for(service)})
@@ -185,10 +198,21 @@ def usage_reset_view(request):
 def usage_report_view(request):
     if _admin(request) is None:
         return _auth_error()
-    ser = ReportQuerySerializer(data=request.query_params)
+    ser = GlobalReportQuerySerializer(data=request.query_params)
     ser.is_valid(raise_exception=True)
     data = ser.validated_data
-    service = _service(data["service_id"])
+    service_id = data.get("service_id")
+    if service_id is None:
+        # No service → the dashboard's global aggregate series.
+        try:
+            result = global_usage_report(data["granularity"], data["output"],
+                                         data.get("date_from"), data.get("date_to"))
+        except Phase4Error as exc:
+            return _err(exc)
+        if result["format"] == "csv":
+            return _csv_response(result["body"], "usage-ALL.csv")
+        return Response(result)
+    service = _service(service_id)
     if service is None:
         return _missing("service")
     try:

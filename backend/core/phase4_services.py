@@ -261,6 +261,66 @@ def usage_summary(service):
     }
 
 
+def global_usage_summary():
+    """Global aggregate for the dashboard UsageWidget: the same shape as
+    usage_summary(), summed over every live (non-archived) service's
+    CURRENT period. A service with no period row yet contributes 0 —
+    the aggregate never creates period rows (a GET must not write).
+    Empty fleet → all zeros, public_id "ALL", service_id 0."""
+    quota = used = raw_used = adjust = bytes_in = bytes_out = 0
+    incomplete = False
+    last_collected = None
+    period_start = period_end = None
+    for service in Services.objects.filter(archived_at__isnull=True):
+        period = TrafficPeriodUsage.objects.filter(
+            service_id=service, period_start=service.period_start
+        ).first()
+        if period is None:
+            continue
+        quota += int(period.quota_bytes)
+        used += effective_used(period)
+        raw_used += int(period.used_bytes)
+        adjust += int(period.adjust_bytes or 0)
+        incomplete = incomplete or bool(period.is_incomplete)
+        rows = TrafficRawUsage.objects.filter(
+            service_id=int(service.id),
+            bucket_start__gte=service.period_start,
+            bucket_start__lt=service.period_end,
+        )
+        bytes_in += sum(int(r.bytes_in) for r in rows)
+        bytes_out += sum(int(r.bytes_out) for r in rows)
+        last = TrafficRawUsage.objects.filter(
+            service_id=int(service.id)
+        ).order_by("-bucket_start").first()
+        if last is not None and (
+            last_collected is None or last.collected_at > last_collected
+        ):
+            last_collected = last.collected_at
+        if period_start is None or service.period_start < period_start:
+            period_start = service.period_start
+        if period_end is None or service.period_end > period_end:
+            period_end = service.period_end
+    remaining = max(0, quota - used)
+    percent = round(used / quota * 100, 2) if quota > 0 else 0.0
+    return {
+        "service_id": 0,
+        "public_id": "ALL",
+        "period_start": period_start,
+        "period_end": period_end,
+        "quota_bytes": quota,
+        "used_bytes": used,
+        "raw_used_bytes": raw_used,
+        "adjust_bytes": adjust,
+        "remaining_bytes": remaining,
+        "used_percent": percent,
+        "bytes_in": bytes_in,
+        "bytes_out": bytes_out,
+        "quota_direction": "total",
+        "is_incomplete": incomplete,
+        "last_collected_at": last_collected,
+    }
+
+
 def series(service, granularity="daily", date_from=None, date_to=None):
     """Daily (existing table), weekly (derived), monthly (billing period)."""
     if granularity not in ("daily", "weekly", "monthly"):
@@ -371,6 +431,25 @@ def alerts_for(service):
     } for r in rows]
 
 
+def global_alerts():
+    """Global aggregate for the dashboard AlertsWidget / topbar bell:
+    every live service's current-period alerts, each tagged with its
+    service_public_id, newest first."""
+    out = []
+    for service in Services.objects.filter(archived_at__isnull=True):
+        for alert in alerts_for(service):
+            alert["service_public_id"] = service.public_id
+            out.append(alert)
+    out.sort(
+        key=lambda a: (
+            a["triggered_at"] is not None,
+            a["triggered_at"] or datetime.min.replace(tzinfo=dt_timezone.utc),
+        ),
+        reverse=True,
+    )
+    return out
+
+
 def notifications_for(service, recipient=None):
     qs = Notifications.objects.filter(object_type="service", object_id=str(service.id))
     if recipient == "admin":
@@ -417,6 +496,29 @@ def _csv(headers, rows):
 
 def usage_report(service, granularity="daily", fmt="json", date_from=None, date_to=None):
     data = series(service, granularity, date_from, date_to)
+    headers = ["period", "bytes_in", "bytes_out", "bytes_total", "is_incomplete"]
+    if fmt == "csv":
+        return {"format": "csv", "body": _csv(headers, data)}
+    if fmt != "json":
+        raise Phase4Error("format must be json or csv")
+    return {"format": "json", "rows": data}
+
+
+def global_usage_report(granularity="daily", fmt="json", date_from=None, date_to=None):
+    """Global aggregate for the dashboard ReportsWidget: the per-service
+    series merged by period (bytes summed, incomplete OR-ed)."""
+    merged = {}
+    for service in Services.objects.filter(archived_at__isnull=True):
+        for row in series(service, granularity, date_from, date_to):
+            acc = merged.setdefault(row["period"], {
+                "period": row["period"], "bytes_in": 0, "bytes_out": 0,
+                "bytes_total": 0, "is_incomplete": False,
+            })
+            acc["bytes_in"] += int(row["bytes_in"])
+            acc["bytes_out"] += int(row["bytes_out"])
+            acc["bytes_total"] += int(row["bytes_total"])
+            acc["is_incomplete"] = acc["is_incomplete"] or bool(row["is_incomplete"])
+    data = [merged[key] for key in sorted(merged)]
     headers = ["period", "bytes_in", "bytes_out", "bytes_total", "is_incomplete"]
     if fmt == "csv":
         return {"format": "csv", "body": _csv(headers, data)}

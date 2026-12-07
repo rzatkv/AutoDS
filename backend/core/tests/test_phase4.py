@@ -536,3 +536,52 @@ class PermissionTests(BasePhase4):
             **{"HTTP_AUTHORIZATION": "Bearer " + login_json(limited.username, self.password).json()["token"]},
         )
         self.assertEqual(response.status_code, 403, response.content)
+
+
+class GlobalAggregateTests(BasePhase4):
+    """Dashboard widgets call the phase-4 endpoints with NO service_id
+    (2026-12-07): that must return the global aggregate, never 400/404."""
+
+    def test_summary_without_service_id_aggregates(self):
+        self.collect(600, service=self.service)
+        self.collect(200, service=self.other)
+        response = Client().get("/api/v1/usage/summary", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(body["service_id"], 0)
+        self.assertEqual(body["public_id"], "ALL")
+        self.assertEqual(body["quota_bytes"], 2000)
+        self.assertEqual(body["used_bytes"], 800)
+
+    def test_summary_without_service_id_empty_fleet(self):
+        response = Client().get("/api/v1/usage/summary", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(body["quota_bytes"], 0)
+        self.assertEqual(body["used_bytes"], 0)
+        self.assertEqual(body["used_percent"], 0.0)
+
+    def test_summary_with_service_id_still_per_service(self):
+        self.collect(600, service=self.service)
+        response = self.summary()
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["public_id"], "ADS-SRV-2026-990100")
+        self.assertEqual(response.json()["used_bytes"], 600)
+
+    def test_alerts_without_service_id_aggregates(self):
+        self.collect(600, service=self.service)  # 60% -> 50% alert
+        self.collect(200, service=self.other)    # 20% -> no alert
+        response = Client().get("/api/v1/usage/alerts", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+        alerts = response.json()["alerts"]
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["service_public_id"], "ADS-SRV-2026-990100")
+
+    def test_report_without_service_id_merges_series(self):
+        self.collect(600, service=self.service)
+        self.collect(200, service=self.other)
+        response = Client().get("/api/v1/reports/usage", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+        rows = response.json()["rows"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["bytes_total"], 800)

@@ -367,6 +367,35 @@ class SiteSettingsTests(BaseRound):
         self.assertIn("http://testserver", mail.outbox[0].body)
 
 
+class GeneralSettingsTests(BaseRound):
+    """General tab (GET/POST /settings): the bare settings path the
+    SettingsPage General tab calls (2026-12-07)."""
+
+    def test_get_returns_defaults_when_never_saved(self):
+        response = self.client.get("/api/v1/settings", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["site_name"], "AutoDS")
+        self.assertEqual(response.json()["default_quota_gb"], 1024)
+        self.assertEqual(response.json()["language"], "fa")
+
+    def test_post_persists_and_get_reads_back(self):
+        response = self.client.post(
+            "/api/v1/settings", {"site_name": "Panel X"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["site_name"], "Panel X")
+        again = self.client.get("/api/v1/settings", **self.headers())
+        self.assertEqual(again.json()["site_name"], "Panel X")
+        # Untouched fields keep their defaults.
+        self.assertEqual(again.json()["default_quota_gb"], 1024)
+
+    def test_post_rejects_bad_values(self):
+        response = self.client.post(
+            "/api/v1/settings", {"default_quota_gb": -1},
+            content_type="application/json", **self.headers())
+        self.assertEqual(response.status_code, 400, response.content)
+
+
 # ------------------------------------------------------------------- groups --
 
 class ServiceGroupTests(BaseRound):

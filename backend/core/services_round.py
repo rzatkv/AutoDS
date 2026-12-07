@@ -36,6 +36,7 @@ from core.models_generated import (
     Devices,
     NetworkPolicies,
     Services,
+    Settings,
 )
 from core.phase3_engine import mask_secrets
 from core.phase3_services import Phase3Error, log_system, policy_resolve, policy_view
@@ -364,6 +365,50 @@ def update_site_settings(data, admin=None):
     _audit(admin, "settings.site.updated", "site_settings", cfg.id,
            before=before, after=site_settings_out(cfg))
     return cfg
+
+
+# ------------------------------------------------------- general settings --
+# General tab (GET/POST /settings): stored in the key-value settings table
+# (same store the phase-3/6 helpers use), NOT in SiteSettings — the tab's
+# fields (site_name, default_quota_gb, alert_thresholds, language, ...)
+# have no SiteSettings column.
+GENERAL_SETTINGS_KEY = "general"
+GENERAL_SETTINGS_DEFAULTS = {
+    "site_name": "AutoDS",
+    "default_quota_gb": 1024,
+    "alert_thresholds": "50,80,90,95,100",
+    "language": "fa",
+    "retention_days": 90,
+    "session_timeout_minutes": 60,
+}
+
+
+def get_general_settings():
+    """General tab values (GET /settings); missing keys fall back to the
+    demo defaults the frontend mock has always shown."""
+    row = Settings.objects.filter(setting_key=GENERAL_SETTINGS_KEY).first()
+    stored = row.value_json if row and isinstance(row.value_json, dict) else {}
+    return {
+        **GENERAL_SETTINGS_DEFAULTS,
+        **{k: v for k, v in stored.items() if k in GENERAL_SETTINGS_DEFAULTS},
+    }
+
+
+def update_general_settings(data, admin=None):
+    """Merge a POST /settings body over the stored values."""
+    merged = {
+        **get_general_settings(),
+        **{k: v for k, v in data.items() if k in GENERAL_SETTINGS_DEFAULTS},
+    }
+    Settings.objects.update_or_create(
+        setting_key=GENERAL_SETTINGS_KEY,
+        defaults={
+            "value_json": merged,
+            "updated_by": admin,
+            "updated_at": timezone.now(),
+        },
+    )
+    return merged
 
 
 def panel_base_url(request=None):

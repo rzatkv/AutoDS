@@ -708,6 +708,19 @@ class ModuleSettingsTests(BaseRound3):
         self.assertEqual(resp.status_code, 404, resp.content)
 
 
+class ModuleInfoTests(BaseRound3):
+    """About/Downloads pages (GET /whmcs/module/info): the shipped
+    module version + ZIP filename (2026-12-07)."""
+
+    def test_module_info_returns_shipped_version(self):
+        resp = self.client.get("/api/v1/whmcs/module/info")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        self.assertEqual(body["version"], "1.1.0")
+        self.assertEqual(body["filename"], "autods-whmcs-module-1.1.0.zip")
+        self.assertEqual(body["name"], "AutoDS Traffic WHMCS Module")
+
+
 class UsageTests(BaseRound3):
 
     def _seed_usage(self):

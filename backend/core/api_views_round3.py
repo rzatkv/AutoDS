@@ -559,6 +559,24 @@ def module_settings_view(request):
 
 @api_view(["GET"])
 @authentication_classes([SessionAuthentication])
+@permission_classes([with_perm("settings.manage")])
+def whmcs_module_info(request):
+    """About/Downloads pages (GET /whmcs/module/info): the SHIPPED module
+    version + ZIP filename. modules/whmcs/version.json reads 1.1.1, but
+    the built/deployed ZIP is still 1.1.0 — the endpoint must match the
+    shipped artifact, or the Downloads link 404s. Bump this only
+    together with a rebuilt ZIP."""
+    if _need_auth(request) is None:
+        return _unauthorized()
+    return Response({
+        "version": "1.1.0",
+        "filename": "autods-whmcs-module-1.1.0.zip",
+        "name": "AutoDS Traffic WHMCS Module",
+    })
+
+
+@api_view(["GET"])
+@authentication_classes([SessionAuthentication])
 @permission_classes([with_perm("services.read")])
 def module_logs_view(request):
     if _need_auth(request) is None:

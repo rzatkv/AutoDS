@@ -19,6 +19,13 @@ class ServiceQuerySerializer(serializers.Serializer):
     service_id = serializers.IntegerField(min_value=1)
 
 
+class GlobalServiceQuerySerializer(serializers.Serializer):
+    """service_id optional: the dashboard widgets call /usage/summary and
+    /usage/alerts with no service — that means the GLOBAL aggregate
+    (all live services), not an error (user, 2026-12-07)."""
+    service_id = serializers.IntegerField(min_value=1, required=False, default=None)
+
+
 class UsageQuerySerializer(serializers.Serializer):
     service_id = serializers.IntegerField(min_value=1)
     granularity = serializers.ChoiceField(
@@ -30,6 +37,18 @@ class UsageQuerySerializer(serializers.Serializer):
 
 class ReportQuerySerializer(serializers.Serializer):
     service_id = serializers.IntegerField(min_value=1)
+    granularity = serializers.ChoiceField(
+        choices=("daily", "weekly", "monthly"), default="daily"
+    )
+    output = serializers.ChoiceField(choices=("json", "csv"), default="json")
+    date_from = serializers.DateTimeField(required=False)
+    date_to = serializers.DateTimeField(required=False)
+
+
+class GlobalReportQuerySerializer(serializers.Serializer):
+    """Same filters as ReportQuerySerializer, but service_id is optional:
+    without it /reports/usage returns the global aggregate series."""
+    service_id = serializers.IntegerField(min_value=1, required=False, default=None)
     granularity = serializers.ChoiceField(
         choices=("daily", "weekly", "monthly"), default="daily"
     )

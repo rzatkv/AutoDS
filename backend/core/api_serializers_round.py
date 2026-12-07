@@ -31,6 +31,17 @@ class SiteSettingsSerializer(serializers.Serializer):
     panel_name_en = serializers.CharField(max_length=190, required=False, allow_blank=True)
 
 
+class GeneralSettingsSerializer(serializers.Serializer):
+    """General tab (GET/POST /settings): only site_name is edited in the
+    UI; the rest are display values stored alongside it."""
+    site_name = serializers.CharField(max_length=190, required=False, allow_blank=True)
+    default_quota_gb = serializers.IntegerField(min_value=0, required=False)
+    alert_thresholds = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    language = serializers.ChoiceField(choices=("fa", "en"), required=False)
+    retention_days = serializers.IntegerField(min_value=0, required=False)
+    session_timeout_minutes = serializers.IntegerField(min_value=0, required=False)
+
+
 class WeatherSettingsSerializer(serializers.Serializer):
     """Default weather location (user, 2026-12-02): the main admin's
     default city + country. A city always carries coordinates — the

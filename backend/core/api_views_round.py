@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from core.api_serializers_round import (
     EmailSettingsSerializer,
     EmailTestSerializer,
+    GeneralSettingsSerializer,
     GroupMemberSerializer,
     IdentifierCreateSerializer,
     PolicyStepCreateSerializer,
@@ -41,6 +42,7 @@ from core.services_round import (
     effective_exhaustion_action,
     email_settings_out,
     get_email_settings,
+    get_general_settings,
     get_site_settings,
     group_add_member,
     group_create,
@@ -66,6 +68,7 @@ from core.services_round import (
     step_update,
     test_weather_provider,
     update_email_settings,
+    update_general_settings,
     update_site_settings,
     update_weather_provider,
     update_weather_settings,
@@ -292,6 +295,23 @@ def site_settings_put(request):
     except RoundError as exc:
         return _err(exc)
     return Response(site_settings_out(cfg))
+
+
+@api_view(["GET", "POST"])
+@authentication_classes([SessionAuthentication])
+@permission_classes([with_perm("settings.manage")])
+def settings_general(request):
+    """General tab (GET/POST /settings): the one settings page the
+    frontend calls at the bare path. GET returns the stored values
+    (defaults when never saved); POST merges the posted fields."""
+    admin = _need_auth(request)
+    if admin is None:
+        return _unauthorized()
+    if request.method == "GET":
+        return Response(get_general_settings())
+    ser = GeneralSettingsSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    return Response(update_general_settings(ser.validated_data, admin))
 
 
 # ---------------------------------------------------------------- sources --
