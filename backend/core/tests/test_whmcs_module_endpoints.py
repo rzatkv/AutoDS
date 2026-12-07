@@ -297,3 +297,126 @@ class WhmcsModuleEndpointsTests(TestCase):
         self.assertEqual(resp.status_code, 501, resp.content)
         self.assertFalse(ActionLog.objects.filter(
             action="shape", service=self.service).exists())
+
+    # -- POST /whmcs/traffic/records (restructure 1.1.4, G13) ---------
+    def test_traffic_records_create_201(self):
+        resp = self._post("/api/v1/whmcs/traffic/records", {
+            "whmcs_service_id": 840001, "whmcs_client_id": 840001,
+            "kind": "purchase", "amount_gb": 500,
+            "package_name": "10TB", "amount_charged": 12.5,
+            "currency": "IRR", "expires_at": "2027-01-01 00:00:00"})
+        self.assertEqual(resp.status_code, 201, resp.content)
+        rec = TrafficRecord.objects.get(
+            service=self.service, kind="purchase")
+        self.assertEqual(rec.package, self.package)
+        self.assertEqual(rec.bytes, 500 * 1024 ** 3)
+        self.assertEqual(rec.expires_at.isoformat(),
+                         "2027-01-01T00:00:00+00:00")
+        # Django's JSON encoder renders UTC as "Z", not "+00:00".
+        self.assertEqual(resp.json()["record"]["expires_at"],
+                         "2027-01-01T00:00:00Z")
+        # the GET view returns the expiry too
+        rows = self._get(
+            "/api/v1/whmcs/services/840001/traffic-records").json()["records"]
+        self.assertEqual(rows[0]["expires_at"], "2027-01-01T00:00:00Z")
+
+    def test_traffic_records_create_validation(self):
+        base = {"whmcs_service_id": 840001, "kind": "purchase",
+                "amount_gb": 10}
+        null_exp = self._post("/api/v1/whmcs/traffic/records", base)
+        self.assertEqual(null_exp.status_code, 201, null_exp.content)
+        self.assertIsNone(TrafficRecord.objects.get(
+            service=self.service, kind="purchase").expires_at)
+        bad_kind = self._post("/api/v1/whmcs/traffic/records",
+                              {**base, "kind": "refund"})
+        self.assertEqual(bad_kind.status_code, 400, bad_kind.content)
+        negative = self._post("/api/v1/whmcs/traffic/records",
+                              {**base, "amount_gb": -1})
+        self.assertEqual(negative.status_code, 400, negative.content)
+        bad_expiry = self._post("/api/v1/whmcs/traffic/records",
+                                {**base, "expires_at": "soon"})
+        self.assertEqual(bad_expiry.status_code, 400, bad_expiry.content)
+        missing = self._post("/api/v1/whmcs/traffic/records",
+                             {**base, "whmcs_service_id": 999999})
+        self.assertEqual(missing.status_code, 404, missing.content)
+        noauth = self.client.post("/api/v1/whmcs/traffic/records",
+                                  json.dumps(base),
+                                  content_type="application/json")
+        self.assertEqual(noauth.status_code, 401, noauth.content)
+        # unknown package name stores NULL, still 201
+        unknown_pkg = self._post("/api/v1/whmcs/traffic/records",
+                                 {**base, "package_name": "no-such-package"})
+        self.assertEqual(unknown_pkg.status_code, 201, unknown_pkg.content)
+        self.assertIsNone(unknown_pkg.json()["record"]["package"])
+
+    # -- service-group by name (restructure 1.1.4, G15) ---------------
+    def test_service_group_by_name_sync(self):
+        from core.models import ServiceGroup, ServiceGroupMember
+
+        resp = self._post("/api/v1/whmcs/services/840001/service-group",
+                          {"service_group_name": "WHMCS Gold"})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()["service_group_name"], "WHMCS Gold")
+        group = ServiceGroup.objects.get(name="WHMCS Gold")
+        self.assertTrue(ServiceGroupMember.objects.filter(
+            group_id=group.id, service_id=self.service.id).exists())
+        # second sync with the same name reuses the group, no duplicate
+        again = self._post("/api/v1/whmcs/services/840001/service-group",
+                           {"service_group_name": "WHMCS Gold"})
+        self.assertEqual(again.status_code, 200, again.content)
+        self.assertEqual(
+            ServiceGroup.objects.filter(name="WHMCS Gold").count(), 1)
+        self.assertEqual(again.json()["service_group_id"], group.id)
+        # by-id still works
+        by_id = self._post("/api/v1/whmcs/services/840001/service-group",
+                           {"service_group_id": group.id})
+        self.assertEqual(by_id.status_code, 200, by_id.content)
+
+    def test_service_group_by_name_409_on_deleted(self):
+        from core.models import ServiceGroup
+        from django.utils import timezone
+
+        ServiceGroup.objects.create(
+            name="WHMCS Dead", deleted_at=timezone.now())
+        resp = self._post("/api/v1/whmcs/services/840001/service-group",
+                          {"service_group_name": "WHMCS Dead"})
+        self.assertEqual(resp.status_code, 409, resp.content)
+        blank = self._post("/api/v1/whmcs/services/840001/service-group",
+                           {"service_group_name": "   "})
+        self.assertEqual(blank.status_code, 400, blank.content)
+
+    # -- usage_summary purchased totals (restructure 1.1.4, G13) ------
+    def test_usage_summary_purchased_totals(self):
+        from datetime import timedelta
+
+        from core.services_whmcs import usage_summary
+        from django.utils import timezone
+
+        now = timezone.now()
+        TrafficRecord.objects.create(
+            service=self.service, package=self.package,
+            bytes=100 * 1024 ** 3, kind="purchase",
+            expires_at=now + timedelta(days=30))
+        TrafficRecord.objects.create(
+            service=self.service, package=self.package,
+            bytes=50 * 1024 ** 3, kind="purchase", expires_at=None)
+        TrafficRecord.objects.create(
+            service=self.service, package=self.package,
+            bytes=999 * 1024 ** 3, kind="purchase",
+            expires_at=now - timedelta(days=1))
+        summary = usage_summary(self.service.id)
+        # unexpired only: 100 + 50; the expired 999 is excluded
+        self.assertEqual(summary["purchasedBytes"], 150 * 1024 ** 3)
+        self.assertEqual(summary["purchasedGb"], 150.0)
+        # remaining formula unchanged: quota (100 GiB) − used (0)
+        self.assertEqual(summary["remainingBytes"], 100 * 1024 ** 3)
+
+    # -- usage ranges hourly / 6m / 1y (restructure 1.1.4, G7) --------
+    def test_ranged_usage_new_ranges(self):
+        for rng in ("hourly", "6m", "1y"):
+            resp = self._get(
+                "/api/v1/whmcs/services/840001/usage?range=" + rng)
+            self.assertEqual(resp.status_code, 200, resp.content)
+            self.assertEqual(resp.json()["points"], [])
+        bad = self._get("/api/v1/whmcs/services/840001/usage?range=fortnight")
+        self.assertEqual(bad.status_code, 400, bad.content)

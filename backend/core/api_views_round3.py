@@ -562,15 +562,15 @@ def module_settings_view(request):
 @permission_classes([with_perm("settings.manage")])
 def whmcs_module_info(request):
     """About/Downloads pages (GET /whmcs/module/info): the SHIPPED module
-    version + ZIP filename. modules/whmcs/version.json reads 1.1.1, but
-    the built/deployed ZIP is still 1.1.0 — the endpoint must match the
-    shipped artifact, or the Downloads link 404s. Bump this only
-    together with a rebuilt ZIP."""
+    version + ZIP filename. The module moved to its own repo
+    (rzatkv/AutoDS-WHMCS, restructure 1.1.4) and is no longer built by
+    the panel — bump this only together with a shipped module version
+    from that repo, or the Downloads link 404s."""
     if _need_auth(request) is None:
         return _unauthorized()
     return Response({
-        "version": "1.1.0",
-        "filename": "autods-whmcs-module-1.1.0.zip",
+        "version": "1.1.4",
+        "filename": "autods-whmcs-module-1.1.4.zip",
         "name": "AutoDS Traffic WHMCS Module",
     })
 

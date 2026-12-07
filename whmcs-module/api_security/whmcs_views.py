@@ -2,6 +2,8 @@
 and ResetMonthlyQuota (AutoDS-side)."""
 import json
 
+from datetime import timezone as dt_timezone
+
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
@@ -437,17 +439,27 @@ def whmcs_devices(request):
 @csrf_exempt
 def whmcs_service_service_group(request, service_id: int):
     """Set (or clear) the service group of one WHMCS service, so the
-    module's dropdown choice feeds the panel's traffic-basis cascade.
-    Body: {"service_group_id": <int|null>}. The service is found by
-    WHMCS service id. Setting a group uses the panel's
-    one-group-per-service rule (group_add_member); null removes the
-    membership. Returns the stored group + the service's resolved
+    module's choice feeds the panel's traffic-basis cascade.
+    Body: {"service_group_id": <int|null>} — or
+    {"service_group_name": <str>} (restructure 1.1.4, G15): the
+    module resolves the WHMCS product group by NAME and pushes it
+    here, so the panel's group stays IN SYNC with the WHMCS product
+    group — WHMCS is the source of truth, whatever it says wins, and
+    no local group choice can override it. A named group is created
+    on the panel when it does not exist yet (get-or-create by name,
+    traffic_basis "both"); if a soft-deleted or inactive group with
+    that name exists, the call fails with 409 instead of resurrecting
+    it. If both id and name are given, the id wins. The service is
+    found by WHMCS service id. Setting a group uses the panel's
+    one-group-per-service rule (group_add_member); null (id) removes
+    the membership. Returns the stored group + the service's resolved
     traffic basis after the change."""
     try:
         body = _read_body(request)
         info = verify_request(request, "POST", request.path, body)
         data = info.get("payload") or {}
         group_id = data.get("service_group_id")
+        group_name = data.get("service_group_name")
         from core.models import ServiceGroup, ServiceGroupMember
         from core.models_generated import Services
         from core.services_round import RoundError, group_add_member
@@ -457,9 +469,9 @@ def whmcs_service_service_group(request, service_id: int):
         if svc is None:
             raise AutoDSApiError(404, "service not found")
         group = None
-        if group_id in (None, "", 0):
+        if group_id in (None, "", 0) and group_name is None:
             ServiceGroupMember.objects.filter(service_id=svc.id).delete()
-        else:
+        elif group_id not in (None, "", 0):
             try:
                 group_id = int(group_id)
             except (TypeError, ValueError):
@@ -468,6 +480,26 @@ def whmcs_service_service_group(request, service_id: int):
                 id=group_id, deleted_at__isnull=True, is_active=True).first()
             if group is None:
                 raise AutoDSApiError(400, "service group not found")
+            try:
+                group_add_member(group, svc)
+            except RoundError as exc:
+                raise AutoDSApiError(422, str(exc))
+        else:
+            # By-name path (G15): WHMCS product group sync.
+            name = str(group_name or "").strip()
+            if name == "":
+                raise AutoDSApiError(
+                    400, "service_group_name must not be empty")
+            clash = ServiceGroup.objects.filter(name=name).first()
+            if clash is not None and (
+                    clash.deleted_at is not None or not clash.is_active):
+                raise AutoDSApiError(
+                    409, "a soft-deleted or inactive service group "
+                    "with that name exists")
+            group, _ = ServiceGroup.objects.get_or_create(
+                name=name, defaults={
+                    "description": "",
+                    "traffic_basis": "both", "is_active": True})
             try:
                 group_add_member(group, svc)
             except RoundError as exc:
@@ -633,6 +665,80 @@ def whmcs_service_shape_apply(request, service_id: int):
             # Production gate: the mock shape store runs in demo mode
             # only; surface its 501 instead of a bare 500.
             raise AutoDSApiError(exc.status, exc.message)
+    except AutoDSApiError as e:
+        from api_security.whmcs_verify import api_error_response
+
+        return api_error_response(e)
+
+
+@require_http_methods(["POST"])
+@csrf_exempt
+def whmcs_traffic_records_create(request):
+    """Store ONE traffic record sent by the WHMCS module
+    (AutodsTrafficRecords::record — purchase or usage). HMAC +
+    X-API-Key verified like every other /whmcs/* endpoint. The
+    module's old POST to /traffic/records 405s (that view is
+    GET-only, session auth), so purchase records only ever landed
+    in the module's local table — this endpoint (restructure
+    1.1.4, G13) is where they land on the panel, with expires_at.
+
+    Body (JSON): {"whmcs_service_id": <int>, "whmcs_client_id":
+    <int|null>, "kind": "purchase"|"usage", "amount_gb": <float>,
+    "package_name": <str, optional>, "amount_charged": <float|null,
+    ignored — money lives only in WHMCS>, "currency": <str, ignored>,
+    "expires_at": <"Y-m-d H:i:s"|null>}. The package is resolved by
+    NAME (the module sends the name); unknown names store NULL.
+    expires_at NULL = no expiry recorded (still valid, displayed
+    as "نامشخص" by the module). Returns 201 {"record": {...}}."""
+    try:
+        body = _read_body(request)
+        info = verify_request(request, "POST", request.path, body)
+        data = info.get("payload") or {}
+        from core.models import TrafficPackage, TrafficRecord
+        from core.models_generated import Services
+        from core.services_round3 import traffic_record_out
+        from django.utils import timezone
+        from django.utils.dateparse import parse_datetime
+
+        try:
+            whmcs_service_id = int(data.get("whmcs_service_id"))
+        except (TypeError, ValueError):
+            raise AutoDSApiError(400, "whmcs_service_id must be an integer")
+        svc = Services.objects.filter(
+            whmcs_service_id=whmcs_service_id).first()
+        if svc is None:
+            raise AutoDSApiError(404, "service not found")
+        kind = str(data.get("kind") or "").strip()
+        if kind not in ("purchase", "usage"):
+            raise AutoDSApiError(400, 'kind must be "purchase" or "usage"')
+        try:
+            amount_gb = float(data.get("amount_gb"))
+        except (TypeError, ValueError):
+            raise AutoDSApiError(400, "amount_gb must be a number")
+        if amount_gb < 0:
+            raise AutoDSApiError(400, "amount_gb must not be negative")
+        package = None
+        package_name = str(data.get("package_name") or "").strip()
+        if package_name:
+            package = TrafficPackage.objects.filter(
+                name=package_name).order_by("id").first()
+        expires_at = None
+        raw_expiry = data.get("expires_at")
+        if raw_expiry not in (None, ""):
+            parsed = parse_datetime(str(raw_expiry).replace(" ", "T", 1))
+            if parsed is None:
+                raise AutoDSApiError(
+                    400, 'expires_at must be "Y-m-d H:i:s" or null')
+            expires_at = (parsed if timezone.is_aware(parsed)
+                          else timezone.make_aware(parsed, dt_timezone.utc))
+        rec = TrafficRecord.objects.create(
+            service=svc, package=package,
+            bytes=int(amount_gb * 1024 ** 3), kind=kind,
+            expires_at=expires_at)
+        result = {"record": traffic_record_out(rec)}
+        if info.get("idempotency"):
+            store_idempotent_response(info["idempotency"], body, result)
+        return JsonResponse(result, status=201)
     except AutoDSApiError as e:
         from api_security.whmcs_verify import api_error_response
 

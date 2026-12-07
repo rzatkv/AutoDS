@@ -24,7 +24,7 @@ describe('about page rebuild (2026-12-01): LMP look, AutoDS content', () => {
     renderAuthed('about')
     await waitFor(() => expect(screen.getByTestId('about-version')).toBeInTheDocument())
     expect(screen.getByTestId('about-version')).toHaveTextContent('1.0.0')
-    expect(screen.getByTestId('about-version')).not.toHaveTextContent('1.1.0')
+    expect(screen.getByTestId('about-version')).not.toHaveTextContent('1.1.4')
     expect(screen.getByTestId('about-hero')).toHaveTextContent('سامانه پایش ترافیک AutoDS')
   })
 
@@ -44,7 +44,7 @@ describe('about page rebuild (2026-12-01): LMP look, AutoDS content', () => {
     fireEvent.click(screen.getByTestId('about-tab-systemInfo'))
     await waitFor(() => expect(screen.getByTestId('about-panel-version')).toBeInTheDocument())
     expect(screen.getByTestId('about-panel-version')).toHaveTextContent('1.0.0')
-    expect(screen.getByTestId('about-module-version')).toHaveTextContent('1.1.0')
+    expect(screen.getByTestId('about-module-version')).toHaveTextContent('1.1.4')
     expect(screen.getByTestId('about-system-info')).toHaveTextContent('AutoDS Traffic WHMCS Module')
   })
 
@@ -69,7 +69,7 @@ describe('about page rebuild (2026-12-01): LMP look, AutoDS content', () => {
     fireEvent.click(screen.getByTestId('about-tab-systemInfo'))
     await waitFor(() => expect(screen.getByTestId('about-panel-version')).toBeInTheDocument())
     expect(screen.getByTestId('about-panel-version')).toHaveTextContent('1.0.0')
-    expect(screen.getByTestId('about-module-version')).toHaveTextContent('1.1.0')
+    expect(screen.getByTestId('about-module-version')).toHaveTextContent('1.1.4')
     fireEvent.click(screen.getByTestId('about-tab-credits'))
     await waitFor(() => expect(screen.getByTestId('about-credit')).toBeInTheDocument())
     expect(screen.getByTestId('about-credit')).toHaveTextContent('Built with')

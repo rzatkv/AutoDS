@@ -23,17 +23,17 @@ function logCategoryLabel(category: string, lang: Lang): string {
   return key ? t(lang, key) : category
 }
 
-/** Downloads page (widgets round): the WHMCS module ZIP, built at
- * build time from ~/workspace/autods/modules/whmcs into
- * dist/downloads/ (see frontend/scripts/build-whmcs-zip.py, run as the
- * postbuild step). Version comes from modules/whmcs/version.json via
- * GET /whmcs/module/info. */
+/** Downloads page (widgets round): the WHMCS module lives in its own
+ * repo now (rzatkv/AutoDS-WHMCS, restructure 1.1.4) — the ZIP is no
+ * longer built at build time from modules/whmcs (that tree was
+ * deleted; the postbuild ZIP step is gone). The link below opens the
+ * module repo; version comes from GET /whmcs/module/info. */
 export function DownloadsPage() {
   const { lang, calendarSystem } = useApp()
   const { data, loading, error, retry } = useLiveQuery<{ version: string; filename: string; name: string }>(
-    '/whmcs/module/info', { version: '1.1.0', filename: 'autods-whmcs-module-1.1.0.zip', name: 'AutoDS Traffic WHMCS Module' },
+    '/whmcs/module/info', { version: '1.1.4', filename: 'autods-whmcs-module-1.1.4.zip', name: 'AutoDS Traffic WHMCS Module' },
   )
-  const href = `${import.meta.env.BASE_URL}downloads/${data.filename}`
+  const href = 'https://github.com/rzatkv/AutoDS-WHMCS'
   // Module logs (brief §9.15): categorized, filterable — purchases,
   // usage, Shape applications, wallet, actions, errors, webhook.
   const [logCategory, setLogCategory] = useState('')
@@ -54,7 +54,7 @@ export function DownloadsPage() {
             </p>
             <p>{t(lang, 'moduleDownloadHint')}</p>
             <p data-testid="downloads-ready" className="success-message">{t(lang, 'downloadReady')}</p>
-            <a href={href} download={data.filename} data-testid="downloads-module-link"
+            <a href={href} target="_blank" rel="noreferrer" data-testid="downloads-module-link"
               className="btn-primary">{t(lang, 'downloadModule')}</a>
           </>
         )}

@@ -197,7 +197,7 @@ def api_error_response(e: AutoDSApiError):
 # WHMCS SSO tokens (iframe / single-sign-on, 2026-11-29 round)
 # ---------------------------------------------------------------------------
 #
-# The WHMCS module (modules/whmcs) mints a signed token for the browser:
+# The WHMCS module (rzatkv/AutoDS-WHMCS) mints a signed token for the browser:
 #   token = base64url(JSON {cid, sid, exp}) + "." + hex HMAC-SHA256(secret,
 #   payload_b64)
 # where cid is the WHMCS client id (0 = admin SSO, the module's design

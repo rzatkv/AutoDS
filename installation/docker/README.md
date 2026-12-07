@@ -168,8 +168,10 @@ holds the old one. The installer reuses the saved value instead.
   npx vite build` with `VITE_BASE=/` (production serves from the domain
   root; `/AutoDS/` is the GitHub Pages demo value only, and
   `VITE_DEMO_MODE` must NOT be set). It deliberately does **not** run
-  `npm run build`: that command's postbuild hook rebuilds the WHMCS ZIP,
-  which is blocked by standing instruction. Stage 2 (`nginx:1.27.5-alpine`)
+  `npm run build`: the build is invoked directly (the WHMCS module ZIP
+  used to be rebuilt by a `postbuild` hook; the module now lives in its
+  own repo https://github.com/rzatkv/AutoDS-WHMCS, so the frontend build
+  has no postbuild step). Stage 2 (`nginx:1.27.5-alpine`)
   serves the built static files from `/usr/share/nginx/html`.
 - **Services** (`docker-compose.production.yml`, project `autods`):
   `db` (MySQL 9, see below), `redis` (Redis 7 with password, append-only),

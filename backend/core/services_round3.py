@@ -771,6 +771,9 @@ def traffic_record_out(rec):
                      if svc and svc.customer_id_id else None),
         "bytes": int(rec.bytes or 0),
         "kind": rec.kind,
+        # Restructure 1.1.4 (G13): purchase expiry; None = no expiry
+        # recorded (still valid, displayed as "نامشخص" by the module).
+        "expires_at": rec.expires_at,
         "created_at": rec.created_at,
     }
 
@@ -862,17 +865,29 @@ def module_logs_list(category=None, limit=200):
 # ---------------------------------------------------------------------------
 # WHMCS module purchase (§9.7–9) — REMOVED from the panel (2026-12-01,
 # user order): price/money lives ONLY in the WHMCS module
-# (modules/whmcs/.../lib/WalletPurchase.php charges the wallet there
-# with the admin-chosen currency + 10% VAT). The panel keeps no wallet,
-# no prices, no purchase endpoint. Purchases made in WHMCS still land
-# here as TrafficRecord rows (kind="purchase", traffic volume only)
-# via the inbound service.purchased webhook / module log.
+# (AutoDS-WHMCS: modules/servers/autods_traffic/lib/WalletPurchase.php
+# charges the wallet there with the WHMCS system currency + 10% VAT).
+# The panel keeps no wallet, no prices, no purchase endpoint.
+# Purchases made in WHMCS still land here as TrafficRecord rows
+# (kind="purchase", traffic volume only) via POST
+# /whmcs/traffic/records (restructure 1.1.4, G13) or the inbound
+# service.purchased webhook / module log.
 # ---------------------------------------------------------------------------
 
 def service_usage_points(service, range_name):
-    """Usage graph points for the customer (brief §9.4): 6h, daily, 2d,
-    1m, 3m. No Shape data anywhere in this response."""
+    """Usage graph points for the customer (brief §9.4): hourly, 6h,
+    daily, 2d, 1m, 3m, 6m, 1y. Restructure 1.1.4 (G7): "hourly" is a
+    TRUE 1-hour window (the module used to alias it to 6h), and 6m
+    (180 days) / 1y (365 days) were added. No Shape data anywhere in
+    this response."""
     now = timezone.now()
+    if range_name == "hourly":
+        start = now - timedelta(hours=1)
+        rows = TrafficHourlyUsage.objects.filter(
+            service_id=service, period_start__gte=start).order_by("period_start")
+        return [{"period": r.period_start.isoformat(),
+                 "bytes_total": int(r.bytes_in or 0) + int(r.bytes_out or 0)}
+                for r in rows]
     if range_name == "6h":
         start = now - timedelta(hours=6)
         rows = TrafficHourlyUsage.objects.filter(
@@ -887,9 +902,10 @@ def service_usage_points(service, range_name):
         return [{"period": r.period_start.isoformat(),
                  "bytes_total": int(r.bytes_in or 0) + int(r.bytes_out or 0)}
                 for r in rows]
-    days = {"2d": 2, "1m": 30, "3m": 90}.get(range_name)
+    days = {"2d": 2, "1m": 30, "3m": 90, "6m": 180, "1y": 365}.get(range_name)
     if days is None:
-        raise ServicesError("range must be 6h, daily, 2d, 1m or 3m", 400)
+        raise ServicesError(
+            "range must be hourly, 6h, daily, 2d, 1m, 3m, 6m or 1y", 400)
     start = (now - timedelta(days=days)).date()
     rows = TrafficDailyUsage.objects.filter(
         service_id=service, period_start__gte=start).order_by("period_start")
@@ -1224,7 +1240,7 @@ def dispatch_outbound_event(event, payload, http_post=None,
 
 def build_usage_push_payloads(now=None):
     """One usage-push payload PER service/customer, in exactly the shape
-    the WHMCS receiver accepts (modules/whmcs/README.md §Incoming +
+    the WHMCS receiver accepts (AutoDS-WHMCS README.md §Incoming +
     lib/WebhookReceiver.php): top-level ``service_public_id`` /
     ``whmcs_service_id`` / ``whmcs_client_id`` and a REQUIRED top-level
     ``bytes_total`` (bytes used in this window), plus window + billing

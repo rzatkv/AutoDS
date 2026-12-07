@@ -47,12 +47,12 @@ export function AboutPage() {
   // for the Persian UI and en for every other locale.
   const panelName = usePanelName()
   const moduleInfo = useLiveQuery<{ version: string; filename: string; name: string }>(
-    '/whmcs/module/info', { version: '1.1.0', filename: '', name: 'AutoDS Traffic WHMCS Module' },
+    '/whmcs/module/info', { version: '1.1.4', filename: '', name: 'AutoDS Traffic WHMCS Module' },
   )
   // Panel version (single source of truth: package.json) vs module
   // version (GET /whmcs/module/info) — two different versions, shown
   // under their own labels; the module version is never the panel version.
-  const moduleVersion = moduleInfo.data.version || '1.1.0'
+  const moduleVersion = moduleInfo.data.version || '1.1.4'
   return (
     <div className="about-container col-span-full">
       <section className="about-hero glass-card" data-testid="about-hero">

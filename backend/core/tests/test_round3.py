@@ -716,8 +716,8 @@ class ModuleInfoTests(BaseRound3):
         resp = self.client.get("/api/v1/whmcs/module/info")
         self.assertEqual(resp.status_code, 200, resp.content)
         body = resp.json()
-        self.assertEqual(body["version"], "1.1.0")
-        self.assertEqual(body["filename"], "autods-whmcs-module-1.1.0.zip")
+        self.assertEqual(body["version"], "1.1.4")
+        self.assertEqual(body["filename"], "autods-whmcs-module-1.1.4.zip")
         self.assertEqual(body["name"], "AutoDS Traffic WHMCS Module")
 
 

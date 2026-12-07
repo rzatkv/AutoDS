@@ -675,6 +675,11 @@ class TrafficRecord(models.Model):
     bytes = models.BigIntegerField(default=0, db_column="bytes")
     kind = models.CharField(max_length=10, db_column="kind")
     created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
+    # Restructure 1.1.4 (G13): when this record's traffic expires.
+    # NULL = no expiry recorded (a "period" package whose period end
+    # was unknown when the purchase was stored, or a usage row) — it
+    # still counts as unexpired; the module displays it as "نامشخص".
+    expires_at = models.DateTimeField(null=True, blank=True, db_column="expires_at")
 
     class Meta:
         db_table = "traffic_records"

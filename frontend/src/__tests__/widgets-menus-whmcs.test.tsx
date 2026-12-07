@@ -249,14 +249,14 @@ describe('widgets round: new pages render', () => {
   it('about shows the panel version and the module version, labelled separately, with no amounts', async () => {
     renderAuthed('about')
     await waitFor(() => expect(screen.getByTestId('about-version')).toBeInTheDocument())
-    // Hero: the PANEL version (package.json, 1.0.0) — never the module's 1.1.0.
+    // Hero: the PANEL version (package.json, 1.0.0) — never the module's 1.1.4.
     expect(screen.getByTestId('about-version')).toHaveTextContent('1.0.0')
-    expect(screen.getByTestId('about-version')).not.toHaveTextContent('1.1.0')
+    expect(screen.getByTestId('about-version')).not.toHaveTextContent('1.1.4')
     // System info tab: panel and module versions under their own labels.
     fireEvent.click(screen.getByTestId('about-tab-systemInfo'))
     await waitFor(() => expect(screen.getByTestId('about-panel-version')).toBeInTheDocument())
     expect(screen.getByTestId('about-panel-version')).toHaveTextContent('1.0.0')
-    expect(screen.getByTestId('about-module-version')).toHaveTextContent('1.1.0')
+    expect(screen.getByTestId('about-module-version')).toHaveTextContent('1.1.4')
     fireEvent.click(screen.getByTestId('about-tab-links'))
     expect(screen.getByTestId('about-github-link')).toHaveAttribute('href', 'https://github.com/rzatkv/AutoDS')
   })
@@ -279,11 +279,11 @@ describe('widgets round: new pages render', () => {
     expect(document.querySelector('input[name*="price"], input[name*="amount"]')).toBeNull()
   })
 
-  it('downloads shows the module version and the zip link', async () => {
+  it('downloads shows the module version and the repo link', async () => {
     renderAuthed('downloads')
     await waitFor(() => expect(screen.getByTestId('downloads-module-version')).toBeInTheDocument())
-    expect(screen.getByTestId('downloads-module-version')).toHaveTextContent('1.1.0')
-    expect(screen.getByTestId('downloads-module-link')).toHaveAttribute('href', expect.stringContaining('autods-whmcs-module-1.1.0.zip'))
+    expect(screen.getByTestId('downloads-module-version')).toHaveTextContent('1.1.4')
+    expect(screen.getByTestId('downloads-module-link')).toHaveAttribute('href', expect.stringContaining('github.com/rzatkv/AutoDS-WHMCS'))
   })
 
   it('module logs show the webhook category', async () => {

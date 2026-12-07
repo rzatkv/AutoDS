@@ -2,6 +2,12 @@
 
 تمام تاریخها به زمان UTC است. نسخهها از فازهای تأییدشده پروژه پیروی میکنند.
 
+## [Unreleased] — 2026-12-07 — WHMCS module moved to its own repo (restructure 1.1.4)
+
+### Changed
+- ماژول WHMCS (`modules/whmcs/`، ۳۸ فایل) از این مخزن حذف و به مخزن جداگانهٔ https://github.com/rzatkv/AutoDS-WHMCS منتقل شد (نسخه ۱٫۱٫۴): گزینه‌های محصول فقط «Monthly Quota (GB)»؛ گروه سرویس از گروه محصول WHMCS همگام می‌شود (WHMCS مرجع است)؛ قیمت پکیج‌ها به ارز پیش‌فرض WHMCS؛ انقضای پکیج «تا پایان دورهٔ سرویس» یا «بدون انقضا»؛ همهٔ اطلاعات API فقط از تنظیمات ماژول خوانده می‌شود و تب تنظیمات تست اتصال واقعی دارد؛ خطای TypeError تایم‌اوت در ساخت سرویس رفع شد. بک‌اند WHMCS (endpointها، `whmcs-module/api_security/`) در همین مخزن ماند؛ بک‌اند: `expires_at` در رکورد ترافیک + endpoint ثبت رکورد، گروه سرویس با نام همگام‌سازی می‌شود، بازه‌های ساعتی/۶ماهه/۱ساله به مصرف اضافه شد، نسخهٔ ماژول در `/whmcs/module/info` ‏۱٫۱٫۴ است.
+- صفحه Downloads دیگر زیپ ماژول را از dist نمی‌دهد؛ دکمه به مخزن https://github.com/rzatkv/AutoDS-WHMCS لینک می‌دهد. هوک `postbuild` در `frontend/package.json` و اسکریپت `frontend/scripts/build-whmcs-zip.py` حذف شدند.
+
 ## [1.0.0] — 2026-11-25
 
 ### Added

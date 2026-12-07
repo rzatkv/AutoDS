@@ -12,7 +12,7 @@ describe('panel version (single source of truth: package.json)', () => {
     expect(PANEL_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
   })
 
-  it('differs from the WHMCS module version (1.1.0) — the two must never be confused', () => {
-    expect(PANEL_VERSION).not.toBe('1.1.0')
+  it('differs from the WHMCS module version (1.1.4) — the two must never be confused', () => {
+    expect(PANEL_VERSION).not.toBe('1.1.4')
   })
 })

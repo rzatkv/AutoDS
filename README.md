@@ -58,7 +58,7 @@ backend/        Django app (core), settings, migrations, services, tests
 database/       DDL, seed و تستهای اسکیما (محلی)
 frontend/       React/Vite UI دوزبانه RTL/LTR
 whmcs-module/   API سمت WHMCS برای بک‌اند (فقط Python؛ کپی PHP حذف شد)
-modules/whmcs/  ماژول Provisioning/Addon WHMCS (منبع واحد، v1.1.0)
+modules/whmcs/  (حذف شد — ۲۰۲۶-۱۲-۰۷): ماژول Provisioning/Addon WHMCS به مخزن جداگانهٔ https://github.com/rzatkv/AutoDS-WHMCS منتقل شد (v1.1.4)؛ بک‌اند whmcs-module/api_security/ و endpointهای WHMCS در همین مخزن ماندند.
 deploy/         Compose، nginx و اسکریپتهای Production (تهیهشده، اجرانشده)
 docs/           مشخصات، تصمیمات، امنیت، استقرار، پشتیبانگیری و مستندات کاربر
 lab/            runner تست

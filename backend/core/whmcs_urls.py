@@ -50,4 +50,9 @@ urlpatterns = [
     path("whmcs/services/<int:service_id>/traffic-records",
          w.whmcs_service_traffic_records,
          name="whmcs-service-traffic-records"),
+    # Restructure 1.1.4 (G13): the module POSTs each purchase/usage
+    # record here (with expires_at) so it lands on the panel too.
+    path("whmcs/traffic/records",
+         w.whmcs_traffic_records_create,
+         name="whmcs-traffic-records-create"),
 ]

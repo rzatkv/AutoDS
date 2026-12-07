@@ -158,7 +158,7 @@ def _create(payload: dict) -> dict:
     # afterwards in the AutoDS panel). The `provisioning` and `hardware`
     # blocks are deliberately IGNORED here: no quota, interface, VLAN,
     # IP range or NfSen binding is applied at create time. The WHMCS
-    # module likewise sends identity only (see modules/whmcs).
+    # module likewise sends identity only (see the AutoDS-WHMCS repo).
     #
     # The WHMCS `service` block is NOT provisioning — it is WHMCS's own
     # record of the service (billing cycle, registration/next-due dates),
@@ -411,6 +411,18 @@ def usage_summary(service_id: int, payload: dict or None = None) -> dict:
     quota = svc.monthly_quota_bytes or 0
     period_start = svc.period_start
     period_end = svc.period_end
+    # Restructure 1.1.4 (G13): total traffic PURCHASED via WHMCS and
+    # still valid — kind="purchase" rows whose expiry is NULL (no
+    # expiry recorded) or in the future. Expired rows are excluded.
+    # These are informational only: the remaining* formula below is
+    # UNCHANGED (quota − used), so no billing semantics change here.
+    from core.models import TrafficRecord
+    now = timezone.now()
+    purchased_bytes = sum(
+        int(r.bytes or 0)
+        for r in TrafficRecord.objects.filter(
+            service_id=service_id, kind="purchase")
+        if r.expires_at is None or r.expires_at > now)
     return {
         "publicId": svc.public_id,
         "periodStart": period_start.isoformat() if period_start else None,
@@ -421,6 +433,8 @@ def usage_summary(service_id: int, payload: dict or None = None) -> dict:
         "quotaBytes": quota,
         "usedBytes": used_bytes,
         "remainingBytes": max(0, quota - used_bytes),
+        "purchasedGb": round(purchased_bytes / 1024 ** 3, 2),
+        "purchasedBytes": purchased_bytes,
         "traffic_basis": resolve_traffic_basis(svc),
         "usedPercent": round(used_bytes * 100 / quota, 1) if quota else 0,
         "restrictionLabel": svc.restriction_state.title(),
