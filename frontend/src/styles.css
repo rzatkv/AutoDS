@@ -2238,3 +2238,50 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
     font-size: 0.9rem;
   }
 }
+
+/* COLOUR-ONLY ACCENT CYCLE (user, 2026-12-07 ~21:12): the light,
+ * slow accent-colour drift is back — and ONLY this. The accent
+ * gradient itself (primary buttons, active nav/tabs/chips, chart and
+ * summary icon chips, progress fills, gradient text, guide step
+ * numbers) slowly drifts in hue, ±16° over 24s, via hue-rotate —
+ * the same accent-hue keyframes the old marks used before they were
+ * removed (2026-12-07), now applied to the gradient elements
+ * instead of to marks. The background stays plain/static: no scene,
+ * no blobs, no weather, no seasonal images, no marks on any host.
+ * Fixed always-on: no settings UI, no toggle, no per-admin choice,
+ * nothing reads or writes animation keys. Reduced motion: no cycle
+ * at all. */
+@keyframes accent-hue {
+  from { filter: hue-rotate(-16deg); }
+  to { filter: hue-rotate(16deg); }
+}
+html[data-accent-cycle] .btn-primary,
+html[data-accent-cycle] .layout-nav-link.active,
+html[data-accent-cycle] .settings-tab.active,
+html[data-accent-cycle] .docs-tab.active,
+html[data-accent-cycle] .cal-chip.active,
+html[data-accent-cycle] .segmented-btn.active,
+html[data-accent-cycle] .chip.active,
+html[data-accent-cycle] .chart-title-icon,
+html[data-accent-cycle] .summary-icon,
+html[data-accent-cycle] .progress-fill,
+html[data-accent-cycle] .gradient-text,
+html[data-accent-cycle] .guide-step-num {
+  animation: accent-hue 24s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-accent-cycle] .btn-primary,
+  html[data-accent-cycle] .layout-nav-link.active,
+  html[data-accent-cycle] .settings-tab.active,
+  html[data-accent-cycle] .docs-tab.active,
+  html[data-accent-cycle] .cal-chip.active,
+  html[data-accent-cycle] .segmented-btn.active,
+  html[data-accent-cycle] .chip.active,
+  html[data-accent-cycle] .chart-title-icon,
+  html[data-accent-cycle] .summary-icon,
+  html[data-accent-cycle] .progress-fill,
+  html[data-accent-cycle] .gradient-text,
+  html[data-accent-cycle] .guide-step-num {
+    animation: none;
+  }
+}

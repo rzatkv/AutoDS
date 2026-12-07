@@ -1,12 +1,12 @@
 // Animation settings REMOVED (user, 2026-12-07 ~12:48): there is no
 // animation section in Settings any more — no part toggles, no scope
 // radios, no lock note, not even a single accentCycle toggle. The
-// accent marks' slow colour cycle is fixed always-on (see
+// accent gradient's slow colour cycle is fixed always-on (see
 // accent-cycle.test.tsx); nothing in the frontend reads or writes
 // animation parts any more. These tests assert the absence: no
 // 'animations' tab, no section, and a stale ?tab=animations link or
-// stored tab degrades to the general tab. The marks still slot on
-// every page render, with no setting involved.
+// stored tab degrades to the general tab. No accent marks slot
+// anywhere — the marks system is gone (user, 2026-12-07).
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'

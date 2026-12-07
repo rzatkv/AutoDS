@@ -30,6 +30,7 @@ import { RolesPage } from './pages/RolesPage'
 import { AuditLogPage } from './pages/AuditLogPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ApiDocsPage } from './pages/ApiDocsPage'
+import { AccentCycle } from './components/AccentCycle'
 
 function CurrentPage() {
   const { route, authenticated } = useApp()
@@ -99,7 +100,17 @@ export default function App() {
  * seasonal/live-weather system is gone — no weather pill, no
  * weather settings, no seasonal scene or accent marks. The login
  * page and settings are exactly like the pre-seasonal state.
+ *
+ * One thing came back (user, 2026-12-07 ~21:12): the
+ * light, slow accent-colour cycle ONLY — <AccentCycle /> publishes
+ * html[data-accent-cycle] and the accent gradient drifts in hue.
+ * No marks, no season, no blobs, no weather.
  */
 function AppShell() {
-  return <CurrentPage />
+  return (
+    <>
+      <AccentCycle />
+      <CurrentPage />
+    </>
+  )
 }
