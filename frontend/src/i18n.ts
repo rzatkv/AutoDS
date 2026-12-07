@@ -705,27 +705,6 @@ export const strings = {
   // calendars the same way (en 'Jalali' = Shamsi).
   displayCalendar: { fa: 'تقویم نمایشی', en: 'Display calendar' },
   displayCalendarHint: { fa: 'تاریخ‌ها در همه‌جای پنل با این تقویم نمایش داده می‌شوند.', en: 'Dates everywhere in the panel are shown in this calendar.' },
-  // Animation settings (per-admin toggles, user 2026-12-04): one
-  // on/off switch per animation part — instant-apply, no Save button,
-  // same stored value as the scene (see animationPrefs.ts). Micro-
-  // animations (live badge, status dots, entrances, modal pops) stay
-  // always-on: cheap functional feedback, not scene animation.
-  animationSettings: { fa: 'تنظیمات انیمیشن', en: 'Animation settings' },
-  animationSettingsHint: { fa: 'هر بخش از انیمیشن پس‌زمینه را جداگانه روشن یا خاموش کنید؛ تغییر بلافاصله اعمال می‌شود.', en: 'Turn each part of the background animation on or off separately; changes apply immediately.' },
-  animationPartSway: { fa: 'تاب‌خوردن درختان', en: 'Tree sway' },
-  animationPartClouds: { fa: 'ابرها', en: 'Clouds' },
-  animationPartParticles: { fa: 'ذرات محیطی', en: 'Ambient particles' },
-  animationPartPrecipitation: { fa: 'بارش (باران، برف و مه)', en: 'Precipitation (rain, snow and fog)' },
-  animationPartAurora: { fa: 'شفق قطبی', en: 'Aurora' },
-  animationPartCelestial: { fa: 'خورشید، ماه و ستاره‌ها', en: 'Sun, moon and stars' },
-  animationPartAccents: { fa: 'نشانه‌های فصلی', en: 'Seasonal accents' },
-  animationPartAccentCycle: { fa: 'نشان‌های زنده', en: 'Living marks' },
-  animationPartLoginOrbs: { fa: 'گوی‌های صفحه ورود', en: 'Login page orbs' },
-  animationPartLoginHero: { fa: 'چرخش معرفی صفحه ورود', en: 'Login hero rotation' },
-  animationScopeGlobal: { fa: 'سراسری برای همه', en: 'Global for everyone' },
-  animationScopePerAdmin: { fa: 'هر ادمین جداگانه', en: 'Per admin' },
-  animationScopeHint: { fa: 'ادمین تعیین می‌کند تنظیمات انیمیشن برای همه یکسان باشد یا هر کس خودش انتخاب کند.', en: 'The admin chooses whether animation settings apply to everyone or each person chooses their own.' },
-  animationGlobalNote: { fa: 'ادمین تنظیمات را سراسری کرده است', en: 'The admin has made the settings global for everyone' },
   monthJalali1: { fa: 'فروردین', en: 'Farvardin' },
   monthJalali2: { fa: 'اردیبهشت', en: 'Ordibehesht' },
   monthJalali3: { fa: 'خرداد', en: 'Khordad' },

@@ -1,11 +1,13 @@
 /* ------------------------------------------------------------------ login
  * Demo-login styles, mirroring LicenseManagerPro's Login.css
- * (v3.0.19/v3.0.20) exactly: gradient orbs, a bare hero beside its own
- * glass form card, and the social panel as a third card — the layout
- * itself is transparent, never a wrapping glass card. Loaded after
- * styles.css (see main.tsx) so these rules win where the two files
- * overlap. Shared design tokens (--accent, --glass, …) live in
- * styles.css — this file only styles the login page itself.
+ * (v3.0.19/v3.0.20): a bare hero beside its own glass form card,
+ * and the social panel as a third card — the layout itself is
+ * transparent, never a wrapping glass card. (The gradient orbs and
+ * the hero auto-rotation were removed with every other animation,
+ * user 2026-12-07.) Loaded after styles.css (see main.tsx) so these
+ * rules win where the two files overlap. Shared design tokens
+ * (--accent, --glass, …) live in styles.css — this file only styles
+ * the login page itself.
  *
  * Deliberate AutoDS differences from LMP (not parity defects):
  * - hero slides carry a 30px lucide icon each (2026-11-30);
@@ -21,10 +23,10 @@
   align-items: center;
   min-height: 100vh;
   min-height: 100dvh;
-  /* Seasonal scene (user, 2026-12-02): the login page is transparent
-     so the trees show around the form/hero, never over them. The hero
-     gradient survives as a translucent wash (::before, 0.6) over the
-     scene — brand look kept, hero text stays readable, orbs unchanged. */
+  /* The login page is transparent; the hero gradient survives as a
+     translucent wash (::before, 0.6) — brand look kept, hero text
+     stays readable. (The seasonal scene behind it was removed with
+     every other animation, user 2026-12-07.) */
   background: transparent;
   position: relative;
   overflow: hidden;
@@ -83,20 +85,6 @@
 html[data-theme='light'] .login-container::before {
   -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 200px, #000 360px);
   mask-image: linear-gradient(180deg, transparent 0, transparent 200px, #000 360px);
-}
-
-/* Floating gradient orbs: slow GPU-friendly drift (transform only).
-   LMP v3.0.19 values — blur 70px -> 40px, opacity up to 0.65,
-   travel 40px -> 200px, cycles 18/22/15s -> 7/8/6s: the old orbs
-   moved on paper but read as zero visible change. */
-.login-orbs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.login-orb { position: absolute; border-radius: 50%; filter: blur(40px); opacity: 0.65; will-change: transform; }
-.login-orb-1 { width: 420px; height: 420px; background: var(--accent); top: -120px; inset-inline-start: -80px; opacity: 0.22; animation: login-orb-drift 7s ease-in-out infinite alternate; } /* 2026-12-03 user: dim the orb — at 0.65 it tinted the login top-right corner purple in light theme */
-.login-orb-2 { width: 360px; height: 360px; background: var(--accent-2); bottom: -140px; inset-inline-end: -60px; animation: login-orb-drift 8s ease-in-out infinite alternate-reverse; }
-.login-orb-3 { width: 200px; height: 200px; background: #8ed8ff; top: 55%; inset-inline-start: 55%; opacity: 0.5; animation: login-orb-drift 6s ease-in-out infinite alternate; }
-@keyframes login-orb-drift {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(200px, -130px, 0) scale(1.3); }
 }
 
 /* Side-by-side hero + form on desktop; stacked on phone. The layout
@@ -359,8 +347,6 @@ html[data-theme='light'] .login-container::before {
   .login-hero-logo { width: 64px; height: 64px; margin-bottom: 12px; }
   .login-hero-slides { min-height: 72px; }
   .login-hero-slide { font-size: 19px; }
-  .login-orb-1 { width: 260px; height: 260px; }
-  .login-orb-2 { width: 220px; height: 220px; }
   /* ROUND 17 A — phone hero scrim (LIGHT theme only): with the
      wash mask extended to phones the white hero text sits over the
      raw pale sky (measured contrast 1.65:1 at 360px, 1.66:1 at
@@ -443,35 +429,9 @@ html[data-theme='light'] .login-container::before {
 .login-captcha-title { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
 .login-captcha .form-group { margin-bottom: 8px; }
 
-/* Reduced motion: still frame, no drift, no entrance animation. */
+/* Reduced motion: still frame, no entrance animation. */
 @media (prefers-reduced-motion: reduce) {
   .login-hero-slides { transition: none; }
-  .login-orb { animation: none; }
   .login-anim { animation: none; }
   .login-hero-slide { transition: none; }
-}
-
-/* ANIMATION TOGGLES (2026-12-04, animation-settings round):
- * per-part kill-switches driven by the html[data-anim-<part>="0"]
- * attributes the Settings side publishes (App.tsx is the single
- * writer). The login orbs are hidden entirely when 'loginOrbs' is
- * OFF, and the one-shot entrance rise is killed when 'loginHero' is
- * OFF (the hero-slide auto-rotation is gated in LoginPage.tsx,
- * which reads the same html attribute on every tick). */
-html[data-anim-loginOrbs='0'] .login-orb,
-html[data-anim-loginorbs='0'] .login-orb,
-html[data-anim-login-orbs='0'] .login-orb {
-  display: none !important;
-}
-html[data-anim-loginHero='0'] .login-anim,
-html[data-anim-loginhero='0'] .login-anim,
-html[data-anim-login-hero='0'] .login-anim {
-  animation: none !important;
-}
-
-/* PHONE LIGHTENING (2026-12-04): the orbs' 40px blur is the login
- * page's heavy layer — on small screens it drops to 16px. The drift
- * itself is transform-only and stays. */
-@media (max-width: 640px) {
-  .login-orb { filter: blur(16px); }
 }

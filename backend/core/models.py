@@ -146,10 +146,10 @@ class SiteSettings(models.Model):
     # API only ever exposes has_key + the last-4 hint.
     weather_provider = models.CharField(max_length=20, default="open-meteo", db_column="weather_provider")
     weather_api_key_enc = models.BinaryField(max_length=512, null=True, blank=True, db_column="weather_api_key_enc")
-    # Animation scope (user, 2026-12-06): "global" (the default — the
-    # animation toggles apply to EVERYONE) or "per_admin" (each admin's
-    # own toggles). The shared parts for global scope live here too, so
-    # flipping the scope preserves both configs.
+    # Animation settings — DORMANT since 2026-12-07 (user order): the
+    # animation settings were removed from the API entirely (the
+    # accent cycle is fixed and always-on, frontend-only). These
+    # columns stay in the DB unwired; nothing reads or writes them.
     animation_scope = models.CharField(max_length=10, default="global", db_column="animation_scope")
     animation_parts_global = models.JSONField(default=dict, db_column="animation_parts_global")
     updated_at = models.DateTimeField(auto_now=True, db_column="updated_at")
@@ -354,10 +354,9 @@ class AdminPreference(models.Model):
     theme_custom = models.JSONField(default=dict, db_column="theme_custom")
     calendar_system = models.CharField(
         max_length=10, default="jalali", db_column="calendar_system")
-    # Animation settings (user, 2026-12-04): per-part on/off toggles
-    # for the scene, one boolean per part, all default ON (missing
-    # keys degrade to ON in preferences_out). JSON object, like
-    # theme_custom — the part list grows with future animation rounds.
+    # Animation settings — DORMANT since 2026-12-07 (user order, see
+    # SiteSettings): removed from the API; nothing reads or writes
+    # this column.
     animation_parts = models.JSONField(default=dict, db_column="animation_parts")
     weather_city = models.CharField(max_length=190, default="", db_column="weather_city")
     weather_country = models.CharField(max_length=190, default="", db_column="weather_country")

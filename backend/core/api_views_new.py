@@ -473,14 +473,17 @@ def my_preferences(request):
     ser = PreferencesSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     try:
+        # Animation settings REMOVED from the API (user, 2026-12-07):
+        # a PUT carrying animation_scope / animation_parts is rejected
+        # with 400, like any other invalid preferences key. DRF drops
+        # undeclared fields from validated_data, so the raw payload
+        # must be checked here.
+        for key in ("animation_scope", "animation_parts"):
+            if key in request.data:
+                raise ServicesError(
+                    "animation settings are no longer supported: %s" % key,
+                    400)
         data = dict(ser.validated_data)
-        # The animation_parts DictField carries a {} default, which
-        # would make a theme/scope-only PUT look like an explicit
-        # empty-parts save; only treat parts as present when the
-        # client actually sent them, so a scope change without parts
-        # touches neither parts store.
-        if "animation_parts" not in request.data:
-            data.pop("animation_parts", None)
         return Response(update_preferences(admin, data))
     except ServicesError as exc:
         return _err(exc)

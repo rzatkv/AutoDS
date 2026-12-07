@@ -1,20 +1,38 @@
 import { useEffect } from 'react'
-import { ANIMATION_PARTS } from './animationPrefs'
 import { AppProvider, useApp } from './context'
 import { LiveProvider } from './live/LiveProvider'
+import { AccentCycle } from './components/AccentCycle'
 import { Layout, usePanelName } from './components/Layout'
 import { LoginPage } from './components/LoginPage'
 import { ResetPasswordPage } from './components/ResetPasswordPage'
-import WeatherBackground, { getWeatherDisplayKind } from './components/WeatherBackground'
 import { useWeather } from './useWeather'
-import type { Season, WeatherState } from './weather'
-import {
-  AboutPage, ActionLogsPage, AdminSessionsPage, AdminsPage, ApiDocsPage, AuditLogPage, ConsumedTrafficPage,
-  CustomerGroupsPage, CustomersPage, DashboardPage, DeviceActionsPage, DevicesPage,
-  DownloadsPage, NfsenPage, NotificationsPage, PoliciesPage, ProfilePage, PurchasedTrafficPage,
-  ReportsPage, SentNotificationsPage, ServiceGroupsPage, ServicesPage, SettingsPage,
-  TemplatesPage, UsageGuidePage, RolesPage,
-} from './pages'
+import type { WeatherState } from './weather'
+import { DashboardPage } from './pages/DashboardPage'
+import { ServicesPage } from './pages/ServicesPage'
+import { CustomersPage } from './pages/CustomersPage'
+import { SentNotificationsPage } from './pages/SentNotificationsPage'
+import { PurchasedTrafficPage } from './pages/PurchasedTrafficPage'
+import { CustomerGroupsPage } from './pages/CustomerGroupsPage'
+import { ServiceGroupsPage } from './pages/ServiceGroupsPage'
+import { ReportsPage } from './pages/ReportsPage'
+import { DevicesPage } from './pages/DevicesPage'
+import { DeviceActionsPage } from './pages/DeviceActionsPage'
+import { ConsumedTrafficPage } from './pages/ConsumedTrafficPage'
+import { ActionLogsPage } from './pages/ActionLogsPage'
+import { ProfilePage } from './pages/ProfilePage'
+import { AboutPage } from './pages/AboutPage'
+import { DownloadsPage } from './pages/DownloadsPage'
+import { UsageGuidePage } from './pages/UsageGuidePage'
+import { NfsenPage } from './pages/NfsenPage'
+import { TemplatesPage } from './pages/TemplatesPage'
+import { PoliciesPage } from './pages/PoliciesPage'
+import { NotificationsPage } from './pages/NotificationsPage'
+import { AdminsPage } from './pages/AdminsPage'
+import { AdminSessionsPage } from './pages/AdminSessionsPage'
+import { RolesPage } from './pages/RolesPage'
+import { AuditLogPage } from './pages/AuditLogPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { ApiDocsPage } from './pages/ApiDocsPage'
 
 function CurrentPage({ weather }: { weather: WeatherState }) {
   const { route, authenticated } = useApp()
@@ -62,7 +80,11 @@ function CurrentPage({ weather }: { weather: WeatherState }) {
       default: return <DashboardPage />
     }
   }
-  return <Layout>{content()}</Layout>
+  return (
+    <Layout>
+      {content()}
+    </Layout>
+  )
 }
 
 export default function App() {
@@ -76,52 +98,19 @@ export default function App() {
 }
 
 /**
- * Owns the single `useWeather()` call (it used to live in
- * AppBackground): the background scene AND the login-page weather
- * pill read the same weather state, so the pill never triggers its
- * own fetch and never disagrees with the scene.
+ * Owns the single `useWeather()` call: the login-page weather pill
+ * reads the same weather state the app already fetches, so the pill
+ * never triggers its own fetch — and the season feeds the accent
+ * marks (AccentCycle publishes it on <html> for the accent CSS).
+ * There is no animated background any more (user, 2026-12-07): the
+ * only animation left is the accent marks' slow colour cycle.
  */
 function AppShell() {
   const { season, weather } = useWeather()
   return (
     <>
-      <AppBackground season={season} weather={weather} />
+      <AccentCycle season={season} />
       <CurrentPage weather={weather} />
     </>
-  )
-}
-
-/** Seasonal + live-weather background (user, 2026-12-02). Lives under
- * AppProvider so it can read the route. The scene renders on ALL pages
- * INCLUDING login: the login container is transparent with a
- * translucent hero-gradient wash (login.css), so the trees show around
- * the form/hero, never over it (the login orbs stay as-is). The layer
- * sits in the existing `.app-bg` div (fixed, z-index 0,
- * pointer-events none, aria-hidden) behind the `.layout` shell.
- *
- * Animation settings (user, 2026-12-04) — THE CONTRACT the scene
- * reads: (a) `animationParts` is passed as a prop to
- * `WeatherBackground`; (b) every part is published on `<html>` as
- * `data-anim-<part>` = "1" when ON, "0" when OFF, for ALL 10 parts.
- * The scene only READS these attributes, never sets them; this
- * component is the single writer. */
-function AppBackground({ season, weather }: { season: Season; weather: WeatherState }) {
-  const { animationParts } = useApp()
-  useEffect(() => {
-    const root = document.documentElement
-    for (const part of ANIMATION_PARTS) {
-      root.setAttribute(`data-anim-${part}`, animationParts[part] ? '1' : '0')
-    }
-  }, [animationParts])
-  return (
-    <div
-      className="app-bg"
-      data-testid="app-background"
-      data-season={season}
-      data-weather={getWeatherDisplayKind(weather)}
-      aria-hidden="true"
-    >
-      <WeatherBackground season={season} weather={weather} animationParts={animationParts} />
-    </div>
   )
 }

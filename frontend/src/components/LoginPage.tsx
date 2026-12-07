@@ -8,15 +8,15 @@ import { demoPassword, mockTwoFaEnabled } from '../mockData'
 import { useApp } from '../context'
 import { LanguageToggle, ThemeToggle, usePanelName } from './Layout'
 import { Modal } from './Modal'
-import { isAnimationPartEnabled } from './WeatherBackground'
 import { displayName, findCityInCountry } from '../locationData'
 import { formatWeatherLocation } from '../locationPrefs'
 import { TEHRAN_LOCATION, type WeatherLocation, type WeatherState } from '../weather'
 
 /**
- * Demo-login page in LMP's Login.js style: gradient orbs, glass card,
- * gradient hero with rotating feature slides, branding, inputs and a
- * gradient submit button — plus the demo credentials shown on the
+ * Demo-login page in LMP's Login.js style: glass card, gradient
+ * hero with feature slides (static — the auto-rotation was removed
+ * with every other animation, user 2026-12-07), branding, inputs and
+ * a gradient submit button — plus the demo credentials shown on the
  * page, like LMP's demo login (demo@demo.com / demo1234).
  *
  * Bilingual labels are literals in this file by design — src/i18n.ts
@@ -386,8 +386,11 @@ export function LoginPage({ weather }: { weather?: WeatherState }) {
   const [code, setCode] = useState('')
   const [recoveryCode, setRecoveryCode] = useState('')
   const [codeError, setCodeError] = useState<'invalid' | 'locked' | null>(null)
+  // Hero slides are STATIC (user, 2026-12-07: the loginHero auto-
+  // rotation was removed with every other animation): the user picks
+  // a slide with the dots below; nothing rotates on its own. Only
+  // the accent marks' slow colour cycle still moves on this page.
   const [slide, setSlide] = useState(0)
-  const [heroPaused, setHeroPaused] = useState(false)
   // GAP 1 — social login (public config; fails quietly to "not
   // configured" when the backend has no credentials). In demo mode
   // the mock config is used and the buttons sign in as the demo user.
@@ -576,21 +579,6 @@ export function LoginPage({ weather }: { weather?: WeatherState }) {
     }
   }
 
-  useEffect(() => {
-    if (heroPaused) return undefined
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
-    const id = setInterval(() => {
-      // ANIMATION TOGGLE (2026-12-04): the 'loginHero' part gates the
-      // automatic rotation — the sibling-published html attribute is
-      // read on every tick, so toggling OFF stops the rotation live
-      // and toggling back ON resumes it without a remount. Manual dot
-      // clicks still change the slide (user-initiated, not automatic
-      // rotation); the entrance rise is gated in login.css.
-      if (isAnimationPartEnabled('loginHero')) setSlide((s) => (s + 1) % labels.hero.length)
-    }, 5000)
-    return () => clearInterval(id)
-  }, [heroPaused, labels.hero.length])
-
   async function submit(event: FormEvent) {
     event.preventDefault()
     // Demo mode has no real auth backend (the mock /auth/login accepts
@@ -720,24 +708,13 @@ export function LoginPage({ weather }: { weather?: WeatherState }) {
 
   return (
     <div data-testid="login-page" className="login-container">
-      <div className="login-orbs" aria-hidden="true">
-        <span className="login-orb login-orb-1" />
-        <span className="login-orb login-orb-2" />
-        <span className="login-orb login-orb-3" />
-      </div>
       <div className="login-top-controls">
         <WeatherPill weather={weather} lang={lang === 'en' ? 'en' : 'fa'} />
         <ThemeToggle />
         <LanguageToggle />
       </div>
       <div className="login-layout">
-        <div
-          className="login-hero"
-          onMouseEnter={() => setHeroPaused(true)}
-          onMouseLeave={() => setHeroPaused(false)}
-          onFocus={() => setHeroPaused(true)}
-          onBlur={() => setHeroPaused(false)}
-        >
+        <div className="login-hero">
           <img className="login-hero-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
           <div className="login-hero-slides" aria-live="polite">
             {labels.hero.map((line, i) => (
@@ -759,7 +736,7 @@ export function LoginPage({ weather }: { weather?: WeatherState }) {
             ))}
           </div>
         </div>
-        <form className="login-form login-anim" onSubmit={step === 'code' ? submitCode : submit} data-testid="login-form">
+        <form className="login-form" onSubmit={step === 'code' ? submitCode : submit} data-testid="login-form">
           <img className="login-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
           <h1>{panelName}</h1>
           <p className="login-subtitle">{labels.subtitle}</p>
@@ -933,7 +910,7 @@ export function LoginPage({ weather }: { weather?: WeatherState }) {
             the form (see login.css). Telegram + Google only (user,
             2026-12-01) — no GitHub. */}
         {step === 'password' && (
-          <div data-testid="login-social" className="social-panel login-anim">
+          <div data-testid="login-social" className="social-panel">
             <div className="social-divider"><span>{labels.socialTitle}</span></div>
             <div className="social-row">
               {socialError && (

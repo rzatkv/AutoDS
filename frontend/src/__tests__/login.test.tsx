@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { DEMO_EMAIL, DEMO_PASSWORD, formatWeatherPill } from '../components/LoginPage'
 import { TEHRAN_LOCATION } from '../weather'
@@ -47,6 +47,27 @@ describe('demo login page (2026-11-29 redirect)', () => {
     expect(demo).toHaveTextContent(DEMO_PASSWORD)
     expect(demo).toHaveTextContent('demo@autods.local')
     expect(demo).toHaveTextContent('demo1234')
+  })
+
+  it('hero slides are static: no auto-rotation, dots still switch manually', () => {
+    // Login hero rotation was removed with every other animation
+    // (user, 2026-12-07): the slides only change on a dot click.
+    vi.useFakeTimers()
+    try {
+      renderDemo('login')
+      const active = () => document.querySelector('.login-hero-slide.active')?.textContent ?? ''
+      const first = active()
+      expect(first).toContain('مصرف ترافیک را زنده ببینید')
+      act(() => { vi.advanceTimersByTime(30000) })
+      expect(active()).toBe(first)
+      const dots = document.querySelectorAll('.login-hero-dot')
+      expect(dots.length).toBe(4)
+      fireEvent.click(dots[2])
+      expect(active()).not.toBe(first)
+      expect(active()).toContain('سیاست‌ها و دستورها')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows the weather pill (country · province · city) on the login page', () => {

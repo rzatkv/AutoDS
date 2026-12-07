@@ -207,22 +207,26 @@ describe('round: navigation + i18n', () => {
   })
 })
 
-describe('round: animated background + forgot-password popup', () => {
-  it('renders the animated background on the login page (with its own orbs)', () => {
+describe('round: animated background removed + forgot-password popup', () => {
+  it('renders NO animated background on the login page (and no login orbs)', () => {
     renderRoute('login')
-    const bg = screen.getByTestId('app-background')
-    expect(bg).toBeInTheDocument()
-    expect(bg.querySelectorAll('.app-bg-blob')).toHaveLength(3)
-    expect(bg.getAttribute('aria-hidden')).toBe('true')
-    expect(document.querySelector('.login-orbs')).not.toBeNull()
+    expect(screen.getByTestId('login-page')).toBeInTheDocument()
+    expect(screen.queryByTestId('app-background')).toBeNull()
+    expect(document.querySelector('.app-bg')).toBeNull()
+    expect(document.querySelector('.weather-scene')).toBeNull()
+    expect(document.querySelector('.login-orbs')).toBeNull()
+    // The only animation left is the accent marks' slow colour cycle:
+    // hosts still get their slots, fixed always-on.
+    expect(document.querySelectorAll('[data-accent-slot]').length).toBeGreaterThan(0)
   })
 
-  it('renders the animated background on an app page', async () => {
+  it('renders NO animated background on an app page', async () => {
     renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
-    const bg = screen.getByTestId('app-background')
-    expect(bg).toBeInTheDocument()
-    expect(bg.querySelectorAll('.app-bg-blob')).toHaveLength(3)
+    expect(screen.queryByTestId('app-background')).toBeNull()
+    expect(document.querySelector('.app-bg')).toBeNull()
+    expect(document.querySelector('.weather-scene')).toBeNull()
+    expect(document.querySelectorAll('[data-accent-slot]').length).toBeGreaterThan(0)
   })
 
   it('forgot password opens as a popup over the unchanged login form', () => {

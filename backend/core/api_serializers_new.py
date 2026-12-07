@@ -101,16 +101,9 @@ class PreferencesSerializer(serializers.Serializer):
     # Header calendar popover (user, 2026-11-30): optional, default jalali.
     calendar_system = serializers.ChoiceField(
         choices=("jalali", "gregorian", "hijri"), required=False)
-    # Animation settings (user, 2026-12-04): optional dict of
-    # part-id -> bool; validated in services_new.update_preferences
-    # (unknown key or non-bool -> 400). Old clients omit it.
-    animation_parts = serializers.DictField(required=False, default=dict)
-    # Animation scope (user, 2026-12-06): "global" | "per_admin";
-    # only a settings.manage admin may change it (enforced in
-    # services_new.update_preferences — 403 otherwise). Old clients
-    # omit it; absent means "keep the current scope".
-    animation_scope = serializers.ChoiceField(
-        choices=("global", "per_admin"), required=False)
+    # Animation settings REMOVED from the API (user, 2026-12-07): the
+    # serializer no longer declares animation_scope / animation_parts
+    # — a PUT carrying them is rejected with 400 in the view.
     # Weather location (user, 2026-12-02): optional per-admin city;
     # null/empty clears it (falls back to the Settings default).
     weather_city = serializers.CharField(
