@@ -64,7 +64,7 @@ describe('animation settings are gone (user, 2026-12-07)', () => {
     expect(screen.queryByTestId('animation-settings-section')).toBeNull()
   })
 
-  it('the accent marks still slot on render — always-on, no setting involved', async () => {
+  it('no accent marks are slotted on render', async () => {
     // Stale stored animation keys must not suppress the marks.
     window.localStorage.setItem('autods.animation.parts', JSON.stringify({
       sway: false, clouds: false, particles: false, precipitation: false,
@@ -74,8 +74,8 @@ describe('animation settings are gone (user, 2026-12-07)', () => {
     window.localStorage.setItem('autods.animation.scope', 'per_admin')
     renderAuthed('dashboard')
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
-    expect(document.querySelectorAll('[data-accent-slot]').length).toBeGreaterThan(0)
-    expect(document.documentElement.dataset.season).toBeTruthy()
+    expect(document.querySelectorAll('[data-accent-slot]').length).toBe(0)
+    expect(document.documentElement.dataset.season).toBeFalsy()
   })
 
   it('no animation key is read or written: toggling nothing leaves no animation localStorage keys', async () => {

@@ -215,9 +215,9 @@ describe('round: animated background removed + forgot-password popup', () => {
     expect(document.querySelector('.app-bg')).toBeNull()
     expect(document.querySelector('.weather-scene')).toBeNull()
     expect(document.querySelector('.login-orbs')).toBeNull()
-    // The only animation left is the accent marks' slow colour cycle:
-    // hosts still get their slots, fixed always-on.
-    expect(document.querySelectorAll('[data-accent-slot]').length).toBeGreaterThan(0)
+    // The accent marks are gone too (user, 2026-12-07): no host
+    // gets a slot any more.
+    expect(document.querySelectorAll('[data-accent-slot]').length).toBe(0)
   })
 
   it('renders NO animated background on an app page', async () => {
@@ -226,7 +226,7 @@ describe('round: animated background removed + forgot-password popup', () => {
     expect(screen.queryByTestId('app-background')).toBeNull()
     expect(document.querySelector('.app-bg')).toBeNull()
     expect(document.querySelector('.weather-scene')).toBeNull()
-    expect(document.querySelectorAll('[data-accent-slot]').length).toBeGreaterThan(0)
+    expect(document.querySelectorAll('[data-accent-slot]').length).toBe(0)
   })
 
   it('forgot password opens as a popup over the unchanged login form', () => {

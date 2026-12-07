@@ -1,7 +1,9 @@
-// Weather location pickers (user, 2026-12-02): cascading Country →
-// Province → City dropdowns (bundled offline dataset, no typing, no
-// live search), Profile save + clear flows, Settings default save
-// flow, and the mock preferences / weather-default endpoints.
+// Weather location leftovers (full pre-seasonal revert, 2026-12-07):
+// the Profile + Settings weather UI is gone — this file asserts that
+// absence. What stays tested: the cascading Country → Province →
+// City picker component itself (bundled offline dataset, no typing,
+// no live search), city/country name localization, and the mock
+// preferences / weather-default endpoints.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
@@ -23,26 +25,6 @@ function loginAsAdmin() {
     'autods.user',
     JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
   )
-}
-
-function pickCascade(
-  ids: { country: string; province: string; city: string },
-  countryCode: string, provinceName: string, cityName: string,
-) {
-  fireEvent.change(screen.getByTestId(ids.country), { target: { value: countryCode } })
-  fireEvent.change(screen.getByTestId(ids.province), { target: { value: provinceName } })
-  fireEvent.change(screen.getByTestId(ids.city), { target: { value: cityName } })
-}
-
-const PROFILE_IDS = {
-  country: 'profile-weather-country',
-  province: 'profile-weather-province',
-  city: 'profile-weather-city',
-}
-const SETTINGS_IDS = {
-  country: 'default-weather-country',
-  province: 'default-weather-province',
-  city: 'default-weather-city',
 }
 
 beforeEach(() => {
@@ -199,135 +181,23 @@ describe('LocationCascade', () => {
   })
 })
 
-describe('Profile weather location', () => {
-  it('shows the Tehran fallback in Persian in the fa UI', () => {
+describe('weather UI is gone (full pre-seasonal revert, 2026-12-07)', () => {
+  it('profile page has no weather location section', async () => {
     loginAsAdmin()
     window.location.hash = '#/profile'
     render(<App />)
-    expect(screen.getByTestId('profile-weather-section')).toBeInTheDocument()
-    // Bug 1 (user, 2026-12-02): the fallback used to render the Latin
-    // «Tehran, Iran» in the Persian UI — it must be «تهران، ایران».
-    expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('تهران، ایران')
-    expect(screen.getByTestId('profile-weather-current')).not.toHaveTextContent('Tehran, Iran')
-    expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('پیش‌فرض: تهران، ایران')
-    // Save starts disabled: no city picked yet.
-    expect(screen.getByTestId('profile-weather-save')).toBeDisabled()
+    await waitFor(() => expect(screen.getByTestId('profile-card')).toBeInTheDocument())
+    expect(screen.queryByTestId('profile-weather-section')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('profile-weather-detect')).not.toBeInTheDocument()
   })
 
-  it('shows the Tehran fallback in Latin in the en UI', () => {
-    loginAsAdmin()
-    window.localStorage.setItem('autods.lang', 'en')
-    window.location.hash = '#/profile'
-    render(<App />)
-    expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('Tehran, Iran')
-    expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('Default: Tehran, Iran')
-    expect(screen.getByTestId('profile-weather-current')).not.toHaveTextContent('تهران')
-  })
-
-  it('save persists the picked city, confirms, and dispatches the location-change event', async () => {
-    loginAsAdmin()
-    window.location.hash = '#/profile'
-    const events: Event[] = []
-    const listener = (event: Event) => { events.push(event) }
-    window.addEventListener('autods-weather-location-change', listener)
-    try {
-      render(<App />)
-      pickCascade(PROFILE_IDS, 'FR', 'Île-de-France', 'Paris')
-      expect(screen.getByTestId('profile-weather-save')).not.toBeDisabled()
-      fireEvent.click(screen.getByTestId('profile-weather-save'))
-      await waitFor(() => expect(screen.getByTestId('profile-weather-saved')).toBeInTheDocument())
-      expect(JSON.parse(window.localStorage.getItem('autods.weather.profile') || 'null')).toEqual({
-        city: 'Paris', country: 'France', latitude: 48.8566, longitude: 2.3522,
-      })
-      expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('پاریس، فرانسه')
-      expect(screen.getByTestId('profile-weather-current')).not.toHaveTextContent('Paris, France')
-      expect(events.length).toBe(1)
-    } finally {
-      window.removeEventListener('autods-weather-location-change', listener)
-    }
-  })
-
-  it('clear removes the profile city and falls back to Tehran', async () => {
-    loginAsAdmin()
-    window.location.hash = '#/profile'
-    render(<App />)
-    pickCascade(PROFILE_IDS, 'IR', 'Tehran', 'Tehran')
-    fireEvent.click(screen.getByTestId('profile-weather-save'))
-    await waitFor(() => expect(screen.getByTestId('profile-weather-saved')).toBeInTheDocument())
-    fireEvent.click(screen.getByTestId('profile-weather-clear'))
-    await waitFor(() => expect(window.localStorage.getItem('autods.weather.profile')).toBeNull())
-    expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('تهران، ایران')
-    expect(screen.getByTestId('profile-weather-current')).not.toHaveTextContent('Tehran, Iran')
-  })
-
-  it('a saved city shows Persian in fa and Latin in en', async () => {
-    loginAsAdmin()
-    window.location.hash = '#/profile'
-    render(<App />)
-    pickCascade(PROFILE_IDS, 'IR', 'Tehran', 'Tehran')
-    fireEvent.click(screen.getByTestId('profile-weather-save'))
-    await waitFor(() => expect(screen.getByTestId('profile-weather-saved')).toBeInTheDocument())
-    expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('تهران، ایران')
-    fireEvent.click(screen.getByTestId('language-toggle'))
-    await waitFor(() => expect(screen.getByTestId('language-option-en')).toBeInTheDocument())
-    fireEvent.click(screen.getByTestId('language-option-en'))
-    await waitFor(() => expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('Tehran, Iran'))
-    expect(screen.getByTestId('profile-weather-current')).not.toHaveTextContent('تهران')
-    fireEvent.click(screen.getByTestId('language-toggle'))
-    await waitFor(() => expect(screen.getByTestId('language-option-fa')).toBeInTheDocument())
-    fireEvent.click(screen.getByTestId('language-option-fa'))
-    await waitFor(() => expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('تهران، ایران'))
-  })
-})
-
-describe('Settings default weather location', () => {
-  function renderSettings() {
+  it('settings page has no weather sections', async () => {
     loginAsAdmin()
     window.location.hash = '#/settings?tab=general'
     render(<App />)
-    return waitFor(() => expect(screen.getByTestId('default-weather-section')).toBeInTheDocument())
-  }
-
-  it('reads the current default on mount (Tehran initially, Persian in fa UI)', async () => {
-    await renderSettings()
-    await waitFor(() => expect(screen.getByTestId('default-weather-current')).toHaveTextContent('تهران، ایران'))
-    expect(screen.getByTestId('default-weather-current')).not.toHaveTextContent('Tehran, Iran')
-    // The cascade preselects the stored default.
-    expect((screen.getByTestId('default-weather-country') as HTMLSelectElement).value).toBe('IR')
-    expect((screen.getByTestId('default-weather-province') as HTMLSelectElement).value).toBe('Tehran')
-    expect((screen.getByTestId('default-weather-city') as HTMLSelectElement).value).toBe('Tehran')
-  })
-
-  it('reads the current default in Latin in the en UI', async () => {
-    loginAsAdmin()
-    window.localStorage.setItem('autods.lang', 'en')
-    window.location.hash = '#/settings?tab=general'
-    render(<App />)
-    await waitFor(() => expect(screen.getByTestId('default-weather-section')).toBeInTheDocument())
-    await waitFor(() => expect(screen.getByTestId('default-weather-current')).toHaveTextContent('Tehran, Iran'))
-    expect(screen.getByTestId('default-weather-current')).not.toHaveTextContent('تهران')
-  })
-
-  it('save persists the picked city server-side (mock), confirms, and dispatches the event', async () => {
-    const events: Event[] = []
-    const listener = (event: Event) => { events.push(event) }
-    window.addEventListener('autods-weather-location-change', listener)
-    try {
-      await renderSettings()
-      pickCascade(SETTINGS_IDS, 'DE', 'Berlin', 'Berlin')
-      fireEvent.click(screen.getByTestId('default-weather-save'))
-      await waitFor(() => expect(screen.getByTestId('default-weather-saved')).toBeInTheDocument())
-      const stored = await apiGet<{ city: string; country: string }>('/settings/weather')
-      expect(stored.data.city).toBe('Berlin')
-      expect(stored.data.country).toBe('Germany')
-      expect(JSON.parse(window.localStorage.getItem('autods.weather.default') || 'null')).toEqual({
-        city: 'Berlin', country: 'Germany', latitude: 52.52, longitude: 13.405,
-      })
-      expect(screen.getByTestId('default-weather-current')).toHaveTextContent('برلین، آلمان')
-      expect(events.length).toBe(1)
-    } finally {
-      window.removeEventListener('autods-weather-location-change', listener)
-    }
+    await waitFor(() => expect(screen.getByTestId('settings-admins-link')).toBeInTheDocument())
+    expect(screen.queryByTestId('default-weather-section')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('weather-provider-section')).not.toBeInTheDocument()
   })
 })
 

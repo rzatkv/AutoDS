@@ -1,9 +1,10 @@
-// Multi-provider weather Settings (user, 2026-12-02): provider
-// select + keyed key input + masked saved key + test connection, and
-// the mock provider / test / current endpoints. Demo/mock mode uses
-// mock data — no real keys.
+// Multi-provider weather Settings — REMOVED in the full pre-seasonal
+// revert (2026-12-07): the provider select + key input + test UI is
+// gone, and this file asserts that absence. What stays tested: the
+// mock provider / test / current endpoints. Demo/mock mode uses mock
+// data — no real keys.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { apiGet, apiPost, apiPut } from '../api'
 import { resetMockRound } from '../mockData'
@@ -24,7 +25,7 @@ function renderSettings() {
   loginAsAdmin()
   window.location.hash = '#/settings?tab=general'
   render(<App />)
-  return waitFor(() => expect(screen.getByTestId('weather-provider-section')).toBeInTheDocument())
+  return waitFor(() => expect(screen.getByTestId('settings-admins-link')).toBeInTheDocument())
 }
 
 beforeEach(() => {
@@ -32,73 +33,11 @@ beforeEach(() => {
   window.localStorage.clear()
 })
 
-describe('Settings weather provider', () => {
-  it('defaults to the free provider with no key input shown', async () => {
+describe('weather provider UI is gone (full pre-seasonal revert, 2026-12-07)', () => {
+  it('settings page has no weather provider section', async () => {
     await renderSettings()
-    const select = screen.getByTestId('weather-provider-select') as HTMLSelectElement
-    expect(select.value).toBe('open-meteo')
-    expect(screen.queryByTestId('weather-provider-key')).not.toBeInTheDocument()
-    expect(screen.getByTestId('weather-provider-section')).toHaveTextContent('اگر ارائه‌دهنده انتخاب‌شده پاسخ ندهد')
-  })
-
-  it('a keyed provider shows the key input; saving stores it masked (last 4 only)', async () => {
-    await renderSettings()
-    fireEvent.change(screen.getByTestId('weather-provider-select'), { target: { value: 'openweathermap' } })
-    const keyInput = screen.getByTestId('weather-provider-key') as HTMLInputElement
-    expect(keyInput.type).toBe('password')
-    fireEvent.change(keyInput, { target: { value: 'sk-test-key-1234' } })
-    fireEvent.click(screen.getByTestId('weather-provider-save'))
-    await waitFor(() => expect(screen.getByTestId('weather-provider-saved')).toBeInTheDocument())
-    expect(screen.getByTestId('weather-provider-key-saved')).toHaveTextContent('••••1234')
-    expect(screen.getByTestId('weather-provider-section').textContent).not.toContain('sk-test-key-1234')
-    const stored = await apiGet<{ provider: string; has_key: boolean; key_hint: string }>('/settings/weather/provider')
-    expect(stored.data.provider).toBe('openweathermap')
-    expect(stored.data.has_key).toBe(true)
-    expect(stored.data.key_hint).toBe('••••1234')
-  })
-
-  it('saving with an empty key field keeps the stored key', async () => {
-    await apiPut('/settings/weather/provider', { provider: 'weatherapi', api_key: 'wa-key-9999' })
-    await renderSettings()
-    const select = screen.getByTestId('weather-provider-select') as HTMLSelectElement
-    expect(select.value).toBe('weatherapi')
-    expect(screen.getByTestId('weather-provider-key-saved')).toHaveTextContent('••••9999')
-    fireEvent.click(screen.getByTestId('weather-provider-save'))
-    await waitFor(() => expect(screen.getByTestId('weather-provider-saved')).toBeInTheDocument())
-    const stored = await apiGet<{ has_key: boolean; key_hint: string }>('/settings/weather/provider')
-    expect(stored.data.has_key).toBe(true)
-    expect(stored.data.key_hint).toBe('••••9999')
-  })
-
-  it('save dispatches the provider-change event', async () => {
-    await renderSettings()
-    const events: Event[] = []
-    const listener = (event: Event) => { events.push(event) }
-    window.addEventListener('autods-weather-provider-change', listener)
-    try {
-      fireEvent.change(screen.getByTestId('weather-provider-select'), { target: { value: 'weatherapi' } })
-      fireEvent.change(screen.getByTestId('weather-provider-key'), { target: { value: 'wa-key-9999' } })
-      fireEvent.click(screen.getByTestId('weather-provider-save'))
-      await waitFor(() => expect(screen.getByTestId('weather-provider-saved')).toBeInTheDocument())
-      expect(events.length).toBe(1)
-    } finally {
-      window.removeEventListener('autods-weather-provider-change', listener)
-    }
-  })
-
-  it('test connection shows success with kind, temperature and city', async () => {
-    await renderSettings()
-    fireEvent.click(screen.getByTestId('weather-provider-test'))
-    await waitFor(() => expect(screen.getByTestId('weather-provider-test-result')).toBeInTheDocument())
-    const result = screen.getByTestId('weather-provider-test-result')
-    expect(result).toHaveTextContent('اتصال برقرار شد')
-    expect(result).toHaveTextContent('صاف')
-    expect(result).toHaveTextContent('22°')
-    // City-name localization (user, 2026-12-02): the fa UI shows the
-    // Persian city name — the API still returns the Latin 'Tehran'
-    // (see the mock-endpoint test below); only the display localizes.
-    expect(result).toHaveTextContent('تهران')
-    expect(result).not.toHaveTextContent('Tehran')
+    expect(screen.queryByTestId('weather-provider-section')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('weather-provider-select')).not.toBeInTheDocument()
   })
 })
 

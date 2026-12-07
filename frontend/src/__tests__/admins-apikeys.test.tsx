@@ -111,6 +111,19 @@ describe('round 3 item 10: settings API keys modal', () => {
     expect(screen.getByTestId('api-keys-table').textContent).not.toContain(secretText)
   })
 
+  it('shows the key ID in its own column, not inside the name (user, 2026-12-07)', async () => {
+    await openSettingsTab('api-keys', 'api-keys-section')
+    // The demo key's public ID lives in its own column now.
+    expect(screen.getByTestId('api-key-id-1')).toHaveTextContent('autods_live_9f2c')
+    expect(screen.getByTestId('api-key-id-1').textContent).not.toContain('WHMCS')
+    // ...and the name cell holds only the name, no ID fragment.
+    const firstRowName = screen.getByTestId('api-keys-table').querySelector('tbody tr td')
+    expect(firstRowName?.textContent).toBe('WHMCS محیط واقعی')
+    expect(firstRowName?.textContent).not.toContain('autods_live_')
+    // The list still never shows the full secret.
+    expect(screen.getByTestId('api-keys-table').textContent).not.toMatch(/autods_live_[A-Za-z0-9]{16,}/)
+  })
+
   it('revokes a key after confirmation', async () => {
     await openSettingsTab('api-keys', 'api-keys-section')
     fireEvent.click(screen.getByTestId('api-key-revoke-1'))

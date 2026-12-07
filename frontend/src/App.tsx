@@ -1,12 +1,9 @@
 import { useEffect } from 'react'
 import { AppProvider, useApp } from './context'
 import { LiveProvider } from './live/LiveProvider'
-import { AccentCycle } from './components/AccentCycle'
 import { Layout, usePanelName } from './components/Layout'
 import { LoginPage } from './components/LoginPage'
 import { ResetPasswordPage } from './components/ResetPasswordPage'
-import { useWeather } from './useWeather'
-import type { WeatherState } from './weather'
 import { DashboardPage } from './pages/DashboardPage'
 import { ServicesPage } from './pages/ServicesPage'
 import { CustomersPage } from './pages/CustomersPage'
@@ -34,7 +31,7 @@ import { AuditLogPage } from './pages/AuditLogPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ApiDocsPage } from './pages/ApiDocsPage'
 
-function CurrentPage({ weather }: { weather: WeatherState }) {
+function CurrentPage() {
   const { route, authenticated } = useApp()
   // Browser title follows the panel display name + locale (round 3,
   // item J): the fa name for the Persian UI, the en name for every
@@ -43,7 +40,7 @@ function CurrentPage({ weather }: { weather: WeatherState }) {
   useEffect(() => {
     document.title = panelName
   }, [panelName])
-  if (route === 'login') return <LoginPage weather={weather} />
+  if (route === 'login') return <LoginPage />
   // The reset page is public (the user arrives from the emailed link
   // without a session); it must render before the auth guard.
   if (route === 'reset-password') return <ResetPasswordPage />
@@ -98,19 +95,11 @@ export default function App() {
 }
 
 /**
- * Owns the single `useWeather()` call: the login-page weather pill
- * reads the same weather state the app already fetches, so the pill
- * never triggers its own fetch — and the season feeds the accent
- * marks (AccentCycle publishes it on <html> for the accent CSS).
- * There is no animated background any more (user, 2026-12-07): the
- * only animation left is the accent marks' slow colour cycle.
+ * Full revert to the pre-seasonal look (user, 2026-12-07): the
+ * seasonal/live-weather system is gone — no weather pill, no
+ * weather settings, no seasonal scene or accent marks. The login
+ * page and settings are exactly like the pre-seasonal state.
  */
 function AppShell() {
-  const { season, weather } = useWeather()
-  return (
-    <>
-      <AccentCycle season={season} />
-      <CurrentPage weather={weather} />
-    </>
-  )
+  return <CurrentPage />
 }

@@ -1,10 +1,11 @@
-// GPS auto-detect (user, 2026-12-02, Profile only): the Detect button
-// reads the browser GPS (prompt only on tap), reverse-geocodes via
-// Nominatim (free, no key), fills the cascading dropdowns, SAVES the
-// location and shows the confirmation. Any failure shows a translated
-// message and saves nothing.
+// GPS helpers + their removal test: the Profile GPS auto-detect UI
+// was seasonal-era (user, 2026-12-02) and is gone in the full
+// pre-seasonal revert (2026-12-07). The reverseGeocode /
+// getGpsCoordinates helpers still exist as dead modules and keep
+// their unit tests; the profile page itself must show no weather
+// location section and no GPS detect button.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { getGpsCoordinates, reverseGeocode } from '../reverseGeocode'
 import { resetMockRound } from '../mockData'
@@ -24,7 +25,7 @@ function renderProfile() {
   loginAsAdmin()
   window.location.hash = '#/profile'
   render(<App />)
-  return waitFor(() => expect(screen.getByTestId('profile-weather-section')).toBeInTheDocument())
+  return waitFor(() => expect(screen.getByTestId('profile-card')).toBeInTheDocument())
 }
 
 type GeoResult =
@@ -118,88 +119,10 @@ describe('reverseGeocode + getGpsCoordinates helpers', () => {
   })
 })
 
-describe('Profile GPS auto-detect', () => {
-  it('does NOT touch geolocation on page load', async () => {
-    const getCurrentPosition = mockGeolocation({ ok: true, latitude: 35.6892, longitude: 51.389 })
-    mockNominatim(TEHRAN_FA)
+describe('Profile GPS auto-detect is gone (full pre-seasonal revert, 2026-12-07)', () => {
+  it('profile page has no weather location section and no GPS detect button', async () => {
     await renderProfile()
-    expect(getCurrentPosition).not.toHaveBeenCalled()
-    expect(screen.queryByTestId('profile-weather-detected')).not.toBeInTheDocument()
-  })
-
-  it('detect fills the dropdowns, saves the GPS location and confirms', async () => {
-    mockGeolocation({ ok: true, latitude: 35.6892, longitude: 51.389 })
-    mockNominatim(TEHRAN_FA)
-    const events: Event[] = []
-    const listener = (event: Event) => { events.push(event) }
-    window.addEventListener('autods-weather-location-change', listener)
-    try {
-      await renderProfile()
-      fireEvent.click(screen.getByTestId('profile-weather-detect'))
-      await waitFor(() => expect(screen.getByTestId('profile-weather-detected')).toBeInTheDocument())
-      expect(screen.getByTestId('profile-weather-detected')).toHaveTextContent('موقعیت شما شناسایی و ذخیره شد')
-      // GPS coordinates are stored (more precise than the dataset centre).
-      expect(JSON.parse(window.localStorage.getItem('autods.weather.profile') || 'null')).toEqual({
-        city: 'Tehran', country: 'Iran', latitude: 35.6892, longitude: 51.389,
-      })
-      expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('تهران، ایران')
-      expect((screen.getByTestId('profile-weather-country') as HTMLSelectElement).value).toBe('IR')
-      expect((screen.getByTestId('profile-weather-province') as HTMLSelectElement).value).toBe('Tehran')
-      expect((screen.getByTestId('profile-weather-city') as HTMLSelectElement).value).toBe('Tehran')
-      expect(events.length).toBe(1)
-    } finally {
-      window.removeEventListener('autods-weather-location-change', listener)
-    }
-  })
-
-  it('permission denied shows the message and saves nothing', async () => {
-    mockGeolocation({ ok: false, code: 1 })
-    mockNominatim(TEHRAN_FA)
-    await renderProfile()
-    fireEvent.click(screen.getByTestId('profile-weather-detect'))
-    await waitFor(() => expect(screen.getByTestId('profile-weather-detect-error')).toBeInTheDocument())
-    expect(screen.getByTestId('profile-weather-detect-error')).toHaveTextContent('دسترسی به موقعیت رد شد')
-    expect(window.localStorage.getItem('autods.weather.profile')).toBeNull()
-    expect(screen.queryByTestId('profile-weather-detected')).not.toBeInTheDocument()
-  })
-
-  it('reverse-geocode failure shows the message and saves nothing', async () => {
-    mockGeolocation({ ok: true, latitude: 35.6892, longitude: 51.389 })
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
-    await renderProfile()
-    fireEvent.click(screen.getByTestId('profile-weather-detect'))
-    await waitFor(() => expect(screen.getByTestId('profile-weather-detect-error')).toBeInTheDocument())
-    expect(screen.getByTestId('profile-weather-detect-error')).toHaveTextContent('تشخیص موقعیت ممکن نشد')
-    expect(window.localStorage.getItem('autods.weather.profile')).toBeNull()
-  })
-
-  it('a detected city outside the dataset still fills and saves (extra option)', async () => {
-    // Roudehen (رودهن) is in Tehran province but not in the dataset.
-    mockGeolocation({ ok: true, latitude: 35.7314, longitude: 51.8667 })
-    mockNominatim({
-      country: 'ایران', state: 'استان تهران', city: 'رودهن', country_code: 'ir',
-    })
-    await renderProfile()
-    fireEvent.click(screen.getByTestId('profile-weather-detect'))
-    await waitFor(() => expect(screen.getByTestId('profile-weather-detected')).toBeInTheDocument())
-    expect(JSON.parse(window.localStorage.getItem('autods.weather.profile') || 'null')).toEqual({
-      city: 'رودهن', country: 'Iran', latitude: 35.7314, longitude: 51.8667,
-    })
-    expect((screen.getByTestId('profile-weather-country') as HTMLSelectElement).value).toBe('IR')
-    expect((screen.getByTestId('profile-weather-province') as HTMLSelectElement).value).toBe('Tehran')
-    const citySelect = screen.getByTestId('profile-weather-city') as HTMLSelectElement
-    expect(citySelect.value).toBe('رودهن')
-    expect(citySelect).toHaveTextContent('رودهن')
-  })
-
-  it('detect works in the en UI too (Latin stored names, Latin confirmation)', async () => {
-    mockGeolocation({ ok: true, latitude: 35.6892, longitude: 51.389 })
-    mockNominatim(TEHRAN_FA)
-    window.localStorage.setItem('autods.lang', 'en')
-    await renderProfile()
-    fireEvent.click(screen.getByTestId('profile-weather-detect'))
-    await waitFor(() => expect(screen.getByTestId('profile-weather-detected')).toBeInTheDocument())
-    expect(screen.getByTestId('profile-weather-detected')).toHaveTextContent('Your location was detected and saved')
-    expect(screen.getByTestId('profile-weather-current')).toHaveTextContent('Tehran, Iran')
+    expect(screen.queryByTestId('profile-weather-section')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('profile-weather-detect')).not.toBeInTheDocument()
   })
 })

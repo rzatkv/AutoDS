@@ -8,9 +8,6 @@ import { demoPassword, mockTwoFaEnabled } from '../mockData'
 import { useApp } from '../context'
 import { LanguageToggle, ThemeToggle, usePanelName } from './Layout'
 import { Modal } from './Modal'
-import { displayName, findCityInCountry } from '../locationData'
-import { formatWeatherLocation } from '../locationPrefs'
-import { TEHRAN_LOCATION, type WeatherLocation, type WeatherState } from '../weather'
 
 /**
  * Demo-login page in LMP's Login.js style: glass card, gradient
@@ -292,61 +289,7 @@ function SocialButton({
   )
 }
 
-/** Login-page weather pill (round 14, worker 2): the admin's weather
- * city as country · province · city in the UI language — e.g.
- * «ایران · تهران · تهران» in fa, «Iran · Tehran · Tehran» in en —
- * plus the live temperature once the fetch succeeds. The pill NEVER
- * hides on a failed fetch: the place comes from the stored/default
- * location (always available, offline), and only the temperature
- * waits for live data — so a flaky Open-Meteo call can delay the
- * temperature, never the pill itself. */
-export function formatWeatherPill(
-  location: WeatherLocation,
-  lang: 'fa' | 'en',
-  temperatureC: number | null,
-): string {
-  const resolved = findCityInCountry(location.country, location.city)
-  const place = resolved
-    ? [resolved.country, resolved.province, resolved.city]
-      .map((entry) => displayName(entry, lang))
-      .join(' · ')
-    : formatWeatherLocation(location, lang)
-  if (temperatureC === null || temperatureC === undefined) return place
-  const digits = Math.round(temperatureC).toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US')
-  return `${place} · ${digits}°`
-}
-
-/** Glass pill in the login top-controls row (inline style, like the
- * social buttons — login.css belongs to another track). Theme-aware
- * via the same glass variables the topbar uses. */
-const WEATHER_PILL_STYLE: CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 6,
-  minHeight: 38,
-  padding: '6px 12px',
-  borderRadius: 999,
-  background: 'var(--glass-menu)',
-  border: '1px solid var(--glass-border)',
-  color: 'var(--text)',
-  fontSize: 13,
-  fontWeight: 600,
-  whiteSpace: 'nowrap',
-  backdropFilter: 'blur(12px)',
-  WebkitBackdropFilter: 'blur(12px)',
-}
-
-function WeatherPill({ weather, lang }: { weather: WeatherState | undefined; lang: 'fa' | 'en' }) {
-  const location = weather?.location ?? TEHRAN_LOCATION
-  const temperatureC = weather?.source === 'live' ? weather.temperatureC : null
-  return (
-    <div data-testid="login-weather-pill" style={WEATHER_PILL_STYLE}>
-      {formatWeatherPill(location, lang, temperatureC)}
-    </div>
-  )
-}
-
-export function LoginPage({ weather }: { weather?: WeatherState }) {
+export function LoginPage() {
   const { lang, signIn, navigate } = useApp()
   // The login page has its own fa/en copy; a custom language falls back
   // to fa here (its strings live in the managed-language registry).
@@ -709,7 +652,6 @@ export function LoginPage({ weather }: { weather?: WeatherState }) {
   return (
     <div data-testid="login-page" className="login-container">
       <div className="login-top-controls">
-        <WeatherPill weather={weather} lang={lang === 'en' ? 'en' : 'fa'} />
         <ThemeToggle />
         <LanguageToggle />
       </div>

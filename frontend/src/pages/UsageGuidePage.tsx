@@ -1,8 +1,9 @@
-import { useState } from 'react'
-import { Check } from 'lucide-react'
+import { useCallback, useState } from 'react'
+import { Check, ChevronDown, ZoomIn } from 'lucide-react'
 import { useApp } from '../context'
 import { t, type TranslationKey } from '../i18n'
 import { PageIntro } from './shared'
+import { Modal } from '../components/Modal'
 import { GUIDE_SECTIONS, type GuideSectionId } from './guideContent'
 import manifest from '../assets/guide/manifest.json'
 import { GUIDE_IMAGES } from '../assets/guide/images'
@@ -48,14 +49,45 @@ const SECTION_KEYS: Record<GuideSectionId, { title: TranslationKey; intro: Trans
   settings: { title: 'guideSettingsTitle', intro: 'guideSettingsIntro', steps: ['guideSettingsStep1', 'guideSettingsStep2', 'guideSettingsStep3', 'guideSettingsStep4'] },
 }
 
-function GuideFigure({ image, alt, pins, testId }: {
+type GuidePin = { step: number; x_pct: number; y_pct: number }
+
+type ExpandedShot = {
   image: string
   alt: string
-  pins: Array<{ step: number; x_pct: number; y_pct: number }>
+  pins: GuidePin[]
+  caption?: string
+  testId: string
+}
+
+/** Minimal guide (2026-12-07): the section screenshot is a small
+ * thumbnail now — the full shot opens in a popup on click, pins and
+ * all. Pins are hidden on the thumbnail (unreadable at that size) and
+ * shown only in the popup, where the image is full-size. */
+function GuideThumbnail({ image, alt, hint, onExpand, testId }: {
+  image: string
+  alt: string
+  hint: string
+  onExpand: () => void
   testId: string
 }) {
   return (
-    <figure className="guide-figure" data-testid={testId}>
+    <button type="button" className="guide-figure guide-figure--thumb" data-testid={testId}
+      onClick={onExpand} aria-label={alt}>
+      <img className="guide-shot" src={image} alt={alt} />
+      <span className="guide-zoom-hint"><ZoomIn size={14} aria-hidden="true" />{hint}</span>
+    </button>
+  )
+}
+
+function GuideLargeFigure({ image, alt, pins, caption, testId }: {
+  image: string
+  alt: string
+  pins: GuidePin[]
+  caption?: string
+  testId: string
+}) {
+  return (
+    <figure className="guide-figure guide-figure--large" data-testid={testId}>
       <img className="guide-shot" src={image} alt={alt} />
       {pins.map((pin) => (
         <span key={pin.step} className="guide-pin" data-testid={`guide-pin-${pin.step}`}
@@ -63,9 +95,27 @@ function GuideFigure({ image, alt, pins, testId }: {
           {pin.step}
         </span>
       ))}
+      {caption && <figcaption className="guide-caption">{caption}</figcaption>}
     </figure>
   )
 }
+
+/** Admin FAQ (2026-12-07): real questions, answered from the panel's
+ * actual behaviour — services/quotas, NfSen, WHMCS, roles, live data,
+ * templates, settings, purchased traffic, sign-in. Anything not
+ * verifiable from the code was left out (see the handoff report). */
+const FAQ_KEYS: Array<{ q: TranslationKey; a: TranslationKey }> = [
+  { q: 'guideFaqQ1', a: 'guideFaqA1' },
+  { q: 'guideFaqQ2', a: 'guideFaqA2' },
+  { q: 'guideFaqQ3', a: 'guideFaqA3' },
+  { q: 'guideFaqQ4', a: 'guideFaqA4' },
+  { q: 'guideFaqQ5', a: 'guideFaqA5' },
+  { q: 'guideFaqQ6', a: 'guideFaqA6' },
+  { q: 'guideFaqQ7', a: 'guideFaqA7' },
+  { q: 'guideFaqQ8', a: 'guideFaqA8' },
+  { q: 'guideFaqQ9', a: 'guideFaqA9' },
+  { q: 'guideFaqQ10', a: 'guideFaqA10' },
+]
 
 /** Visual usage guide (2026-12-04 rebuild): 11 sections, each with a
  * screenshot carrying numbered pins overlaid at the manifest
@@ -84,6 +134,9 @@ function GuideFigure({ image, alt, pins, testId }: {
 export function UsageGuidePage() {
   const { lang } = useApp()
   const [sectionId, setSectionId] = useState<GuideSectionId>('login')
+  const [expanded, setExpanded] = useState<ExpandedShot | null>(null)
+  const [openFaq, setOpenFaq] = useState<number | null>(null)
+  const closeExpanded = useCallback(() => setExpanded(null), [])
   const section = GUIDE_SECTIONS.find((entry) => entry.id === sectionId) ?? GUIDE_SECTIONS[0]
   const keys = SECTION_KEYS[section.id]
   const mainPins = section.steps
@@ -114,19 +167,20 @@ export function UsageGuidePage() {
       <div className="col-span-full glass-card chart-card" data-testid="usage-guide-panel">
         <h3 className="chart-title">{t(lang, keys.title)}</h3>
         <p className="guide-intro">{t(lang, keys.intro)}</p>
-        <GuideFigure image={SECTION_IMAGES[section.id]} alt={t(lang, keys.title)}
-          pins={mainPins} testId={`guide-figure-${section.id}`} />
+        <GuideThumbnail image={SECTION_IMAGES[section.id]} alt={t(lang, keys.title)}
+          hint={t(lang, 'guideZoomHint')} testId={`guide-figure-${section.id}`}
+          onExpand={() => setExpanded({
+            image: SECTION_IMAGES[section.id], alt: t(lang, keys.title), pins: mainPins,
+            testId: `guide-figure-${section.id}-large`,
+          })} />
         {section.id === 'policies' && (
-          <figure className="guide-figure" data-testid="guide-figure-policies-secondary">
-            <img className="guide-shot" src={GUIDE_IMAGES['device-actions']} alt={t(lang, 'guidePoliciesSecondaryCaption')} />
-            {secondaryPin.map((pin) => (
-              <span key={pin.step} className="guide-pin" data-testid={`guide-pin-${pin.step}`}
-                style={{ left: `${pin.x_pct}%`, top: `${pin.y_pct}%` }} aria-hidden="true">
-                {pin.step}
-              </span>
-            ))}
-            <figcaption className="guide-caption">{t(lang, 'guidePoliciesSecondaryCaption')}</figcaption>
-          </figure>
+          <GuideThumbnail image={GUIDE_IMAGES['device-actions']} alt={t(lang, 'guidePoliciesSecondaryCaption')}
+            hint={t(lang, 'guideZoomHint')} testId="guide-figure-policies-secondary"
+            onExpand={() => setExpanded({
+              image: GUIDE_IMAGES['device-actions'], alt: t(lang, 'guidePoliciesSecondaryCaption'),
+              pins: secondaryPin, caption: t(lang, 'guidePoliciesSecondaryCaption'),
+              testId: 'guide-figure-policies-secondary-large',
+            })} />
         )}
         <ol className="guide-steps">
           {keys.steps.map((stepKey, index) => (
@@ -137,6 +191,32 @@ export function UsageGuidePage() {
           ))}
         </ol>
       </div>
+      <div className="col-span-full glass-card chart-card guide-faq" data-testid="guide-faq">
+        <h3 className="chart-title">{t(lang, 'guideFaqTitle')}</h3>
+        <div className="guide-faq-list">
+          {FAQ_KEYS.map((entry, index) => {
+            const open = openFaq === index
+            return (
+              <div key={entry.q} className="guide-faq-item">
+                <button type="button" className="guide-faq-q" data-testid={`guide-faq-q-${index + 1}`}
+                  aria-expanded={open} onClick={() => setOpenFaq(open ? null : index)}>
+                  <span>{t(lang, entry.q)}</span>
+                  <ChevronDown size={16} aria-hidden="true" className={open ? 'guide-faq-chevron-open' : undefined} />
+                </button>
+                {open && (
+                  <p className="guide-faq-a" data-testid={`guide-faq-a-${index + 1}`}>{t(lang, entry.a)}</p>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+      {expanded && (
+        <Modal title={expanded.alt} onClose={closeExpanded} testId="guide-image-modal">
+          <GuideLargeFigure image={expanded.image} alt={expanded.alt} pins={expanded.pins}
+            caption={expanded.caption} testId={expanded.testId} />
+        </Modal>
+      )}
     </>
   )
 }

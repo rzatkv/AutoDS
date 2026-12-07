@@ -297,31 +297,69 @@ describe('widgets round: new pages render', () => {
   it('usage guide switches tabs', async () => {
     renderAuthed('usage-guide')
     await waitFor(() => expect(screen.getByTestId('usage-guide-panel')).toBeInTheDocument())
-    // Default section: login, 5 steps, 4 pins (step 5 has no pin).
+    // Default section: login, 5 steps; the screenshot is a small
+    // thumbnail now, so no pins render until it is clicked open.
     expect(screen.getByTestId('guide-figure-login')).toBeInTheDocument()
     expect(screen.getByTestId('guide-step-5')).toBeInTheDocument()
+    expect(screen.queryByTestId('guide-pin-4')).not.toBeInTheDocument()
+    // Clicking the thumbnail opens the full shot in a popup, pins and all.
+    fireEvent.click(screen.getByTestId('guide-figure-login'))
+    await waitFor(() => expect(screen.getByTestId('guide-image-modal')).toBeInTheDocument())
     expect(screen.getByTestId('guide-pin-4')).toBeInTheDocument()
     expect(screen.queryByTestId('guide-pin-5')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('modal-close'))
+    await waitFor(() => expect(screen.queryByTestId('guide-image-modal')).not.toBeInTheDocument())
     fireEvent.click(screen.getByTestId('guide-tab-nfsen'))
     expect(screen.getByTestId('guide-step-1')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('guide-figure-nfsen'))
+    await waitFor(() => expect(screen.getByTestId('guide-image-modal')).toBeInTheDocument())
     expect(screen.getByTestId('guide-pin-2')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('modal-close'))
+    await waitFor(() => expect(screen.queryByTestId('guide-image-modal')).not.toBeInTheDocument())
     fireEvent.click(screen.getByTestId('guide-tab-services'))
     expect(screen.getByTestId('guide-step-5')).toBeInTheDocument()
     // Policies: step 2 is pinned on the secondary device-actions shot.
     fireEvent.click(screen.getByTestId('guide-tab-policies'))
     expect(screen.getByTestId('guide-figure-policies-secondary')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('guide-figure-policies-secondary'))
+    await waitFor(() => expect(screen.getByTestId('guide-image-modal')).toBeInTheDocument())
     expect(screen.getByTestId('guide-pin-2')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('modal-close'))
+    await waitFor(() => expect(screen.queryByTestId('guide-image-modal')).not.toBeInTheDocument())
     // Settings: step 1 has no pin (the manifest omits it).
     fireEvent.click(screen.getByTestId('guide-tab-settings'))
     expect(screen.getByTestId('guide-step-1')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('guide-figure-settings'))
+    await waitFor(() => expect(screen.getByTestId('guide-image-modal')).toBeInTheDocument())
     expect(screen.queryByTestId('guide-pin-1')).not.toBeInTheDocument()
     expect(screen.getByTestId('guide-pin-2')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('modal-close'))
+    await waitFor(() => expect(screen.queryByTestId('guide-image-modal')).not.toBeInTheDocument())
     // Dashboard: step 1 has no pin (the hourly-traffic widget is below
     // the fold of dashboard.jpg); step 2 pins the high-usage widget.
     fireEvent.click(screen.getByTestId('guide-tab-dashboard'))
     expect(screen.getByTestId('guide-step-1')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('guide-figure-dashboard'))
+    await waitFor(() => expect(screen.getByTestId('guide-image-modal')).toBeInTheDocument())
     expect(screen.queryByTestId('guide-pin-1')).not.toBeInTheDocument()
     expect(screen.getByTestId('guide-pin-2')).toBeInTheDocument()
+  })
+
+  it('usage guide FAQ answers admin questions', async () => {
+    renderAuthed('usage-guide')
+    await waitFor(() => expect(screen.getByTestId('guide-faq')).toBeInTheDocument())
+    // Ten questions; all answers closed at first.
+    expect(screen.getByTestId('guide-faq-q-10')).toBeInTheDocument()
+    expect(screen.queryByTestId('guide-faq-a-1')).not.toBeInTheDocument()
+    // One open at a time: opening Q2 closes Q1.
+    fireEvent.click(screen.getByTestId('guide-faq-q-1'))
+    expect(screen.getByTestId('guide-faq-a-1')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('guide-faq-q-2'))
+    expect(screen.getByTestId('guide-faq-a-2')).toBeInTheDocument()
+    expect(screen.queryByTestId('guide-faq-a-1')).not.toBeInTheDocument()
+    // Clicking the open question closes it again.
+    fireEvent.click(screen.getByTestId('guide-faq-q-2'))
+    expect(screen.queryByTestId('guide-faq-a-2')).not.toBeInTheDocument()
   })
 
   it('api docs show sample code per group', async () => {
