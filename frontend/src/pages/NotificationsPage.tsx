@@ -25,7 +25,7 @@ function channelLabel(channel: string, lang: Lang): string {
   return key ? t(lang, key) : channel
 }
 
-/** Normalize one sent-log row: the demo mock returns
+/** Normalize one sent-log row: the canned layer returns
  * {server, owner, channel, time, status} while the real backend
  * (GET /notifications/sent) returns {data:[{service_public_id, owner,
  * channel, status, sent_at, ...}]} — accept both. */

@@ -2,15 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
 import { apiDelete, apiGet, apiPost, apiPut } from '../api'
-import { getLiveMock, resetLiveMock } from '../live/liveMock'
-import { mockGet, resetMockRound } from '../mockData'
+import { getLiveCanned, resetLiveCanned } from '../cannedData'
+import { cannedGet, resetCannedRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
-  resetLiveMock()
+  resetCannedRound()
+  resetLiveCanned()
 })
 
 function renderRoute(route: string) {
@@ -38,29 +38,29 @@ function clickRowWith(text: string, scope?: HTMLElement) {
 }
 
 describe('dedup-ux §1: mock merge', () => {
-  it('the liveMock shim still serves the seeded live feed', () => {
-    const summary = getLiveMock('/usage/summary') as { quota_bytes: number; used_bytes: number }
+  it('the cannedData module still serves the seeded live feed', () => {
+    const summary = getLiveCanned('/usage/summary') as { quota_bytes: number; used_bytes: number }
     expect(summary.quota_bytes).toBe(1024 * 1024 ** 3)
     expect(summary.used_bytes).toBe(329853488332)
   })
 
   it('the live /services feed merges services created after seeding', () => {
-    const before = getLiveMock('/services') as { services: Array<{ public_id: string }> }
+    const before = getLiveCanned('/services') as { services: Array<{ public_id: string }> }
     expect(before.services.length).toBe(6)
-    mockGet('/services', { package: 'DS-MANUAL-32', monthly_quota_gb: 32, customer: '', status: 'active', origin: 'manual' })
-    const after = getLiveMock('/services') as { services: Array<{ public_id: string }> }
+    cannedGet('/services', { package: 'DS-MANUAL-32', monthly_quota_gb: 32, customer: '', status: 'active', origin: 'manual' })
+    const after = getLiveCanned('/services') as { services: Array<{ public_id: string }> }
     expect(after.services.map((s) => s.public_id)).toContain('ADS-SRV-2026-000007')
   })
 
-  it('manual services are removed by resetMockRound', () => {
-    mockGet('/services', { package: 'DS-MANUAL-32', monthly_quota_gb: 32, origin: 'manual' })
-    expect((mockGet('/services') as { services: unknown[] }).services.length).toBe(7)
-    resetMockRound()
-    expect((mockGet('/services') as { services: unknown[] }).services.length).toBe(6)
+  it('manual services are removed by resetCannedRound', () => {
+    cannedGet('/services', { package: 'DS-MANUAL-32', monthly_quota_gb: 32, origin: 'manual' })
+    expect((cannedGet('/services') as { services: unknown[] }).services.length).toBe(7)
+    resetCannedRound()
+    expect((cannedGet('/services') as { services: unknown[] }).services.length).toBe(6)
   })
 
   it('reports export returns scoped rows and a csv body', () => {
-    const result = mockGet('/reports/export?scope=service:ADS-SRV-2026-000001&format=csv') as {
+    const result = cannedGet('/reports/export?scope=service:ADS-SRV-2026-000001&format=csv') as {
       format: string; rows: Array<{ service: string }>; csv: string
     }
     expect(result.format).toBe('csv')
@@ -70,7 +70,7 @@ describe('dedup-ux §1: mock merge', () => {
   })
 
   it('sent-log returns actually-sent rows and filters by channel', () => {
-    const all = mockGet('/notifications/sent-log') as { items: Array<{ server: string; owner: string; channel: string; time: string; status: string }> }
+    const all = cannedGet('/notifications/sent-log') as { items: Array<{ server: string; owner: string; channel: string; time: string; status: string }> }
     expect(all.items.length).toBeGreaterThan(0)
     for (const item of all.items) {
       expect(item.server).toBeTruthy()
@@ -79,18 +79,18 @@ describe('dedup-ux §1: mock merge', () => {
       expect(item.time).toBeTruthy()
       expect(['sent', 'failed']).toContain(item.status)
     }
-    const sms = mockGet('/notifications/sent-log?channel=sms') as { items: Array<{ channel: string }> }
+    const sms = cannedGet('/notifications/sent-log?channel=sms') as { items: Array<{ channel: string }> }
     expect(sms.items.length).toBeGreaterThan(0)
     expect(sms.items.every((item) => item.channel === 'sms')).toBe(true)
   })
 
   it('activity-log merges audit + system logs and filters by type and text', () => {
-    const all = mockGet('/activity-log') as { items: Array<{ type: string }> }
+    const all = cannedGet('/activity-log') as { items: Array<{ type: string }> }
     expect(all.items.some((item) => item.type === 'audit')).toBe(true)
     expect(all.items.some((item) => item.type === 'system')).toBe(true)
-    const system = mockGet('/activity-log?type=system') as { items: Array<{ type: string }> }
+    const system = cannedGet('/activity-log?type=system') as { items: Array<{ type: string }> }
     expect(system.items.every((item) => item.type === 'system')).toBe(true)
-    const found = mockGet('/activity-log?q=policy_toggle') as { items: Array<{ action: string }> }
+    const found = cannedGet('/activity-log?q=policy_toggle') as { items: Array<{ action: string }> }
     expect(found.items.length).toBe(1)
     expect(found.items[0].action).toBe('policy_toggle')
   })
@@ -104,7 +104,7 @@ describe('dedup-ux §1: mock merge', () => {
     const updated = await apiPut<{ service: { package: string } }>(`/services/${id}`, { package: 'DS-MANUAL-100' })
     expect(updated.data.service.package).toBe('DS-MANUAL-100')
     await apiDelete(`/services/${id}`)
-    const list = mockGet('/services') as { services: Array<{ id: number }> }
+    const list = cannedGet('/services') as { services: Array<{ id: number }> }
     expect(list.services.some((s) => s.id === id)).toBe(false)
   })
 
@@ -118,7 +118,7 @@ describe('dedup-ux §1: mock merge', () => {
     const updated = await apiPut<{ device: { hostname: string } }>(`/devices/${id}`, { hostname: 'dev-test-02' })
     expect(updated.data.device.hostname).toBe('dev-test-02')
     await apiDelete(`/devices/${id}`)
-    const list = mockGet('/devices') as { devices: Array<{ id: number }> }
+    const list = cannedGet('/devices') as { devices: Array<{ id: number }> }
     expect(list.devices.some((d) => d.id === id)).toBe(false)
   })
 
@@ -127,13 +127,13 @@ describe('dedup-ux §1: mock merge', () => {
       name: 'lab-src-99', flow_version: 'v9', collector: '10.200.0.99:9995',
     })
     const id = created.data.source.id
-    expect((mockGet('/nfsen-sources') as { sources: Array<{ id: number }> }).sources.some((s) => s.id === id)).toBe(true)
+    expect((cannedGet('/nfsen-sources') as { sources: Array<{ id: number }> }).sources.some((s) => s.id === id)).toBe(true)
     const shells = await apiGet<{ shells: Array<{ name: string }> }>(`/nfsen-sources/${id}/shells`)
     expect(shells.data.shells.length).toBeGreaterThan(0)
     await apiPut(`/nfsen-sources/${id}`, { name: 'lab-src-99b' })
-    expect((mockGet('/nfsen-sources') as { sources: Array<{ name: string }> }).sources.some((s) => s.name === 'lab-src-99b')).toBe(true)
+    expect((cannedGet('/nfsen-sources') as { sources: Array<{ name: string }> }).sources.some((s) => s.name === 'lab-src-99b')).toBe(true)
     await apiDelete(`/nfsen-sources/${id}`)
-    expect((mockGet('/nfsen-sources') as { sources: Array<{ id: number }> }).sources.some((s) => s.id === id)).toBe(false)
+    expect((cannedGet('/nfsen-sources') as { sources: Array<{ id: number }> }).sources.some((s) => s.id === id)).toBe(false)
   })
 
   it('template CRUD + toggle + model/action filter through the mock API', async () => {
@@ -142,7 +142,7 @@ describe('dedup-ux §1: mock merge', () => {
     })
     const id = created.data.template.id
     expect(created.data.template.enabled).toBe(true)
-    const filtered = mockGet('/command-templates?action=suspend') as { templates: Array<{ action: string }> }
+    const filtered = cannedGet('/command-templates?action=suspend') as { templates: Array<{ action: string }> }
     expect(filtered.templates.length).toBe(1)
     expect(filtered.templates[0].action).toBe('suspend')
     const toggled = await apiPost<{ enabled: boolean }>(`/command-templates/${id}/toggle`, {})
@@ -150,7 +150,7 @@ describe('dedup-ux §1: mock merge', () => {
     const putBack = await apiPut<{ template: { enabled: boolean } }>(`/command-templates/${id}`, { enabled: true })
     expect(putBack.data.template.enabled).toBe(true)
     await apiDelete(`/command-templates/${id}`)
-    expect((mockGet('/command-templates') as { templates: Array<{ id: number }> }).templates.some((t) => t.id === id)).toBe(false)
+    expect((cannedGet('/command-templates') as { templates: Array<{ id: number }> }).templates.some((t) => t.id === id)).toBe(false)
   })
 
   it('policy assignments + effective-action precedence through the mock API', async () => {
@@ -167,7 +167,7 @@ describe('dedup-ux §1: mock merge', () => {
       scope: 'product_group', scope_id: '2', action: 'throttle',
     })
     expect(assigned.data.assignment.scope).toBe('product_group')
-    const list = mockGet('/policies/1/assignments') as { assignments: Array<{ scope: string }> }
+    const list = cannedGet('/policies/1/assignments') as { assignments: Array<{ scope: string }> }
     expect(list.assignments.some((a) => a.scope === 'product_group')).toBe(true)
   })
 })

@@ -4,8 +4,8 @@
  * App-shell caching for the PWA: the precached shell makes the app load
  * offline, and navigation requests fall back to the cached index.html.
  * API calls are never cached (they must always reach the backend, and
- * in the demo the data layer is local mock data, so the installed app
- * works fully offline once loaded).
+ * in the canned-data build the data layer is local canned data, so the
+ * installed app works fully offline once loaded).
  */
 
 const CACHE_NAME = "autods-v2";

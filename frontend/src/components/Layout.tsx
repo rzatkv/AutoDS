@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Bell, BookOpen, Check, ChevronDown, ClipboardList, Cpu, Download, FileText, Globe, History, Info, KeyRound, Layers, LayoutDashboard, LogOut, Mail, MonitorSmartphone, Moon, Radio, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal, Sun, User, Users, Wallet, X } from 'lucide-react'
 import { useApp, type Route } from '../context'
 import { usePermissions } from '../pages/RolesPage'
-import { isDemoMode } from '../config'
+import { isCannedDataMode } from '../config'
 import { formatDateTimeInSystem, listCustomLanguages, t, type Lang, type TranslationKey } from '../i18n'
 import { LiveBadge } from '../live/LiveBadge'
 import { useLive } from '../live/LiveProvider'
@@ -14,12 +14,12 @@ import {
 import { SEVERITY_LABEL, useLiveQuery } from './widgets'
 import { AlertDetailModal } from './Modal'
 import { CalendarButton } from './CalendarPopover'
-import type { Alert, ServiceItem } from '../mockData'
+import type { Alert, ServiceItem } from '../domain'
 
 /**
  * App shell: glass sidebar
  * with accordion nav groups, sticky glass topbar (hamburger + global
- * search + demo badge + live badge + bell + theme
+ * search + canned badge + live badge + bell + theme
  * toggle + language menu + preset picker + profile menu), the page
  * content as the only scroll region, a mobile drawer (≤1024px) with
  * backdrop, and a mobile bottom nav with a sliding pill.
@@ -819,8 +819,8 @@ export function Layout({ children }: { children: ReactNode }) {
             <GlobalSearch />
           </div>
           <div className="layout-topbar-right">
-            {isDemoMode() && (
-              <span data-testid="demo-badge" className="layout-demo-badge">{t(lang, 'demo')}</span>
+            {isCannedDataMode() && (
+              <span data-testid="canned-badge" className="layout-canned-badge">{t(lang, 'canned')}</span>
             )}
             <LiveBadge
               labels={{ live: t(lang, 'live'), updated: t(lang, 'lastUpdated') }}

@@ -957,7 +957,6 @@ select option { background-color: var(--surface); color: var(--text); }
   font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: none;
 }
 .layout-logout-btn:hover { box-shadow: var(--shadow); transform: none; }
-.layout-demo-badge { background: var(--warning); color: var(--on-warning); font-size: 12px; font-weight: bold; padding: 4px 10px; border-radius: 999px; }
 .layout-hamburger { display: none; width: auto; height: 38px; padding: 8px 10px; background: transparent; border: 1px solid var(--border); border-radius: 12px; flex-shrink: 0; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; box-shadow: none; }
 .layout-hamburger:hover { box-shadow: none; transform: none; }
 .layout-hamburger span { display: block; width: 18px; height: 2px; background: var(--text); margin: 0; }
@@ -1062,12 +1061,6 @@ select option { background-color: var(--surface); color: var(--text); }
   .layout-topbar { padding: 10px 12px; gap: 8px; }
   .layout-topbar-right { gap: 4px; }
   .header-cal-bell-group { gap: 4px; }
-}
-@media (max-width: 1024px) {
-  /* Round 14, worker 2: the demo badge is the lowest-priority topbar
-     item — hiding it at/below 1024px frees ~64px for the global
-     search at 886px. Demo mode is still shown on the login page. */
-  .layout-demo-badge { display: none; }
 }
 
 /* ------------------------------------------------------------------ login
@@ -2041,27 +2034,6 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
   opacity: 0.45;
   cursor: default;
 }
-.docs-sample {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  margin: 12px 0;
-  background: var(--code-bg);
-}
-.docs-sample-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--border);
-}
-.docs-sample-lang {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--muted);
-}
 .docs-code {
   margin: 0;
   padding: 12px 14px;
@@ -2087,11 +2059,6 @@ button.summary-box { font: inherit; color: inherit; cursor: pointer; }
   background: var(--success);
   border-color: var(--success);
   color: #fff;
-}
-.docs-endpoint-sample {
-  margin-top: 18px;
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
 }
 @media (max-width: 640px) {
   .docs-section {

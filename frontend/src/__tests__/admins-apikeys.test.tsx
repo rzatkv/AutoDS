@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound, resetMockWidgetsRound, setMockCurrentMe } from '../mockData'
+import { cannedGet, resetCannedRound, resetCannedWidgetsRound, setCannedCurrentMe } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
-  resetMockWidgetsRound()
+  resetCannedRound()
+  resetCannedWidgetsRound()
 })
 
 function renderAuthed(route: string) {
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }))
   window.location.hash = '#/' + route
   return render(<App />)
 }
@@ -48,7 +48,7 @@ describe('round 3 item 9: admins CRUD with permissions', () => {
     fireEvent.change(screen.getByTestId('admin-full-name'), { target: { value: 'Ops Two' } })
     fireEvent.click(screen.getByTestId('admin-form-submit'))
     await waitFor(() => expect(screen.getByTestId('admins-notice')).toHaveTextContent('مدیر به‌روز شد'))
-    const admins = (mockGet('/admins') as { admins: Array<{ id: number; full_name: string }> }).admins
+    const admins = (cannedGet('/admins') as { admins: Array<{ id: number; full_name: string }> }).admins
     expect(admins.find((a) => a.id === 2)?.full_name).toBe('Ops Two')
   })
 
@@ -63,7 +63,7 @@ describe('round 3 item 9: admins CRUD with permissions', () => {
   })
 
   it('hides create and disables edit/delete for an admin without the permissions', async () => {
-    setMockCurrentMe(['operator'], [])
+    setCannedCurrentMe(['operator'], [])
     renderAuthed('admins')
     await waitFor(() => expect(screen.getByTestId('admins-table')).toBeInTheDocument())
     expect(screen.queryByTestId('admin-add')).not.toBeInTheDocument()
@@ -71,16 +71,16 @@ describe('round 3 item 9: admins CRUD with permissions', () => {
     expect(screen.getByTestId('admin-delete-2')).toBeDisabled()
     expect(screen.getByTestId('admin-edit-2').getAttribute('title')).toBe('دسترسی لازم را ندارید')
     // The mock enforces the same gating server-side-style.
-    expect(() => mockGet('/admins/create', {
+    expect(() => cannedGet('/admins/create', {
       username: 'x', email: 'x@autods.test', full_name: 'X',
       password: 'Long-Enough-99', role_codes: [],
     })).toThrow('API 403')
-    expect(() => mockGet('/admins/2', { _method: 'DELETE' })).toThrow('API 403')
-    expect(() => mockGet('/admins/2/update', { full_name: 'X' })).toThrow('API 403')
+    expect(() => cannedGet('/admins/2', { _method: 'DELETE' })).toThrow('API 403')
+    expect(() => cannedGet('/admins/2/update', { full_name: 'X' })).toThrow('API 403')
   })
 
   it('shows the controls when the granular permissions are granted', async () => {
-    setMockCurrentMe(['operator'], ['admins.create', 'admins.update', 'admins.delete'])
+    setCannedCurrentMe(['operator'], ['admins.create', 'admins.update', 'admins.delete'])
     renderAuthed('admins')
     await waitFor(() => expect(screen.getByTestId('admins-table')).toBeInTheDocument())
     expect(screen.getByTestId('admin-add')).toBeInTheDocument()

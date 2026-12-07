@@ -3,22 +3,22 @@
 //   const { data, source, lastUpdated, live, refresh } = useLiveData<T>(path)
 //
 // Behaviour:
-//   - Initial fetch via apiGet(path) — the fixed backend contract, mock or
-//     real depending on VITE_USE_MOCK (see src/api.ts, read-only).
-//   - In mock mode the hook NEVER advances the simulation itself. It
-//     subscribes to the single shared ticker in liveMock.ts
-//     (subscribeLiveTick), which advances the feed exactly once per 5s
+//   - Initial fetch via apiGet(path) — the fixed backend contract, canned
+//     or real depending on VITE_CANNED_DATA (see src/api.ts, read-only).
+//   - In canned-data mode the hook NEVER advances the simulation itself. It
+//     subscribes to the single shared ticker in cannedData.ts
+//     (subscribeCannedTick), which advances the feed exactly once per 5s
 //     no matter how many hooks are mounted, and re-reads via
-//     getLiveMock(path) on every tick notification. That is the fix for
+//     getLiveCanned(path) on every tick notification. That is the fix for
 //     the old N-hooks-N-advances bug: 7 hooks on the dashboard each
 //     advanced the shared state once per interval (7x growth, daily
 //     window sliding 7 days per tick).
 //   - In real-backend mode the hook re-fetches via apiGet every 30s.
-//     A failed first fetch NEVER falls back to the mock simulation:
-//     the source starts as 'api' when VITE_USE_MOCK=false, so the
-//     mock ticker is never subscribed in a real-mode bundle and the
+//     A failed first fetch NEVER falls back to the canned simulation:
+//     the source starts as 'api' when VITE_CANNED_DATA=false, so the
+//     canned ticker is never subscribed in a real-mode bundle and the
 //     widgets show their empty fallback + retry banner instead of
-//     demo data (user, 2026-12-07).
+//     canned data (user, 2026-12-07).
 //   - PAUSES while the tab is hidden (the central ticker stops; this
 //     hook reports live=false) and the ticker advances exactly once
 //     immediately when the tab becomes visible again, then restarts.
@@ -27,19 +27,21 @@
 //   - lastUpdated updates on every successful fetch; `live` is true while
 //     polling is active (mounted and tab visible).
 //   - refresh() triggers one immediate re-fetch without disturbing the
-//     timer — in mock mode it only re-reads the current state, it does
-//     not advance the simulation.
+//     timer — in canned-data mode it only re-reads the current state, it
+//     does not advance the simulation.
 //   - When rendered inside a LiveProvider, each successful fetch /
 //     visibility change is reported there so the header badge stays current.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiGet, isMockMode } from '../api'
+import { apiGet, isCannedDataMode } from '../api'
 import { useApp } from '../context'
 import type { Lang } from '../i18n'
-import { getLiveMock, LIVE_TICK_MS, subscribeLiveTick } from './liveMock'
 import { useLiveReport } from './LiveProvider'
 
-/** Poll interval in mock mode: the simulation must visibly move within a minute. */
-export const MOCK_POLL_MS = LIVE_TICK_MS
+/** Poll interval in canned-data mode: the simulation must visibly move
+ * within a minute. Mirrors CANNED_TICK_MS in cannedData.ts (kept as a
+ * literal here because this module must not statically import the
+ * canned layer). */
+export const CANNED_POLL_MS = 5000
 /** Poll interval against the real backend. */
 export const API_POLL_MS = 30000
 
@@ -54,7 +56,7 @@ const isRateLimited = (err: unknown): boolean =>
 
 export type LiveDataResult<T> = {
   data: T | null
-  source: 'mock' | 'api'
+  source: 'canned' | 'api'
   lastUpdated: Date | null
   live: boolean
   refresh: () => void
@@ -65,14 +67,14 @@ export type LiveDataResult<T> = {
 }
 
 export function useLiveData<T>(path: string): LiveDataResult<T> {
-  // Language (bug 2, user 2026-12-02): mockGet localizes demo display
+  // Language (bug 2, user 2026-12-02): cannedGet localizes canned display
   // strings at FETCH time, so the data fetched on mount is a snapshot
   // in the language active at that moment. The old effect below only
   // depended on `path`, so after a fa→en→fa switch the dashboard
   // recent-customer rows kept showing the English names until the
   // next 5s live tick happened to re-read — the user saw stale
   // English rows with no reload. Re-fetching on `lang` re-localizes
-  // every list immediately on a switch (mock mode re-reads the mock;
+  // every list immediately on a switch (canned-data mode re-reads the canned layer;
   // real mode re-fetches the backend, which is equally harmless).
   // All production consumers render inside AppProvider (via
   // useLiveQuery in widgets.tsx). Hook-level tests render useLiveData
@@ -86,19 +88,19 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
     lang = 'fa'
   }
   const [data, setData] = useState<T | null>(null)
-  // Demo-data leak (user, 2026-12-07): this used to start as 'mock'
+  // Canned-data leak (user, 2026-12-07): this used to start as 'canned'
   // unconditionally and only flipped to 'api' when an apiGet SUCCEEDED.
   // Any path whose real-backend call FAILS — e.g. the dashboard's
   // /usage/summary, /usage/alerts and /reports/usage, which the backend
   // only serves per-service (service_id is required) — never flipped,
-  // so the mock ticker below kept feeding demo data (1024 GiB quota,
-  // demo services/alerts) into a real-mode bundle forever, on every
+  // so the canned ticker below kept feeding canned data (1024 GiB quota,
+  // canned services/alerts) into a real-mode bundle forever, on every
   // 5s tick. The build-time flag is the authority, not a fetch result:
-  // in real mode the source starts as 'api' and the mock simulation is
+  // in real mode the source starts as 'api' and the canned simulation is
   // never subscribed, so a failed fetch shows the empty fallback +
-  // retry banner, never demo rows. In mock mode nothing changes.
-  const [source, setSource] = useState<'mock' | 'api'>(() =>
-    isMockMode() ? 'mock' : 'api',
+  // retry banner, never canned rows. In canned-data mode nothing changes.
+  const [source, setSource] = useState<'canned' | 'api'>(() =>
+    isCannedDataMode() ? 'canned' : 'api',
   )
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [live, setLive] = useState<boolean>(
@@ -110,19 +112,20 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
   const sourceRef = useRef(source)
   sourceRef.current = source
 
-  // One poll step: mock mode only READS the shared simulation (the central
-  // ticker owns advancing); real mode re-fetches via apiGet. The mock
-  // branch is gated on the build-time flag, not just on the local
+  // One poll step: canned-data mode only READS the shared simulation (the
+  // central ticker owns advancing); real mode re-fetches via apiGet. The
+  // canned branch is gated on the build-time flag, not just on the local
   // source state: in real mode a failed first fetch must never fall
-  // through to the demo simulation (see the source-state note above).
+  // through to the canned simulation (see the source-state note above).
   // Silent on failure by design — old data is kept, next tick retries.
   // An empty path means "nothing selected yet" (detail queries): skip
   // entirely instead of requesting a bogus id-0 URL.
   const fetchTick = useCallback(async () => {
     if (!path) return
     try {
-      if (isMockMode() && sourceRef.current === 'mock') {
-        setData(getLiveMock(path) as T)
+      if (import.meta.env.VITE_CANNED_DATA !== 'false' && sourceRef.current === 'canned') {
+        const { getLiveCanned } = await import('../cannedData')
+        setData(getLiveCanned(path) as T)
         setLastUpdated(new Date())
         setError(null)
       } else {
@@ -147,7 +150,7 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
 
   // Initial fetch via apiGet (the fixed contract), on mount / path
   // change / LANGUAGE change (see the lang note above: a switch must
-  // re-localize the demo data at once, not wait for the next tick).
+  // re-localize the canned data at once, not wait for the next tick).
   useEffect(() => {
     if (!path) return undefined
     let active = true
@@ -173,21 +176,32 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
     }
   }, [path, lang])
 
-  // Polling: mock mode subscribes to the single shared ticker and only
-  // re-reads on notification; real mode polls apiGet on its own 30s timer.
-  // The mock branch is gated on the build-time flag (see the source-state
-  // note above): a real-mode hook whose first fetch failed must poll the
-  // API, never the demo simulation. An empty path (nothing selected)
-  // subscribes to nothing.
+  // Polling: canned-data mode subscribes to the single shared ticker and
+  // only re-reads on notification; real mode polls apiGet on its own 30s
+  // timer. The canned branch is gated on the build-time flag (see the
+  // source-state note above): a real-mode hook whose first fetch failed
+  // must poll the API, never the canned simulation. An empty path
+  // (nothing selected) subscribes to nothing.
   useEffect(() => {
     if (!path) return undefined
-    if (isMockMode() && source === 'mock') {
+    if (import.meta.env.VITE_CANNED_DATA !== 'false' && source === 'canned') {
+      // Re-read via the shared poll step (the central ticker owns
+      // advancing); the canned layer is loaded dynamically here so the
+      // server build drops this whole branch.
       const onTick = () => {
-        setData(getLiveMock(path) as T)
-        setLastUpdated(new Date())
-        setError(null)
+        const result = fetchTickRef.current()
+        if (result && typeof result.catch === 'function') result.catch(() => {})
       }
-      return subscribeLiveTick(onTick)
+      let unsubscribe: (() => void) | undefined
+      let cancelled = false
+      import('../cannedData').then((m) => {
+        if (cancelled) return
+        unsubscribe = m.subscribeCannedTick(onTick)
+      }).catch(() => undefined)
+      return () => {
+        cancelled = true
+        unsubscribe?.()
+      }
     }
     let timer: ReturnType<typeof setInterval> | null = null
     const tick = () => {
@@ -201,7 +215,7 @@ export function useLiveData<T>(path: string): LiveDataResult<T> {
   }, [path, source])
 
   // Visibility: only the `live` flag lives here — pausing/resuming the
-  // advance itself is the central ticker's job (see liveMock.ts).
+  // advance itself is the central ticker's job (see cannedData.ts).
   useEffect(() => {
     const onVisibility = () => {
       setLive(!document.hidden)

@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 import { formatCalDate, todayIn, type CalendarSystem } from '../calendar'
 
 vi.mock('../live/useLiveData', () => import('./live-stub'))
@@ -14,18 +14,18 @@ vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>()
   return {
     ...actual,
-    apiPost: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
-    apiPut: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
-    apiDelete: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
+    apiPost: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
+    apiPut: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
+    apiDelete: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
   }
 })
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   vi.clearAllMocks()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }))
 })
 
 function renderAuthed(route: string) {

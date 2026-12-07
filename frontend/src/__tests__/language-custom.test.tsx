@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { dirFor, registerCustomLanguage, t, unregisterCustomLanguage } from '../i18n'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   vi.clearAllMocks()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }))
 })
 
 afterEach(() => {

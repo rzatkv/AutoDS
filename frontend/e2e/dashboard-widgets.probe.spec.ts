@@ -10,12 +10,12 @@
  *
  * Run against the probe build (NOT the real dist), from frontend/:
  *
- *   VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true npx vite build --outDir /tmp/autods-round3k/AutoDS
+ *   VITE_BASE=/AutoDS/ npx vite build --outDir /tmp/autods-round3k/AutoDS
  *   python3 -m http.server 4173 --bind 127.0.0.1 --directory /tmp/autods-round3k &
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:4173/AutoDS npx playwright test e2e/dashboard-widgets.probe.spec.ts
  *
  * Demo mode auto-authenticates as the demo admin; the demo mock stores
- * the layout in module state + localStorage (mockGet PUT
+ * the layout in module state + localStorage (cannedGet PUT
  * /dashboard/layout). playwright.config.ts pins workers: 1.
  */
 import { test, expect } from '@playwright/test'
@@ -29,7 +29,7 @@ async function seedSession(page: Page) {
     window.localStorage.setItem('autods.token', 'probe-token')
     window.localStorage.setItem(
       'autods.user',
-      JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+      JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
     )
     window.localStorage.setItem('autods.lang', 'en')
   })

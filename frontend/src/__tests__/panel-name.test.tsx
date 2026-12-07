@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { apiPut } from '../api'
 import { registerCustomLanguage, unregisterCustomLanguage } from '../i18n'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 
 // Live layer: stubbed like the other suites — the mock feed is served
 // synchronously, so brand assertions are deterministic.
@@ -16,7 +16,7 @@ function loginAsAdmin() {
   window.localStorage.setItem('autods.token', 'test-token')
   window.localStorage.setItem(
     'autods.user',
-    JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+    JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
   )
 }
 
@@ -25,7 +25,7 @@ function brandText(): string | null {
 }
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   window.localStorage.clear()
   document.title = ''
 })

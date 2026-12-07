@@ -67,7 +67,7 @@ export function AdminSessionsPage() {
   }
 
   // The search box is client state; the list itself is fetched with
-  // ?user= — the demo mock filters server-side-style, and the real
+  // ?user= — the canned layer filters server-side-style, and the real
   // backend does the same.
   if (!isAdmin) {
     return (

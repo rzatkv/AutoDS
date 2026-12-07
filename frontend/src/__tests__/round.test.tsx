@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { strings } from '../i18n'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
 })
 
 function renderRoute(route: string) {
@@ -180,7 +180,7 @@ describe('round: WHMCS SSO', () => {
     window.location.hash = '#/services?sso=demo-sso-token'
     render(<App />)
     await waitFor(() => expect(screen.getByTestId('services-table')).toBeInTheDocument())
-    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+    expect(window.localStorage.getItem('autods.token')).toBe('canned-token')
     expect(screen.getByTestId('services-table')).toHaveTextContent('ADS-SRV-2026-000001')
     expect(screen.getByTestId('services-table')).not.toHaveTextContent('ADS-SRV-2026-000002')
     expect(screen.queryByTestId('service-create')).not.toBeInTheDocument()
@@ -215,9 +215,10 @@ describe('round: animated background removed + forgot-password popup', () => {
     expect(document.querySelector('.app-bg')).toBeNull()
     expect(document.querySelector('.weather-scene')).toBeNull()
     expect(document.querySelector('.login-orbs')).toBeNull()
-    // The accent marks are gone too (user, 2026-12-07): no host
-    // gets a slot any more.
+    // No animation left at all: the accent marks were removed
+    // (user, 2026-12-07) — no slots are assigned to any host.
     expect(document.querySelectorAll('[data-accent-slot]').length).toBe(0)
+    expect(document.documentElement.dataset.season).toBeFalsy()
   })
 
   it('renders NO animated background on an app page', async () => {
@@ -227,6 +228,7 @@ describe('round: animated background removed + forgot-password popup', () => {
     expect(document.querySelector('.app-bg')).toBeNull()
     expect(document.querySelector('.weather-scene')).toBeNull()
     expect(document.querySelectorAll('[data-accent-slot]').length).toBe(0)
+    expect(document.documentElement.dataset.season).toBeFalsy()
   })
 
   it('forgot password opens as a popup over the unchanged login form', () => {
@@ -253,28 +255,28 @@ describe('round: animated background removed + forgot-password popup', () => {
   })
 
   it('forgot popup still surfaces the demo reset link for the demo email', async () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    vi.stubEnv('VITE_CANNED_DATA', '')
     try {
       renderRoute('login')
       fireEvent.click(screen.getByTestId('login-forgot-link'))
-      fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: 'demo@autods.local' } })
+      fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: 'canned@autods.local' } })
       fireEvent.click(screen.getByTestId('forgot-submit'))
       await waitFor(() => expect(screen.getByTestId('forgot-sent')).toBeInTheDocument())
-      expect(screen.getByTestId('forgot-demo-link')).toBeInTheDocument()
+      expect(screen.getByTestId('forgot-canned-link')).toBeInTheDocument()
     } finally {
       vi.unstubAllEnvs()
     }
   })
 
   it('forgot popup never reveals whether an unknown email exists', async () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    vi.stubEnv('VITE_CANNED_DATA', '')
     try {
       renderRoute('login')
       fireEvent.click(screen.getByTestId('login-forgot-link'))
       fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: 'nobody@autods.local' } })
       fireEvent.click(screen.getByTestId('forgot-submit'))
       await waitFor(() => expect(screen.getByTestId('forgot-sent')).toBeInTheDocument())
-      expect(screen.queryByTestId('forgot-demo-link')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('forgot-canned-link')).not.toBeInTheDocument()
     } finally {
       vi.unstubAllEnvs()
     }

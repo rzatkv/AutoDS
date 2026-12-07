@@ -14,7 +14,7 @@
  * and GET /auth/social-config must not mention github.
  *
  * Run against a probe build from frontend/:
- *   VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true npx vite build --outDir /tmp/autods-cleanup-probe/AutoDS
+ *   VITE_BASE=/AutoDS/ npx vite build --outDir /tmp/autods-cleanup-probe/AutoDS
  *   python3 -m http.server 4173 --directory /tmp/autods-cleanup-probe &
  *   (Django dev server on 127.0.0.1:8000, dev DB)
  *   npx playwright test e2e/cleanup-round.probe.spec.ts

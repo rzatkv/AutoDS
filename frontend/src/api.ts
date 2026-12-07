@@ -1,6 +1,8 @@
-import { mockGet } from './mockData'
+import { isCannedDataMode } from './config'
 
-export type ApiResponse<T> = { data: T; source: 'mock' | 'api' }
+export { isCannedDataMode }
+
+export type ApiResponse<T> = { data: T; source: 'canned' | 'api' }
 
 const TOKEN_KEY = 'autods.token'
 
@@ -68,14 +70,25 @@ async function errorFromResponse(response: Response): Promise<Error> {
   return new Error(detail ? `API ${response.status}: ${detail}` : `API ${response.status}`)
 }
 
-const useMock = (): boolean =>
-  (import.meta.env.VITE_USE_MOCK as string | undefined) !== 'false'
-
-/** Public read of the mock-mode flag (theme.ts server sync, etc.):
- * in mock mode there is no real backend to sync with. */
-export function isMockMode(): boolean {
-  return useMock()
+/** Canned-data read: the canned layer is loaded with a dynamic import
+ * gated on the build-time flag, so the server build
+ * (VITE_CANNED_DATA=false) never bundles it. The import is cached by
+ * the bundler after the first load. */
+async function cannedGet(path: string, body?: unknown): Promise<unknown> {
+  // Build-time gate (NOT isCannedDataMode()): the bundler replaces
+  // import.meta.env.VITE_CANNED_DATA with the literal at build time, so
+  // in the server build this throw is unconditional and the import below
+  // is dead code — the canned chunk is dropped entirely. A call through
+  // isCannedDataMode() cannot be folded (opaque cross-module call), so
+  // the inline env check is required at every import() site.
+  if (import.meta.env.VITE_CANNED_DATA === 'false') {
+    throw new Error('canned data is disabled in this build')
+  }
+  const { cannedGet: get } = await import('./cannedData')
+  return get(path, body)
 }
+
+const useCanned = (): boolean => isCannedDataMode()
 
 /** In-flight GET dedupe: several live hooks mount the same path at the
  * same instant (Layout + page both fetch /auth/me; the dashboard
@@ -89,8 +102,8 @@ export function isMockMode(): boolean {
 const inflightGets = new Map<string, Promise<ApiResponse<unknown>>>()
 
 export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
-  if (useMock()) {
-    return { data: mockGet(path) as T, source: 'mock' }
+  if (useCanned()) {
+    return { data: (await cannedGet(path)) as T, source: 'canned' }
   }
   const url = `${baseUrl()}${path}`
   const existing = inflightGets.get(url)
@@ -123,8 +136,8 @@ export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
 }
 
 export async function apiPut<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
-  if (useMock()) {
-    return { data: mockGet(path, body) as T, source: 'mock' }
+  if (useCanned()) {
+    return { data: (await cannedGet(path, body)) as T, source: 'canned' }
   }
   const token = getToken()
   const response = await fetchWithRateLimitRetry(`${baseUrl()}${path}`, {
@@ -142,8 +155,8 @@ export async function apiPut<T>(path: string, body: unknown): Promise<ApiRespons
 }
 
 export async function apiPatch<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
-  if (useMock()) {
-    return { data: mockGet(path, body) as T, source: 'mock' }
+  if (useCanned()) {
+    return { data: (await cannedGet(path, body)) as T, source: 'canned' }
   }
   const token = getToken()
   const response = await fetchWithRateLimitRetry(`${baseUrl()}${path}`, {
@@ -161,8 +174,8 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<ApiRespo
 }
 
 export async function apiDelete<T>(path: string): Promise<ApiResponse<T>> {
-  if (useMock()) {
-    return { data: mockGet(path, { _method: 'DELETE' }) as T, source: 'mock' }
+  if (useCanned()) {
+    return { data: (await cannedGet(path, { _method: 'DELETE' })) as T, source: 'canned' }
   }
   const token = getToken()
   const response = await fetchWithRateLimitRetry(`${baseUrl()}${path}`, {
@@ -176,8 +189,8 @@ export async function apiDelete<T>(path: string): Promise<ApiResponse<T>> {
 }
 
 export async function apiPost<T>(path: string, body: unknown): Promise<ApiResponse<T>> {
-  if (useMock()) {
-    return { data: mockGet(path, body) as T, source: 'mock' }
+  if (useCanned()) {
+    return { data: (await cannedGet(path, body)) as T, source: 'canned' }
   }
   const token = getToken()
   const response = await fetchWithRateLimitRetry(`${baseUrl()}${path}`, {

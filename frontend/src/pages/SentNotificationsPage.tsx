@@ -21,7 +21,7 @@ type SentRow = {
   id: number; server: string; owner: string; channel: string; time: string; status: string
 }
 
-/** Sent notifications: one tab per channel (email/sms in the demo),
+/** Sent notifications: one tab per channel (email/sms in the canned build),
  * each tab its own table, with a search box and owner/status/date
  * filters above the tabs. The channel is picked by tab now, so the old
  * channel select is gone; owner/status still filter server-side.

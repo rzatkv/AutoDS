@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound, setMockDemoLang } from '../mockData'
+import { cannedGet, resetCannedRound, setCannedLang } from '../cannedData'
 
 // Demo-data language (round 3, user 2026-12-02): seed/demo data is
 // bilingual — every display string carries fa/en variants and the mock
-// localizes at the mockGet boundary, so the fa UI shows Persian data
+// localizes at the cannedGet boundary, so the fa UI shows Persian data
 // and the en UI shows the English variants. Same live stub as the
 // other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
@@ -17,48 +17,48 @@ function renderAt(route: string, lang: 'fa' | 'en') {
 }
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   vi.clearAllMocks()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }))
 })
 
-describe('demo data is bilingual (fa/en)', () => {
-  it('mockGet localizes template purposes per language', () => {
+describe('canned data is bilingual (fa/en)', () => {
+  it('cannedGet localizes template purposes per language', () => {
     window.localStorage.setItem('autods.lang', 'fa')
-    const fa = mockGet('/command-templates') as { templates: Array<{ purpose: string }> }
+    const fa = cannedGet('/command-templates') as { templates: Array<{ purpose: string }> }
     expect(fa.templates.map((t) => t.purpose)).toEqual([
       'محدودیت سهمیه', 'تعلیق سهمیه', 'از سرگیری سهمیه', 'اطلاع‌رسانی سهمیه',
     ])
     window.localStorage.setItem('autods.lang', 'en')
-    const en = mockGet('/command-templates') as { templates: Array<{ purpose: string }> }
+    const en = cannedGet('/command-templates') as { templates: Array<{ purpose: string }> }
     expect(en.templates.map((t) => t.purpose)).toEqual([
       'quota throttle', 'quota suspend', 'quota resume', 'quota notice',
     ])
   })
 
-  it('mockGet localizes log messages and customer names per language', () => {
+  it('cannedGet localizes log messages and customer names per language', () => {
     window.localStorage.setItem('autods.lang', 'fa')
-    const faLogs = mockGet('/system-logs') as { logs: Array<{ message: string }> }
+    const faLogs = cannedGet('/system-logs') as { logs: Array<{ message: string }> }
     expect(faLogs.logs[0].message).toBe('جمع‌آوری مصرف به پایان رسید')
-    const faCustomers = mockGet('/customers') as { customers: Array<{ display_name: string; full_name: string }> }
+    const faCustomers = cannedGet('/customers') as { customers: Array<{ display_name: string; full_name: string }> }
     expect(faCustomers.customers[0].display_name).toBe('مشتری نمایشی ۰۱')
     expect(faCustomers.customers[0].full_name).toBe('مشتری نمایشی ۰۱')
     window.localStorage.setItem('autods.lang', 'en')
-    const enLogs = mockGet('/system-logs') as { logs: Array<{ message: string }> }
+    const enLogs = cannedGet('/system-logs') as { logs: Array<{ message: string }> }
     expect(enLogs.logs[0].message).toBe('usage collection finished')
-    const enCustomers = mockGet('/customers') as { customers: Array<{ display_name: string }> }
+    const enCustomers = cannedGet('/customers') as { customers: Array<{ display_name: string }> }
     expect(enCustomers.customers[0].display_name).toBe('Demo Customer 01')
   })
 
-  it('mockGet keeps IDs, codes, emails and units untouched in both languages', () => {
+  it('cannedGet keeps IDs, codes, emails and units untouched in both languages', () => {
     for (const lang of ['fa', 'en'] as const) {
       window.localStorage.setItem('autods.lang', lang)
-      const customers = mockGet('/customers') as { customers: Array<{ email: string; whmcs_client_id: number }> }
+      const customers = cannedGet('/customers') as { customers: Array<{ email: string; whmcs_client_id: number }> }
       expect(customers.customers[0].email).toBe('customer01@example.test')
       expect(customers.customers[0].whmcs_client_id).toBe(810001)
-      const templates = mockGet('/command-templates') as { templates: Array<{ name: string; model: string }> }
+      const templates = cannedGet('/command-templates') as { templates: Array<{ name: string; model: string }> }
       expect(templates.templates[0].name).toBe('AUTODS-THROTTLE')
       expect(templates.templates[0].model).toBe('cisco_ios')
     }
@@ -199,33 +199,33 @@ describe('demo data is bilingual (fa/en)', () => {
     expect(widget).not.toHaveTextContent('Demo Customer 02')
   })
 
-  it('mockGet localizes the Quota-50 audit message per language', () => {
-    // setMockDemoLang (not localStorage): earlier tests in this file
+  it('cannedGet localizes the Quota-50 audit message per language', () => {
+    // setCannedLang (not localStorage): earlier tests in this file
     // mount the App, which syncs the module-level mock language and
     // that takes precedence over localStorage in currentMockLang().
-    setMockDemoLang('fa')
-    const fa = mockGet('/system-logs') as { logs: Array<{ message: string }> }
+    setCannedLang('fa')
+    const fa = cannedGet('/system-logs') as { logs: Array<{ message: string }> }
     expect(fa.logs[4].message).toBe('سیاست سهمیه ۵۰٪ ارزیابی شد: ۳ تطابق')
-    setMockDemoLang('en')
-    const en = mockGet('/system-logs') as { logs: Array<{ message: string }> }
+    setCannedLang('en')
+    const en = cannedGet('/system-logs') as { logs: Array<{ message: string }> }
     expect(en.logs[4].message).toBe('policy Quota-50 evaluated: 3 matches')
-    setMockDemoLang('fa')
+    setCannedLang('fa')
   })
 
-  it('mockGet localizes dashboard widget customer names per language', () => {
-    setMockDemoLang('fa')
-    const faHigh = mockGet('/dashboard/high-usage-services') as { services: Array<{ customer: string }> }
+  it('cannedGet localizes dashboard widget customer names per language', () => {
+    setCannedLang('fa')
+    const faHigh = cannedGet('/dashboard/high-usage-services') as { services: Array<{ customer: string }> }
     expect(faHigh.services.map((s) => s.customer)).toContain('مشتری نمایشی ۰۱')
     expect(faHigh.services.map((s) => s.customer).join(' ')).not.toContain('demo-customer-')
-    const faLast = mockGet('/dashboard/last-activated-packages') as { packages: Array<{ customer: string }> }
+    const faLast = cannedGet('/dashboard/last-activated-packages') as { packages: Array<{ customer: string }> }
     expect(faLast.packages.map((p) => p.customer)).toContain('مشتری نمایشی ۰۱')
     expect(faLast.packages.map((p) => p.customer).join(' ')).not.toContain('Demo Customer')
-    setMockDemoLang('en')
-    const enHigh = mockGet('/dashboard/high-usage-services') as { services: Array<{ customer: string }> }
+    setCannedLang('en')
+    const enHigh = cannedGet('/dashboard/high-usage-services') as { services: Array<{ customer: string }> }
     expect(enHigh.services.map((s) => s.customer)).toContain('Demo Customer 01')
-    const enLast = mockGet('/dashboard/last-activated-packages') as { packages: Array<{ customer: string }> }
+    const enLast = cannedGet('/dashboard/last-activated-packages') as { packages: Array<{ customer: string }> }
     expect(enLast.packages.map((p) => p.customer)).toContain('Demo Customer 01')
-    setMockDemoLang('fa')
+    setCannedLang('fa')
   })
 
   it('fa audit log: Quota-50 message shows the Persian policy name', async () => {

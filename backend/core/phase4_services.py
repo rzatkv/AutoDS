@@ -1,6 +1,6 @@
 """Phase 4 services: usage collection, aggregation, alerts, dashboard, reports.
 
-Mock-only. This module reads no nfcapd files, opens no network connection and
+Local-only. This module reads no nfcapd files, opens no network connection and
 never sends a real email or SMS. Only the isolated MariaDB databases are used.
 """
 from datetime import datetime, timedelta, timezone as dt_timezone
@@ -65,7 +65,7 @@ def _metric(row, direction):
 
 @transaction.atomic
 def collect_usage(service, source, buckets, admin=None):
-    """UPSERT 5-minute mock buckets, then recompute aggregates and alerts."""
+    """UPSERT 5-minute buckets, then recompute aggregates and alerts."""
     if int(source.id) != int(service.nfsen_source_id_id):
         raise Phase4Error("source does not belong to the service")
     if not isinstance(buckets, list) or not buckets:
@@ -408,7 +408,7 @@ def _create_notifications(service, alert, threshold, admin=None):
         "warn" if severity != "info" else "info", "notifier",
         "quota alert recorded (no email/SMS sent)",
         {"service_id": int(service.id), "threshold": threshold,
-         "severity": severity, "channel": "mock", "user_notified": False,
+         "severity": severity, "channel": "none", "user_notified": False,
          "admin_notified": admins.count(), "alert_id": int(alert.id)},
     )
     Audit(
@@ -465,7 +465,7 @@ def notifications_for(service, recipient=None):
         "id": int(r.id), "type": r.type, "severity": r.severity,
         "title_en": r.title_en, "title_fa": r.title_fa,
         "object_type": r.object_type, "status": r.status,
-        "created_at": r.created_at, "channel": "mock",
+        "created_at": r.created_at, "channel": "none",
     } for r in qs.order_by("-created_at")[:200]]
 
 

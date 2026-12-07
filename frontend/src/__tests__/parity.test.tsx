@@ -11,7 +11,7 @@ function renderAuthed(route: string) {
   window.localStorage.setItem('autods.token', 'test-token')
   // A signed-in user record, like a real login leaves behind — the
   // profile menu (which holds logout) only renders when user exists.
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }))
   window.location.hash = '#/' + route
   return render(<App />)
 }
@@ -91,10 +91,10 @@ describe('LMP parity: profile page (LMP Profile.js)', () => {
     // Gradient avatar circle with initials.
     expect(card.querySelector('.avatar-initials')).toHaveTextContent('D')
     expect(card.querySelector('.avatar-preview')).not.toBeNull()
-    expect(card).toHaveTextContent('demo@autods.local')
+    expect(card).toHaveTextContent('canned@autods.local')
     // Same data as the old stat-list, now as profile-form fields.
     const username = screen.getByDisplayValue('demo')
-    const email = screen.getByDisplayValue('demo@autods.local')
+    const email = screen.getByDisplayValue('canned@autods.local')
     const role = screen.getByDisplayValue('مدیر ارشد')
     const language = screen.getByDisplayValue('FA')
     for (const input of [username, email, role, language]) {

@@ -5,19 +5,29 @@ import { applyResolvedTheme, initialTheme, syncThemeFromServer, type Theme } fro
 import { getStoredCalendarSystem, loadCalendarSystemFromServer, saveCalendarSystem } from './calendarPrefs'
 import { type CalendarSystem } from './calendar'
 import { apiGet, apiPost, clearToken, getToken, setToken } from './api'
-import { setMockDemoLang } from './mockData'
 
 const LANG_KEY = 'autods.lang'
+
+/** Sync the canned layer's language (canned-data mode only): the
+ * canned layer is loaded dynamically, so the sync is fire-and-forget.
+ * In the server build the flag is statically false and the import is
+ * dropped entirely. */
+function syncCannedLang(lang: Lang): void {
+  // Inline env gate (see api.ts cannedGet): the bundler folds this to a
+  // dead branch in the server build, dropping the canned chunk.
+  if (import.meta.env.VITE_CANNED_DATA === 'false') return
+  void import('./cannedData').then((m) => m.setCannedLang(lang)).catch(() => undefined)
+}
 
 function initialLang(): Lang {
   const stored = window.localStorage.getItem(LANG_KEY)
   const lang = stored ? stored : 'fa'
-  // Demo-data language (round 3): the mock localizes display strings at
-  // the mockGet boundary, so sync its language here at boot and on every
-  // switch (setLangAndSyncMock below) — synchronously, so no live tick
-  // can read a stale language between the switch and the localStorage
-  // write in the effect below.
-  setMockDemoLang(lang)
+  // Canned-data language (round 3): the canned layer localizes display
+  // strings at the cannedGet boundary, so sync its language here at
+  // boot and on every switch (setLangAndSyncCanned below) — the sync
+  // itself is async (dynamic import), but it starts before any live
+  // tick can read a stale language.
+  syncCannedLang(lang)
   return lang
 }
 
@@ -50,7 +60,7 @@ type AppState = {
   signOut: () => void
   /** Header calendar popover (user, 2026-11-30): the active calendar
    * system, persisted per admin (server in real mode, localStorage in
-   * demo/mock mode — see calendarPrefs.ts). */
+   * canned-data mode — see calendarPrefs.ts). */
   calendarSystem: CalendarSystem
   setCalendarSystem: (system: CalendarSystem) => void
   /** WHMCS SSO client mode: only this service is visible, read-only. */
@@ -76,9 +86,9 @@ function routeFromHash(): Route {
   // The reset page carries its token in the hash query
   // (#/reset-password?token=...): split it off before matching.
   const value = window.location.hash.replace('#/', '').split('?')[0] as Route
-  // Unknown or empty hash lands on the login page — including in demo
-  // mode (the 2026-11-29 redirect: the demo boots to the login page,
-  // never straight into the dashboard).
+  // Unknown or empty hash lands on the login page — including in
+  // canned-data mode (the 2026-11-29 redirect: the canned build boots
+  // to the login page, never straight into the dashboard).
   return ALL_ROUTES.includes(value) ? value : 'login'
 }
 
@@ -102,8 +112,9 @@ function restoreUser(): LoggedInUser | null {
 /**
  * Initial session. A stored token restores the session; otherwise the
  * user is anonymous and lands on the login page. There is no
- * auto-sign-in — demo mode included (the 2026-11-29 redirect removed
- * the demo direct-boot: the demo login page is the entry point).
+ * auto-sign-in — canned-data mode included (the 2026-11-29 redirect
+ * removed the canned direct-boot: the canned login page is the entry
+ * point).
  * Idempotent, so StrictMode's double-invoked initializer is harmless.
  */
 function initialSession(): { authenticated: boolean; user: LoggedInUser | null } {
@@ -113,13 +124,13 @@ function initialSession(): { authenticated: boolean; user: LoggedInUser | null }
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Lang>(initialLang)
-  // Demo-data language (round 3): the mock localizes display strings at
-  // the mockGet boundary — keep its language in sync synchronously on
+  // Canned-data language (round 3): the canned layer localizes display
+  // strings at the cannedGet boundary — keep its language in sync on
   // every switch, so no live tick can read a stale language. The
   // localStorage effect below is the backstop for switches that bypass
   // this wrapper (e.g. the custom-language fallback).
-  const setLangAndSyncMock = useCallback((next: Lang) => {
-    setMockDemoLang(next)
+  const setLangAndSyncCanned = useCallback((next: Lang) => {
+    syncCannedLang(next)
     setLang(next)
   }, [])
   const [langVersion, setLangVersion] = useState(0)
@@ -168,10 +179,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     window.localStorage.setItem(LANG_KEY, lang)
-    // Backstop for language switches that bypass setLangAndSyncMock
-    // (e.g. the custom-language fallback below): the mock's language
-    // must never disagree with the UI language.
-    setMockDemoLang(lang)
+    // Backstop for language switches that bypass setLangAndSyncCanned
+    // (e.g. the custom-language fallback below): the canned layer's
+    // language must never disagree with the UI language.
+    syncCannedLang(lang)
   }, [lang])
 
   // §13: managed languages — fetch the list once at boot (when a token
@@ -228,7 +239,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(() => ({
     lang,
-    setLang: setLangAndSyncMock,
+    setLang: setLangAndSyncCanned,
     dir: dirFor(lang),
     theme,
     toggleTheme: () => setTheme((current) => (current === 'dark' ? 'light' : 'dark')),
@@ -244,7 +255,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.localStorage.setItem(USER_KEY, JSON.stringify(nextUser))
       setUser(nextUser)
       setAuthenticated(true)
-      // §17: the server theme wins after login (no-op in demo/mock mode).
+      // §17: the server theme wins after login (no-op in canned-data mode).
       void syncThemeFromServer()
       void loadCalendarSystemFromServer().then((system) => {
         if (system) setCalendarSystemState(system)
@@ -266,7 +277,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCalendarSystemState(system)
       saveCalendarSystem(system)
     },
-  }), [lang, setLangAndSyncMock, langVersion, theme, route, authenticated, user, ssoService, calendarSystem])
+  }), [lang, setLangAndSyncCanned, langVersion, theme, route, authenticated, user, ssoService, calendarSystem])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

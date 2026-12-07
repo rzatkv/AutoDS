@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound } from '../mockData'
+import { cannedGet, resetCannedRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
 })
 
 /** Render a protected route as an authenticated user (token in storage). */
@@ -39,7 +39,7 @@ describe('templates: approve version from the panel (2026-12-02)', () => {
     await waitFor(() => expect(screen.getByTestId('template-notice')).toHaveTextContent('نسخه تایید شد'))
     expect(screen.getByTestId('template-edit-version-status')).toHaveTextContent('تاییدشده')
     expect(screen.queryByTestId('template-edit-approve')).not.toBeInTheDocument()
-    const { templates } = mockGet('/command-templates') as {
+    const { templates } = cannedGet('/command-templates') as {
       templates: Array<{ id: number; status: string }>
     }
     expect(templates.find((t) => t.id === 4)?.status).toBe('approved')
@@ -75,7 +75,7 @@ describe('templates: approve version from the panel (2026-12-02)', () => {
     fireEvent.click(screen.getByTestId('template-edit-approve'))
     await waitFor(() => expect(screen.getByTestId('template-notice')).toHaveTextContent('نسخه تایید شد'))
     expect(screen.getByTestId('template-edit-version-status')).toHaveTextContent('تاییدشده')
-    const { templates } = mockGet('/command-templates') as {
+    const { templates } = cannedGet('/command-templates') as {
       templates: Array<{ name: string; status: string }>
     }
     expect(templates.find((t) => t.name === 'AUTODS-SELF')?.status).toBe('approved')
@@ -114,11 +114,11 @@ describe('templates: dry-run runs the selected shell (2026-12-02)', () => {
   })
 
   it('mock dry-run simulates the requested template and rejects an unknown one', () => {
-    const suspend = mockGet('/command-templates/2/versions/2/dry-run', {}) as { rendered_text: string }
+    const suspend = cannedGet('/command-templates/2/versions/2/dry-run', {}) as { rendered_text: string }
     expect(suspend.rendered_text).toContain('AUTODS-SUSPEND')
     expect(suspend.rendered_text).toContain('v2')
     expect(suspend.rendered_text).not.toContain('AUTODS-THROTTLE')
-    expect(() => mockGet('/command-templates/999/versions/1/dry-run', {}))
+    expect(() => cannedGet('/command-templates/999/versions/1/dry-run', {}))
       .toThrow('API 404: template not found')
   })
 })

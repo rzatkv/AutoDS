@@ -407,7 +407,7 @@ def service_group_detail(request, group_id):
     group = group_get(group_id)
     if group is None:
         return _not_found("service group")
-    # Wrapped like the demo mock: the panel reads detail.data.group.
+    # Wrapped so the panel reads detail.data.group.
     return Response({"group": group_out(group)})
 
 
@@ -612,8 +612,8 @@ def customer_detail(request, customer_id):
     if customer is None:
         return _not_found("customer")
     if request.method == "GET":
-        # Wrapped like the list endpoint ({"customers": [...]}) and like the
-        # demo mock: the panel reads detail.data.customer.
+        # Wrapped like the list endpoint ({"customers": [...]});
+        # the panel reads detail.data.customer.
         return Response({"customer": customer_out(customer, with_services=True)})
     if not admin_has_perm(_admin(request), "services.write"):
         return Response({"detail": "permission denied"},
@@ -649,9 +649,9 @@ def service_effective_action(request, service_id):
     service = get_service_by_uuid_or_id(service_id)
     if service is None:
         return _not_found("service")
-    # Flat {level, policy, steps} like the demo mock: the panel reads
+    # Flat {level, policy, steps}: the panel reads
     # effective.data.level/policy/steps directly. No policy at any level
-    # resolves to level "none" (the mock's shape), not null.
+    # resolves to level "none", not null.
     effective = effective_exhaustion_action(service)
     body = {"service_id": service_id, "public_id": service.public_id}
     if effective is not None:

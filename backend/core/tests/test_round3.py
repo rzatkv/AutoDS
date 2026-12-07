@@ -4,8 +4,9 @@ widget/API-key settings (§8), sync interval + webhook/NfSen cycles
 (§9 items 16–17), customer-visibility toggles (§9 item 18).
 
 No test contacts WHMCS, a router, an NfSen collector or a real webhook
-URL: outbound HTTP is faked, the NfSen pull is mock data, and the
-exhaustion actions are the panel's mock execution path.
+URL: outbound HTTP is faked, the NfSen pull is skipped when
+unconfigured, and the exhaustion actions are the panel's queued
+execution path.
 """
 import hashlib
 import hmac as hmac_mod
@@ -25,7 +26,7 @@ from core.tests.helpers import (
 
 ensure_test_env()
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 
 from core.crypto import encrypt
@@ -53,8 +54,6 @@ from core.models_generated import (
 from core.rate_limit import reset_rate_limits
 from core.services_round3 import (
     dispatch_usage_webhook,
-    mock_increment_for,
-    nfsen_pull_cycle,
     sign_whmcs_request,
 )
 
@@ -527,35 +526,8 @@ class DeviceTests(BaseRound3):
         self.assertEqual(gone.status_code, 200, gone.content)
         self.assertEqual(self.client.get(url).json()["shells"], [])
 
-    @override_settings(DEMO_MODE=True)
-    def test_nfsen_consumed_mock_filters(self):
-        resp = self.client.get("/api/v1/nfsen/consumed")
-        self.assertEqual(resp.status_code, 200, resp.content)
-        body = resp.json()
-        self.assertEqual(body["source"], "mock")
-        self.assertEqual(len(body["rows"]), 1)
-        row = body["rows"][0]
-        self.assertEqual(row["interface"], "GigabitEthernet0/1")
-        self.assertEqual(row["ip"], "10.1.0.0")
-        self.assertEqual(row["bytes_total"], 60 * GB)
-        self.assertEqual(
-            len(self.client.get("/api/v1/nfsen/consumed?ip=10.1.0.5").json()["rows"]),
-            1)
-        self.assertEqual(
-            self.client.get("/api/v1/nfsen/consumed?ip=192.168.1.1").json()["rows"],
-            [])
-        self.assertEqual(
-            len(self.client.get(
-                "/api/v1/nfsen/consumed?ip_start=10.1.0.0&ip_end=10.1.255.255"
-            ).json()["rows"]), 1)
-        self.assertEqual(
-            self.client.get("/api/v1/nfsen/consumed?interface=nope").json()["rows"],
-            [])
-        bad = self.client.get("/api/v1/nfsen/consumed?ip=not-an-ip")
-        self.assertEqual(bad.status_code, 400, bad.content)
-
     def test_nfsen_consumed_empty_in_production(self):
-        # Production (DEMO_MODE off, the default): no fabricated flows.
+        # No real nfdump read exists yet: no fabricated flows.
         resp = self.client.get("/api/v1/nfsen/consumed")
         self.assertEqual(resp.status_code, 200, resp.content)
         body = resp.json()
@@ -774,34 +746,10 @@ class UsageTests(BaseRound3):
         self.assertEqual(len(resp.json()["purchase_log"]), 1)
         self.assertNotIn("shaped", resp.text)
 
-    @override_settings(DEMO_MODE=True)
-    def test_shape_check_applies_once(self):
-        url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
-        first = self.client.post(url, {"policy": "POLICY-1", "direction": "output"},
-                                 content_type="application/json")
-        self.assertEqual(first.status_code, 200, first.content)
-        self.assertEqual(first.json(), {
-            "configured": False, "applied": True, "source": "mock",
-            "policy": "POLICY-1", "direction": "output"})
-        self.assertTrue(ActionLog.objects.filter(
-            action="shape", service=self.service).exists())
-        self.assertTrue(ModuleLog.objects.filter(
-            category="shape",
-            service_public_id="ADS-SRV-2026-840001").exists())
-        second = self.client.post(url, {"policy": "POLICY-1", "direction": "output"},
-                                  content_type="application/json")
-        self.assertEqual(second.json()["configured"], True)
-        self.assertEqual(second.json()["applied"], False)
-        bad = self.client.post(url, {"policy": "P", "direction": "sideways"},
-                               content_type="application/json")
-        self.assertEqual(bad.status_code, 400, bad.content)
-        logs = self.client.get("/api/v1/actions/log")
-        self.assertTrue(any(
-            item["action"] == "shape" for item in logs.json()["items"]))
-
     def test_shape_check_unavailable_in_production(self):
-        # DEMO_MODE off (the default): no fake "succeeded" ActionLog
-        # row is written and the endpoint reports 501 (user, 2026-12-07).
+        # No real device check is configured: no fake "succeeded"
+        # ActionLog row is written and the endpoint reports 501
+        # (user, 2026-12-07).
         url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
         resp = self.client.post(url, {"policy": "POLICY-1", "direction": "output"},
                                 content_type="application/json")
@@ -1140,50 +1088,16 @@ class InboundWebhookTests(BaseRound3):
 
 class NfsenPullTests(BaseRound3):
 
-    def test_pull_updates_usage_and_is_idempotent(self):
-        from core.services_round3 import _align_5min
-        now = timezone.now()
-        first = nfsen_pull_cycle(now=now)
-        self.assertEqual(first["source"], "mock")
-        self.assertGreater(first["services"], 0)
-        bucket = _align_5min(now.astimezone(dt_timezone.utc))
-        increment = mock_increment_for(self.pull_service.id, bucket)
-        period = TrafficPeriodUsage.objects.get(
-            service_id=self.pull_service, closed_at__isnull=True)
-        self.assertEqual(int(period.used_bytes),
-                         int(9.5 * 1024 * 1024) + increment)
-        self.assertTrue(TrafficRecord.objects.filter(
-            service=self.pull_service, kind="usage",
-            bytes=increment).exists())
-        used_before = int(period.used_bytes)
-        second = nfsen_pull_cycle(now=now)
-        self.assertEqual(second["services"], 0)  # same bucket: no-op
-        period.refresh_from_db()
-        self.assertEqual(int(period.used_bytes), used_before)
-
-    def test_pull_exhaustion_alert_and_action(self):
-        summary = nfsen_pull_cycle(now=timezone.now(), )
-        self.assertIn({"service_public_id": "ADS-SRV-2026-840005",
-                       "threshold_percent": 100},
-                      summary["alerts_created"])
-        self.assertIn({"service_public_id": "ADS-SRV-2026-840005",
-                       "action": "throttle"}, summary["actions_applied"])
-        self.pull_service.refresh_from_db()
-        self.assertEqual(self.pull_service.restriction_state, "throttled")
-        self.assertTrue(ActionLog.objects.filter(
-            service=self.pull_service, action="throttle").exists())
-        from core.models_generated import TrafficAlerts
-        self.assertTrue(TrafficAlerts.objects.filter(
-            service_id=self.pull_service, threshold_percent=100).exists())
-
-    @override_settings(DEMO_MODE=True)
     def test_celery_tasks_and_command_run_on_demand(self):
         from core.tasks import nfsen_pull as pull_task
         from core.tasks import webhook_push_usage as push_task
         push_result = push_task.apply(kwargs={"force": True}).get()
         self.assertIn("ok", push_result)
         pull_result = pull_task.apply(kwargs={"force": True}).get()
-        self.assertEqual(pull_result["source"], "mock")
+        # No NfSen server with SSH credentials is configured, so the
+        # pull is skipped and nothing is fabricated.
+        self.assertEqual(pull_result["source"], "unconfigured")
+        self.assertTrue(pull_result["skipped"])
         self.assertTrue(pull_result["due"])
         from io import StringIO
         from django.core.management import call_command

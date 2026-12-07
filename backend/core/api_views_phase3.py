@@ -491,7 +491,7 @@ def _variables_request(request):
         id=ser.validated_data["device_id"], is_active=True, deleted_at__isnull=True
     ).first()
     if device is None:
-        return None, None, _not_found("mock device")
+        return None, None, _not_found("device")
     return ser.validated_data["variables"], device, None
 
 

@@ -20,8 +20,8 @@ export type PermissionShape = { id: number; code: string; description: string }
 /**
  * Permission gating: the current admin's
  * permissions come from GET /auth/me (roles + permissions). The
- * super_admin role implies every permission, so the demo login
- * (super_admin) keeps full access even though the mock /auth/me
+ * super_admin role implies every permission, so the canned login
+ * (super_admin) keeps full access even though the canned /auth/me
  * returns an empty permissions list.
  */
 export function usePermissions() {
@@ -33,7 +33,7 @@ export function usePermissions() {
   const all = roles.includes('super_admin')
   // Admin gate (round 18, admin sessions page + nav): the admin and
   // super_admin roles, or the sessions.manage permission — the same
-  // rule the mock enforces server-side-style on the admin sessions
+  // rule the canned layer enforces server-side-style on the admin sessions
   // endpoints and SecuritySection uses for its admin-only section.
   const isAdmin = all || roles.includes('admin') || permissions.includes('sessions.manage')
   return {
@@ -75,7 +75,7 @@ function RoleFormModal({ lang, role, permissions, onClose, onSaved }: {
         await apiPut(`/roles/${role.id}`, { name_en: nameEn, name_fa: nameFa, permissions: perms })
         onSaved({ ...role, name_en: nameEn, name_fa: nameFa, permissions: perms })
       } else {
-        // Use the id the server returns (mock and real backend both
+        // Use the id the server returns (canned layer and real backend both
         // return the created role flat): a synthetic Date.now() id
         // breaks the very next edit — PUT /roles/<fake-id> 404s
         // ("role not found") and the modal stays open on the error.
@@ -166,7 +166,7 @@ export function RolesPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
 
-  // The mock fallback returns the empty shape for /roles until mock
+  // The canned fallback returns the empty shape for /roles until canned
   // data is wired; server rows win whenever the API returns them.
   const roles = localRoles ?? (data.roles ?? [])
   const permissions = permsQuery.data.permissions ?? []

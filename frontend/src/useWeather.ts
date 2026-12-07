@@ -10,8 +10,8 @@
 // Provider-aware: in real mode the frontend never calls a provider
 // directly — it calls the backend proxy GET /weather/current, which
 // does the provider calls + fallback chain server-side (see
-// weatherProviders.ts). In demo/mock mode it fetches via
-// loadWeatherWithFallback (Open-Meteo direct, keyed providers mocked).
+// weatherProviders.ts). In canned-data mode it fetches via
+// loadWeatherWithFallback (Open-Meteo direct, keyed providers canned).
 //
 // The hook refetches immediately when the admin saves a new city: the
 // Profile/Settings save dispatches a `autods-weather-location-change`
@@ -20,7 +20,7 @@
 // dispatches `autods-weather-provider-change`, see
 // WEATHER_PROVIDER_CHANGE_EVENT).
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiGet, isMockMode } from './api'
+import { apiGet, isCannedDataMode } from './api'
 import {
   fetchCurrentWeather,
   getSeason,
@@ -163,7 +163,7 @@ export function useWeather(): { season: Season; weather: WeatherState; loading: 
       retryTimerRef.current = null
     }
   }, [])
-  // Current provider config (localStorage in demo/mock mode, server in
+  // Current provider config (localStorage in canned-data mode, server in
   // real mode). A ref so the stable refresh callback always sees the
   // latest config without re-subscribing the interval / listeners.
   const configRef = useRef<WeatherProviderConfig>(getStoredProviderConfig())
@@ -198,9 +198,9 @@ export function useWeather(): { season: Season; weather: WeatherState; loading: 
     abortRef.current = controller
     try {
       // Real mode: backend proxy (keys never reach the browser).
-      // Demo/mock mode: Open-Meteo direct, keyed providers mocked.
+      // Canned-data mode: Open-Meteo direct, keyed providers canned.
       // Neither path throws — both fall back to season-only internally.
-      const state = isMockMode()
+      const state = isCannedDataMode()
         ? await loadWeatherWithFallback(loc, configRef.current)
         : await fetchBackendWeather(loc)
       if (!controller.signal.aborted) {

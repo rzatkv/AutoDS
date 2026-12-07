@@ -1,6 +1,6 @@
 /**
  * Playwright probe — VERIFY the saved-theme fix in REAL mode
- * (vite dev, VITE_USE_MOCK=false, Django backend on 127.0.0.1:8000).
+ * (vite dev, VITE_CANNED_DATA=false, Django backend on 127.0.0.1:8000).
  *
  * Cycles Dark+midnight, Auto+forest, Light+default through the real
  * Settings UI and proves, at every step, that the theme is persisted
@@ -10,7 +10,7 @@
  *
  * Run:
  *   cd backend && (Django runserver on 127.0.0.1:8000)
- *   cd frontend && VITE_USE_MOCK=false npx vite --host 127.0.0.1 --port 5173
+ *   cd frontend && VITE_CANNED_DATA=false npx vite --host 127.0.0.1 --port 5173
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 npx playwright test e2e/theme-persist-verify.probe.spec.ts
  *
  * playwright.config.ts pins workers: 1 — do not raise it.
@@ -39,8 +39,8 @@ async function serverPrefs(page: import('@playwright/test').Page) {
 }
 
 async function loginAsDemo(page: import('@playwright/test').Page) {
-  await page.getByTestId('login-username').fill('demo@autods.local')
-  await page.getByTestId('login-password').fill('demo1234')
+  await page.getByTestId('login-username').fill('canned@autods.local')
+  await page.getByTestId('login-password').fill('canned1234')
   const question = page.getByTestId('login-captcha-question')
   const appeared = await question.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)
   if (appeared) {

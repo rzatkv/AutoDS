@@ -3,27 +3,22 @@ import type { CSSProperties, ReactNode } from 'react'
 import type { FormEvent } from 'react'
 import { Activity, Bell, FileText, Terminal } from 'lucide-react'
 import { apiGet, apiPost } from '../api'
-import { DEMO_TOKEN, DEMO_USER, isDemoMode } from '../config'
-import { demoPassword, mockTwoFaEnabled } from '../mockData'
+import { isCannedDataMode } from '../config'
 import { useApp } from '../context'
 import { LanguageToggle, ThemeToggle, usePanelName } from './Layout'
 import { Modal } from './Modal'
 
 /**
- * Demo-login page in LMP's Login.js style: glass card, gradient
- * hero with feature slides (static — the auto-rotation was removed
- * with every other animation, user 2026-12-07), branding, inputs and
- * a gradient submit button — plus the demo credentials shown on the
- * page, like LMP's demo login (demo@demo.com / demo1234).
+ * Login page in LMP's Login.js style: glass card, gradient hero with
+ * feature slides (static — the auto-rotation was removed with every
+ * other animation, user 2026-12-07), branding, inputs and a gradient
+ * submit button — plus the canned credentials shown on the page in
+ * canned-data mode, like LMP's login.
  *
  * Bilingual labels are literals in this file by design — src/i18n.ts
- * belongs to another track. There is no "Enter the demo" button
+ * belongs to another track. There is no "Enter the canned build" button
  * anywhere on this page.
  */
-
-/** Demo credentials (mock data only, no secret — mirrors LMP's demo login). */
-export const DEMO_EMAIL = 'demo@autods.local'
-export const DEMO_PASSWORD = 'demo1234'
 
 const LABELS = {
   fa: {
@@ -38,7 +33,7 @@ const LABELS = {
     forgotPasswordHint: 'ایمیل حساب را وارد کنید؛ اگر حسابی با این ایمیل باشد، لینک بازنشانی فرستاده می‌شود.',
     forgotPasswordSent: 'اگر حسابی با این ایمیل باشد، لینک بازنشانی فرستاده شد.',
     sendResetLink: 'ارسال لینک بازنشانی',
-    resetDemoLink: 'لینک بازنشانی دمو (ایمیل واقعی فرستاده نمی‌شود):',
+    resetCannedLink: 'لینک بازنشانی (ایمیل واقعی فرستاده نمی‌شود):',
     twofaLoginTitle: 'کد تأیید را وارد کنید',
     twofaLoginHint: 'کد ۶ رقمی اپ احراز هویت را وارد کنید.',
     twofaBackupLoginHint: 'یکی از کدهای پشتیبان را وارد کنید.',
@@ -48,7 +43,7 @@ const LABELS = {
     twofaUseBackup: 'استفاده از کد پشتیبان',
     twofaUseTotp: 'استفاده از کد اپ',
     twofaBack: 'بازگشت',
-    demoHint: 'برای ورود نمایشی از این مشخصات استفاده کنید:',
+    cannedHint: 'برای ورود از این مشخصات استفاده کنید:',
     socialTitle: 'یا با حساب اجتماعی وارد شوید',
     socialTelegram: 'ورود با تلگرام',
     socialGoogle: 'ورود با گوگل',
@@ -81,7 +76,7 @@ const LABELS = {
     forgotPasswordHint: 'Enter the account email; if an account exists for it, a reset link will be sent.',
     forgotPasswordSent: 'If an account exists for this email, a reset link has been sent.',
     sendResetLink: 'Send reset link',
-    resetDemoLink: 'Demo reset link (no real email is sent):',
+    resetCannedLink: 'Reset link (no email is sent):',
     twofaLoginTitle: 'Enter your verification code',
     twofaLoginHint: 'Enter the 6-digit code from your authenticator app.',
     twofaBackupLoginHint: 'Enter one of your backup codes.',
@@ -91,7 +86,7 @@ const LABELS = {
     twofaUseBackup: 'Use a backup code',
     twofaUseTotp: 'Use the app code',
     twofaBack: 'Back',
-    demoHint: 'Use these credentials to enter the demo:',
+    cannedHint: 'Use these credentials to sign in:',
     socialTitle: 'Or sign in with a social account',
     socialTelegram: 'Sign in with Telegram',
     socialGoogle: 'Sign in with Google',
@@ -156,7 +151,7 @@ type CaptchaChallenge = { challenge_id: string; question: string; model: string 
 /** Window globals for the provider scripts (Telegram widget, Google
  * Identity Services, reCAPTCHA) — loaded on demand, only when the
  * matching provider is configured, so the login page stays offline
- * in demo mode and when nothing is configured. */
+ * in canned-data mode and when nothing is configured. */
 type WindowSocial = {
   __autodsTelegramAuth?: (user: unknown) => void
   grecaptcha?: {
@@ -298,18 +293,34 @@ export function LoginPage() {
   // for the Persian UI and en for every other locale; falls back to the
   // built-in display name above while the setting loads.
   const panelName = usePanelName()
-  const demoMode = isDemoMode()
-  // LMP's demo login pre-fills the demo credentials; the demo box below
-  // shows them too, so the demo is enterable without guessing.
-  const [email, setEmail] = useState(demoMode ? DEMO_EMAIL : '')
-  const [password, setPassword] = useState(demoMode ? DEMO_PASSWORD : '')
+  const cannedMode = isCannedDataMode()
+  // Canned-data mode: the canned credentials live in the canned layer
+  // (loaded dynamically, so the server build never bundles them). They
+  // pre-fill the form and are shown in the box below, so the canned
+  // build is enterable without guessing.
+  const [cannedCreds, setCannedCreds] = useState<{ email: string; password: string } | null>(null)
+  useEffect(() => {
+    if (import.meta.env.VITE_CANNED_DATA === 'false' || !cannedMode) return undefined
+    let cancelled = false
+    import('../cannedData').then((m) => {
+      if (!cancelled) setCannedCreds({ email: m.CANNED_LOGIN_EMAIL, password: m.cannedPassword() })
+    }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [cannedMode])
+  useEffect(() => {
+    if (!cannedCreds) return
+    setEmail((current) => current || cannedCreds.email)
+    setPassword((current) => current || cannedCreds.password)
+  }, [cannedCreds])
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState<'invalid' | 'banned' | null>(null)
   // Forgot password: a modal popup over the login page (shared Modal,
   // portaled, ×/Esc/backdrop close) — NOT an inline form that makes
   // the login page taller, and NOT a separate page. The request never
-  // reveals whether the email exists. In demo mode the mock returns
-  // the demo reset token, shown here so the flow is testable without
-  // real email (AutoDS has no SMTP channel).
+  // reveals whether the email exists. In canned-data mode the canned
+  // layer returns the canned reset token, shown here so the flow is
+  // testable without real email (AutoDS has no SMTP channel).
   const [forgotOpen, setForgotOpen] = useState(false)
   const [forgotEmail, setForgotEmail] = useState('')
   const [forgotSent, setForgotSent] = useState(false)
@@ -322,7 +333,7 @@ export function LoginPage() {
   }
   // Second login step (TOTP authenticator only): the backend returns
   // pending_2fa + a short-lived pending token instead of a session
-  // token; the demo mock does the same once 2FA is enabled in Profile.
+  // token; the canned layer does the same once 2FA is enabled in Profile.
   const [step, setStep] = useState<'password' | 'code'>('password')
   const [pendingToken, setPendingToken] = useState('')
   const [useRecovery, setUseRecovery] = useState(false)
@@ -335,8 +346,9 @@ export function LoginPage() {
   // the accent marks' slow colour cycle still changes colour on this page.
   const [slide, setSlide] = useState(0)
   // GAP 1 — social login (public config; fails quietly to "not
-  // configured" when the backend has no credentials). In demo mode
-  // the mock config is used and the buttons sign in as the demo user.
+  // configured" when the backend has no credentials). In canned-data
+  // mode the canned config is used and the buttons sign in as the
+  // canned user.
   const [socialConfig, setSocialConfig] = useState<SocialConfig | null>(null)
   const [socialError, setSocialError] = useState(false)
   const [socialBusy, setSocialBusy] = useState<'telegram' | 'google' | null>(null)
@@ -357,8 +369,8 @@ export function LoginPage() {
   const recaptchaBoxRef = useRef<HTMLDivElement | null>(null)
   const recaptchaWidgetId = useRef<number | null>(null)
 
-  const telegramAvailable = demoMode || (socialConfig?.telegram_configured ?? false)
-  const googleAvailable = demoMode || (socialConfig?.google_configured ?? false)
+  const telegramAvailable = cannedMode || (socialConfig?.telegram_configured ?? false)
+  const googleAvailable = cannedMode || (socialConfig?.google_configured ?? false)
   const captchaEnabled = captchaConfig?.enabled ?? false
   const captchaIsCustom = captchaEnabled && captchaConfig?.provider === 'custom'
   const captchaIsRecaptcha = captchaEnabled
@@ -430,9 +442,9 @@ export function LoginPage() {
     if (!token) throw new Error('no token in social response')
     setLoginError(null)
     signIn(token, {
-      username: data.username || DEMO_USER.username,
-      role: data.role || DEMO_USER.role,
-      email: data.email || DEMO_USER.email,
+      username: data.username || data.email || '',
+      role: data.role,
+      email: data.email,
     })
     navigate('dashboard')
   }
@@ -450,17 +462,41 @@ export function LoginPage() {
     })
   }
 
+  /** Sign in as the canned user (canned-data mode only). */
+  async function signInAsCanned(): Promise<void> {
+    // Inline env gate (see api.ts cannedGet): folds the import away in
+    // the server build.
+    if (import.meta.env.VITE_CANNED_DATA === 'false') {
+      throw new Error('canned data is disabled in this build')
+    }
+    const m = await import('../cannedData')
+    signIn(m.CANNED_TOKEN, {
+      username: m.CANNED_USER.username,
+      role: m.CANNED_USER.role,
+      email: m.CANNED_USER.email,
+    })
+    navigate('dashboard')
+  }
+
+  /** Canned credentials for the canned login check (loaded on demand;
+   * the pre-fill effect above usually has them already). */
+  async function loadCannedCreds(): Promise<{ email: string; password: string }> {
+    if (cannedCreds) return cannedCreds
+    // Inline env gate (see api.ts cannedGet): folds the import away in
+    // the server build.
+    if (import.meta.env.VITE_CANNED_DATA === 'false') {
+      throw new Error('canned data is disabled in this build')
+    }
+    const m = await import('../cannedData')
+    return { email: m.CANNED_LOGIN_EMAIL, password: m.cannedPassword() }
+  }
+
   async function socialLogin(provider: 'telegram' | 'google') {
     setSocialError(false)
-    if (demoMode) {
-      // Mock social login (demo): same demo session as the password
-      // flow — no provider is contacted in the demo.
-      signIn(DEMO_TOKEN, {
-        username: DEMO_USER.username,
-        role: DEMO_USER.role,
-        email: DEMO_USER.email,
-      })
-      navigate('dashboard')
+    if (cannedMode) {
+      // Canned social login: same canned session as the password
+      // flow — no provider is contacted in the canned build.
+      await signInAsCanned()
       return
     }
     setSocialBusy(provider)
@@ -524,19 +560,20 @@ export function LoginPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    // Demo mode has no real auth backend (the mock /auth/login accepts
-    // anything), so the demo credential rule lives here: only the
-    // published demo credentials open the dashboard; anything else
+    // Canned-data mode has no real auth backend (the canned /auth/login
+    // accepts anything), so the canned credential rule lives here: only
+    // the published canned credentials open the dashboard; anything else
     // shows a clear error. Real builds go through the API instead.
-    if (demoMode) {
-      const ok = email.trim().toLowerCase() === DEMO_EMAIL && password === demoPassword()
+    if (import.meta.env.VITE_CANNED_DATA !== 'false' && cannedMode) {
+      const creds = await loadCannedCreds()
+      const ok = email.trim().toLowerCase() === creds.email && password === creds.password
       if (!ok) {
         setLoginError('invalid')
         return
       }
       setLoginError(null)
       if (captchaEnabled) {
-        // Demo captcha is enforced through the mock login, which
+        // Canned captcha is enforced through the canned login, which
         // checks the single-use challenge exactly like the backend;
         // a failure refreshes the challenge instead of signing in.
         try {
@@ -553,21 +590,17 @@ export function LoginPage() {
         }
         setCaptchaError(false)
       }
-      if (mockTwoFaEnabled()) {
-        // 2FA was enabled in the demo Profile: ask for a code, like the
-        // real flow. 2FA is off by default, so the demo login stays
+      const { cannedTwoFaEnabled } = await import('../cannedData')
+      if (cannedTwoFaEnabled()) {
+        // 2FA was enabled in the canned Profile: ask for a code, like the
+        // real flow. 2FA is off by default, so the canned login stays
         // code-free unless the user turns it on.
-        setPendingToken('mock-pending-token')
+        setPendingToken('canned-pending-token')
         setStep('code')
         return
       }
       setLoginError(null)
-      signIn(DEMO_TOKEN, {
-        username: DEMO_USER.username,
-        role: DEMO_USER.role,
-        email: DEMO_USER.email,
-      })
-      navigate('dashboard')
+      await signInAsCanned()
       return
     }
     try {
@@ -621,9 +654,9 @@ export function LoginPage() {
     setForgotSent(false)
     setForgotToken('')
     try {
-      const result = await apiPost<{ detail?: string; demo_token?: string }>(
+      const result = await apiPost<{ detail?: string; canned_token?: string }>(
         '/auth/password/forgot', { email: forgotEmail.trim() })
-      setForgotToken(result.data.demo_token || '')
+      setForgotToken(result.data.canned_token || '')
     } catch {
       // The request never reveals whether the email exists — even a
       // failure shows the same "sent" message.
@@ -641,7 +674,8 @@ export function LoginPage() {
       const result = await apiPost<LoginResponse>('/auth/2fa/login-verify', body)
       const token = result.data.token
       if (!token) throw new Error('no token in 2fa response')
-      signIn(token, { username: email, role: demoMode ? DEMO_USER.role : undefined, email })
+      const cannedRole = (import.meta.env.VITE_CANNED_DATA !== 'false' && cannedMode) ? (await import('../cannedData')).CANNED_USER.role : undefined
+      signIn(token, { username: email, role: cannedRole, email })
       navigate('dashboard')
     } catch (err) {
       const message = err instanceof Error ? err.message : ''
@@ -682,9 +716,9 @@ export function LoginPage() {
           <img className="login-logo" src={`${import.meta.env.BASE_URL}logo.svg`} alt="AutoDS" />
           <h1>{panelName}</h1>
           <p className="login-subtitle">{labels.subtitle}</p>
-          {demoMode && (
-            <div data-testid="demo-credentials" className="demo-notice">
-              {labels.demoHint} {DEMO_EMAIL} / {demoPassword()}
+          {cannedMode && cannedCreds && (
+            <div data-testid="canned-credentials" className="canned-notice">
+              {labels.cannedHint} {cannedCreds.email} / {cannedCreds.password}
             </div>
           )}
           {loginError && (
@@ -898,7 +932,7 @@ export function LoginPage() {
                   </div>
                 </>
               )}
-              {!demoMode && socialConfig && !telegramAvailable && !googleAvailable && (
+              {!cannedMode && socialConfig && !telegramAvailable && !googleAvailable && (
                 <p data-testid="login-social-unavailable" className="login-subtitle">
                   {labels.socialNotConfigured}
                 </p>
@@ -915,8 +949,8 @@ export function LoginPage() {
               <>
                 <p data-testid="forgot-sent" className="success-message">{labels.forgotPasswordSent}</p>
                 {forgotToken && (
-                  <p data-testid="forgot-demo-link" className="demo-notice">
-                    {labels.resetDemoLink}{' '}
+                  <p data-testid="forgot-canned-link" className="canned-notice">
+                    {labels.resetCannedLink}{' '}
                     <button
                       type="button"
                       className="login-link"

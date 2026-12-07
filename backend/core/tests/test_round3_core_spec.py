@@ -26,7 +26,7 @@ from core.tests.helpers import (  # noqa: E402
 
 ensure_test_env()
 
-from django.test import TestCase, override_settings  # noqa: E402
+from django.test import TestCase  # noqa: E402
 from django.utils import timezone  # noqa: E402
 
 from core.crypto import encrypt  # noqa: E402
@@ -907,19 +907,9 @@ class BeatWiringTests(TestCase):
             period_end=PERIOD_END, next_due_date=date(2026, 12, 1),
             router_device_ref=cls.router)
 
-    @override_settings(DEMO_MODE=True)
-    def test_mock_cycle_when_no_nfsen_server_assigned(self):
-        from core.services_round3 import run_nfsen_pull_if_due
-
-        result = run_nfsen_pull_if_due(force=True)
-        self.assertEqual(result["source"], "mock")
-        self.assertTrue(result["due"])
-        self.assertIn("real_pull_unavailable_reason", result)
-        self.assertIn("NfSen server", result["real_pull_unavailable_reason"])
-
     def test_pull_skipped_in_production_when_nfsen_unconfigured(self):
-        # Production (DEMO_MODE off, the default): the beat must NOT run
-        # the mock cycle — no fabricated usage rows, an honest skip.
+        # The beat must NOT run a fabricated cycle — no fabricated
+        # usage rows, an honest skip.
         from core.services_round3 import run_nfsen_pull_if_due
 
         result = run_nfsen_pull_if_due(force=True)

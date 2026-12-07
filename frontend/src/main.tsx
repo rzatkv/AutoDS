@@ -1,11 +1,11 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import '@fontsource/vazirmatn/400.css'
-import '@fontsource/vazirmatn/500.css'
-import '@fontsource/vazirmatn/700.css'
 // Latin text renders in Poppins (body font stack),
 // Persian in Vazirmatn (html[lang="fa"] rule in styles.css). Inter was
 // the previous Latin font and is no longer referenced.
+import '@fontsource/vazirmatn/400.css'
+import '@fontsource/vazirmatn/500.css'
+import '@fontsource/vazirmatn/700.css'
 import '@fontsource/poppins/400.css'
 import '@fontsource/poppins/500.css'
 import '@fontsource/poppins/600.css'
@@ -26,7 +26,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 // and jsdom tests are unaffected. A failed registration is swallowed
 // silently — offline support is best-effort and the app still works
 // online without it. The relative URL works under /AutoDS/ (GitHub
-// Pages demo) as well as under / (lab).
+// Pages canned-data build) as well as under / (lab).
 if (
   typeof window !== 'undefined' &&
   'serviceWorker' in navigator &&

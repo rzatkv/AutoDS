@@ -19,7 +19,7 @@ import { TEHRAN_LOCATION, type WeatherLocation } from '../weather'
 import { useWeather } from '../useWeather'
 
 const apiMocks = vi.hoisted(() => ({
-  isMockMode: true,
+  isCannedDataMode: true,
   apiGet: vi.fn(),
   apiPost: vi.fn(),
 }))
@@ -31,7 +31,7 @@ vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>()
   return {
     ...actual,
-    isMockMode: () => apiMocks.isMockMode,
+    isCannedDataMode: () => apiMocks.isCannedDataMode,
     apiGet: apiMocks.apiGet,
     apiPost: apiMocks.apiPost,
   }
@@ -51,7 +51,7 @@ const LIVE_TEHRAN = {
 }
 
 beforeEach(() => {
-  apiMocks.isMockMode = true
+  apiMocks.isCannedDataMode = true
   apiMocks.apiGet.mockReset()
   apiMocks.apiPost.mockReset()
   fetchMock.mockReset()
@@ -102,13 +102,13 @@ describe('stored provider config', () => {
 
 describe('loadProviderConfigFromServer', () => {
   it('returns null in mock mode without calling the API', async () => {
-    apiMocks.isMockMode = true
+    apiMocks.isCannedDataMode = true
     await expect(loadProviderConfigFromServer()).resolves.toBeNull()
     expect(apiMocks.apiGet).not.toHaveBeenCalled()
   })
 
   it('maps the server response and never returns a key', async () => {
-    apiMocks.isMockMode = false
+    apiMocks.isCannedDataMode = false
     apiMocks.apiGet.mockResolvedValue({
       data: { provider: 'weatherapi', has_key: true, key_hint: '••••4242' },
       source: 'api',
@@ -118,7 +118,7 @@ describe('loadProviderConfigFromServer', () => {
   })
 
   it('returns null on API failure or an unknown provider id', async () => {
-    apiMocks.isMockMode = false
+    apiMocks.isCannedDataMode = false
     apiMocks.apiGet.mockRejectedValue(new Error('API 500'))
     await expect(loadProviderConfigFromServer()).resolves.toBeNull()
     apiMocks.apiGet.mockResolvedValue({ data: { provider: 'darksky', has_key: false }, source: 'api' })
@@ -134,7 +134,7 @@ describe('loadEffectiveProviderConfig', () => {
   })
 
   it('prefers the server in real mode, localStorage when the server has nothing', async () => {
-    apiMocks.isMockMode = false
+    apiMocks.isCannedDataMode = false
     saveProviderConfigLocal({ provider: 'weatherapi', apiKey: null })
     apiMocks.apiGet.mockResolvedValue({
       data: { provider: 'openweathermap', has_key: true },
@@ -183,7 +183,7 @@ describe('loadWeatherWithFallback (demo path)', () => {
 describe('testWeatherProvider', () => {
   describe('real mode (backend test endpoint)', () => {
     beforeEach(() => {
-      apiMocks.isMockMode = false
+      apiMocks.isCannedDataMode = false
     })
 
     it('maps a successful backend test response', async () => {
@@ -299,7 +299,7 @@ describe('useWeather provider awareness', () => {
   }
 
   it('maps the backend proxy response in real mode', async () => {
-    apiMocks.isMockMode = false
+    apiMocks.isCannedDataMode = false
     window.localStorage.setItem('autods.token', 'test-token')
     mockBackendRoutes({
       kind: 'rain', wind_speed_kmh: 14, wind_direction_deg: 200, temperature_c: 9,
@@ -319,7 +319,7 @@ describe('useWeather provider awareness', () => {
   })
 
   it('falls back to season-only when the backend proxy fails, and coerces unknown kinds', async () => {
-    apiMocks.isMockMode = false
+    apiMocks.isCannedDataMode = false
     window.localStorage.setItem('autods.token', 'test-token')
     mockBackendRoutes(new Error('API 502: bad gateway'))
     const { result, unmount } = renderHook(() => useWeather())

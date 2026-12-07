@@ -2,29 +2,29 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { apiPut } from '../api'
-import { mockGet, resetMockRound } from '../mockData'
+import { cannedGet, resetCannedRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 // Spy on the write calls (the read path stays real: useLiveData reads
-// mockGet directly, so list data comes from the mock fallback shapes).
+// cannedGet directly, so list data comes from the mock fallback shapes).
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>()
   return {
     ...actual,
-    apiPost: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
-    apiPut: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
-    apiDelete: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
+    apiPost: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
+    apiPut: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
+    apiDelete: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
   }
 })
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   vi.clearAllMocks()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }))
 })
 
 function renderAuthed(route: string) {
@@ -51,12 +51,12 @@ describe('widget rows (user, 2026-11-30): capped lists + Widget Settings', () =>
   })
 
   it('mock widgets endpoint clamps 1..20 and persists the choice to localStorage', () => {
-    expect(mockGet('/settings/widgets')).toEqual({ rows_visible: 5 })
-    expect(mockGet('/settings/widgets/update', { rows_visible: 4 })).toEqual({ rows_visible: 4 })
+    expect(cannedGet('/settings/widgets')).toEqual({ rows_visible: 5 })
+    expect(cannedGet('/settings/widgets/update', { rows_visible: 4 })).toEqual({ rows_visible: 4 })
     expect(window.localStorage.getItem('autods.widget.rows')).toBe('4')
-    expect(mockGet('/settings/widgets')).toEqual({ rows_visible: 4 })
-    expect(mockGet('/settings/widgets/update', { rows_visible: 99 })).toEqual({ rows_visible: 20 })
-    expect(mockGet('/settings/widgets/update', { rows_visible: 0 })).toEqual({ rows_visible: 1 })
+    expect(cannedGet('/settings/widgets')).toEqual({ rows_visible: 4 })
+    expect(cannedGet('/settings/widgets/update', { rows_visible: 99 })).toEqual({ rows_visible: 20 })
+    expect(cannedGet('/settings/widgets/update', { rows_visible: 0 })).toEqual({ rows_visible: 1 })
   })
 
   it('dashboard lists carry the capped-scroll class', async () => {

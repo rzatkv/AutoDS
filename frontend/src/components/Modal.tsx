@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useApp } from '../context'
 import { formatBytes, formatDateTimeInSystem, t } from '../i18n'
-import { usedPercentOf, type Alert, type ServiceItem } from '../mockData'
+import { usedPercentOf, type Alert, type ServiceItem } from '../domain'
 import { SEVERITY_LABEL, StatusPill } from './widgets'
 
 /**

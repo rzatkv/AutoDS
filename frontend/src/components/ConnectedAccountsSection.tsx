@@ -18,8 +18,8 @@ const PROVIDERS = ['telegram', 'google'] as const
  * buttons for Telegram and Google, connected / not-connected
  * status, directly under the 2FA section.
  *
- * Demo link only: the link call stores provider + linked_at + display
- * handle on the backend (mock-backed); NO real OAuth flow happens in
+ * Canned link only: the link call stores provider + linked_at + display
+ * handle on the backend (canned-backed); NO real OAuth flow happens in
  * this round and the UI says so — nothing here implies a real OAuth
  * redirect.
  */
@@ -28,8 +28,8 @@ export function ConnectedAccountsSection({ lang }: { lang: Lang }) {
   const { data, loading, error, retry } = useLiveQuery<{ accounts: ConnectedAccount[] }>(
     '/users/me/connected-accounts', { accounts: [] },
   )
-  // Local overrides so link/unlink work in demo mode, where the mock
-  // fallback returns the empty shape for this path until mock data is
+  // Local overrides so link/unlink work in canned-data mode, where the
+  // canned fallback returns the empty shape for this path until canned data is
   // wired: the server state wins whenever the API actually returns it.
   const [local, setLocal] = useState<Record<string, ConnectedAccount>>({})
   const [busy, setBusy] = useState('')
@@ -51,7 +51,7 @@ export function ConnectedAccountsSection({ lang }: { lang: Lang }) {
     try {
       const result = await apiPost<ConnectedAccount>(
         `/users/me/connected-accounts/${provider}/link`,
-        { handle: user?.username || user?.email || 'demo' },
+        { handle: user?.username || user?.email || '' },
       )
       const row = result.data && typeof result.data === 'object' && 'linked' in result.data
         ? result.data
@@ -86,7 +86,7 @@ export function ConnectedAccountsSection({ lang }: { lang: Lang }) {
     <section data-testid="connected-accounts-section" className="glass-card profile-card" aria-label={t(lang, 'connectedAccounts')}>
       <h3>{t(lang, 'connectedAccounts')}</h3>
       <p className="settings-meta">{t(lang, 'connectedAccountsHint')}</p>
-      <p className="settings-meta">{t(lang, 'linkDemoNote')}</p>
+      <p className="settings-meta">{t(lang, 'linkCannedNote')}</p>
       {loading && <p className="settings-meta">{t(lang, 'loading')}</p>}
       {error && <p role="alert" className="error-message">{t(lang, 'loadError')}: {error}</p>}
       {!loading && accounts.map((account) => (

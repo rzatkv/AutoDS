@@ -92,8 +92,8 @@ class PasswordResetToken(models.Model):
 class EmailSettings(models.Model):
     """Singleton row (id=1): the SMTP channel for password-reset mail and
     the Email notification channel. Empty smtp_host means "not configured":
-    reset links keep the demo surfacing / notification-only behaviour and
-    notifications stay Mock. The password is AES-256-GCM encrypted at rest
+    reset links have no delivery path and notifications stay pending.
+    The password is AES-256-GCM encrypted at rest
     (core.crypto, same envelope as the TOTP secret) and is never returned
     by the API, never logged, and never appears in audit payloads."""
 
@@ -119,7 +119,7 @@ class SiteSettings(models.Model):
     """Singleton row (id=1): the public panel domain / base URL. Absolute
     links the panel sends to itself (password-reset mail, notification
     links) are built from panel_domain; empty means "derive from the
-    request host" (and the demo URL in demo mode). Stored without a
+    request host". Stored without a
     trailing slash; only http(s) URLs with a host are accepted."""
 
     id = models.SmallIntegerField(primary_key=True, db_column="id")
@@ -272,8 +272,8 @@ class RouterProfile(models.Model):
     """NetFlow / SSH connection reference for one Cisco router (a Devices
     row with device_type 'cisco_ios'). Reference data only: model,
     NetFlow export settings and the SSH credential *reference* (a vault
-    label, never a secret). AutoDS never opens SSH — execution stays
-    Mock / dry-run (see core.phase3_services)."""
+    label, never a secret). AutoDS never opens SSH from this model —
+    execution is dry-run only (see core.phase3_services)."""
 
     NETFLOW_VERSIONS = ("v5", "v9", "ipfix")
 
@@ -370,7 +370,7 @@ class AdminPreference(models.Model):
 
 
 class ConnectedAccount(models.Model):
-    """A linked social account for one admin (§18). Mock-backed in this
+    """A linked social account for one admin (§18). Locally stored in this
     round: only the provider, a display handle and the link time are
     stored — no real OAuth flow, no tokens."""
 
@@ -674,6 +674,11 @@ class TrafficRecord(models.Model):
     )
     bytes = models.BigIntegerField(default=0, db_column="bytes")
     kind = models.CharField(max_length=10, db_column="kind")
+    # Restructure 1.1.4 (G13): when this record's traffic expires.
+    # NULL = no expiry recorded (a "period" package whose period end
+    # was unknown when the purchase was stored, or a usage row) — it
+    # still counts as unexpired; the module displays it as "نامشخص".
+    expires_at = models.DateTimeField(null=True, blank=True, db_column="expires_at")
     created_at = models.DateTimeField(auto_now_add=True, db_column="created_at")
     # Restructure 1.1.4 (G13): when this record's traffic expires.
     # NULL = no expiry recorded (a "period" package whose period end

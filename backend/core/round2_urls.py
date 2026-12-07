@@ -41,7 +41,7 @@ urlpatterns = [
     path("languages/<str:code>", v.language_detail_view, name="round2-language-detail"),
     # §17 per-admin theme preferences
     path("users/me/preferences", v.my_preferences, name="round2-my-preferences"),
-    # §18 connected accounts (mock-backed)
+    # §18 connected accounts (locally stored)
     path("users/me/connected-accounts", v.my_connected_accounts,
          name="round2-my-connected-accounts"),
     path("users/me/connected-accounts/<str:provider>/link",

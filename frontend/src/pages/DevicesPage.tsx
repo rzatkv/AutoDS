@@ -42,7 +42,7 @@ export type ShellRow = {
   id: number; name: string; model: string; action: string; content: string; enabled: boolean
 }
 
-/** Normalize one device row: the demo mock returns the flat
+/** Normalize one device row: the canned layer returns the flat
  * {hostname, role, address, status} shape while the real backend
  * (GET /devices) returns {data:[{id: uuid, name, device_type,
  * mgmt_ip, is_active}]} — accept both. The id stays a UUID string
@@ -76,7 +76,7 @@ export function normalizeDevice(row: DeviceRow | BackendDeviceRow): DeviceRow {
 }
 
 /** One NfSen server row for the device form's server dropdown: the
- * demo mock returns flat {id, name, collector} rows while the real
+ * canned layer returns flat {id, name, collector} rows while the real
  * backend (GET /sources) returns {id: int, uuid, name, collector_host,
  * collector_port, ...} — accept both. The dropdown value is the UUID
  * (the canonical identity for device assignment); the integer id is
@@ -97,10 +97,10 @@ export function normalizeNfsenServer(row: {
 export type ConnectionTestResult = {
   ok: boolean; method: string; ssh_attempted: boolean; ssh_available: boolean
   tcp_reachable?: boolean; ssh_banner?: string | null; error?: string | null
-  detail?: string | null; mock?: boolean
+  detail?: string | null; canned?: boolean
 }
 
-/** Normalize one shells payload: the demo mock returns {shells:[...]}
+/** Normalize one shells payload: the canned layer returns {shells:[...]}
  * with full content, while the real backend (GET /devices/<id>/shells
  * and /nfsen-sources/<id>/shells) returns
  * {templates:[{name, device_type, device_model, action, purpose,
@@ -204,8 +204,8 @@ export function DevicesPage() {
       || (result.ok ? t(lang, 'connectionOk') : t(lang, 'connectionFailed'))
     // TCP-only is not a verified SSH login — say so next to the result.
     const suffix = result.ok && !result.ssh_attempted ? ` — ${t(lang, 'connectionTcpOnly')}` : ''
-    const mockSuffix = result.mock ? ` (${t(lang, 'mockOnly')})` : ''
-    return `${base}${suffix}${mockSuffix}`
+    const cannedSuffix = result.canned ? ` (${t(lang, 'cannedOnly')})` : ''
+    return `${base}${suffix}${cannedSuffix}`
   }
   // Per-device action shells (widgets round): view / edit / delete /
   // add a shell per action per device — CRUD /devices/<id>/action-shells.

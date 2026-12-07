@@ -8,8 +8,8 @@ the iframe client area already uses (the old summary shape is preserved
 when no ?range= is given), the shape-check endpoint
 (POST /whmcs/services/<id>/shape-check) also accepts the WHMCS module's
 HMAC auth (the module calls it with {bandwidth_mbps, type} and its
-WHMCS service id; without HMAC the module's check silently fell back
-to its mock and the shape-apply endpoint was never reached), and the
+WHMCS service id; without HMAC the module's check failed auth and
+the shape-apply endpoint was never reached), and the
 inbound webhook endpoint (POST /api/v1/webhooks/inbound) is public and
 HMAC-verified instead.
 
@@ -686,10 +686,10 @@ def whmcs_service_shape_check(request, service_id):
       body, service resolved by WHMCS service id like the other
       module routes). The module's check used to fail BOTH the auth
       (admin session required) and the fields (policy/direction
-      expected) — so it silently fell back to its mock device check
-      and the shape-apply endpoint was never reached. The module
-      form maps to the same policy string shape-apply uses, so the
-      already-configured detection agrees across the two calls.
+      expected) — so it failed outright and the shape-apply endpoint
+      was never reached. The module form maps to the same policy
+      string shape-apply uses, so the already-configured detection
+      agrees across the two calls.
     """
     # HMAC first (module); any failure falls through to the admin
     # session branch, which 401s when there is no session either.

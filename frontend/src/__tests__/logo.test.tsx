@@ -28,7 +28,7 @@ describe('AutoDS logo (2026-11-29: replaces the plain "A" mark)', () => {
     window.localStorage.setItem('autods.token', 'test-token')
     window.localStorage.setItem(
       'autods.user',
-      JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+      JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
     )
     window.location.hash = '#/dashboard'
     const { unmount } = render(<App />)

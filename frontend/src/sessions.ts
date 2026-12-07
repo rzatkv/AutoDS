@@ -54,7 +54,7 @@ export function sessionDeviceLabel(session: AuthSession): string {
 }
 
 /**
- * The contract shows the list as a bare array; the demo mock returns
+ * The contract shows the list as a bare array; the canned layer returns
  * the codebase's named-list shape {sessions: [...]}, and a real
  * backend may return the paginated envelope {data: [...]} — accept all
  * three so the screens never crash on the shape.

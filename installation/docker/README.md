@@ -166,8 +166,8 @@ holds the old one. The installer reuses the saved value instead.
 - **Frontend image** (`frontend/Dockerfile`, multi-stage): stage 1 builds
   the React/Vite SPA with base `node:20.20.2-alpine` — `npx tsc -b &&
   npx vite build` with `VITE_BASE=/` (production serves from the domain
-  root; `/AutoDS/` is the GitHub Pages demo value only, and
-  `VITE_DEMO_MODE` must NOT be set). It deliberately does **not** run
+  root; `/AutoDS/` is the GitHub Pages preview value only, and
+  `VITE_CANNED_DATA` must be 'false'). It deliberately does **not** run
   `npm run build`: the build is invoked directly (the WHMCS module ZIP
   used to be rebuilt by a `postbuild` hook; the module now lives in its
   own repo https://github.com/rzatkv/AutoDS-WHMCS, so the frontend build

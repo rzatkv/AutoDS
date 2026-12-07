@@ -26,7 +26,7 @@ type PolicyRow = {
   is_active: boolean; template_version_id?: number | null
   release_template_version_id?: number | null
 }
-/** Raw template row: the mock returns the flat shape (content /
+/** Raw template row: the canned layer returns the flat shape (content /
  * variables as a string) while the real backend (GET
  * /command-templates) returns versions:[{body, variables}] — the
  * shell text and variables live in the latest version. */
@@ -85,7 +85,7 @@ function policyFormOf(policy: PolicyRow): PolicyForm {
 }
 
 /** Release-shell options from the raw template rows: one entry per
- * template version (real backend shape); the demo mock's flat
+ * template version (real backend shape); the canned layer's flat
  * templates use the template id as the version-id proxy.
  * Approved versions only. */
 function releaseOptions(templates: RawTemplateRow[]): Array<{ id: number; label: string }> {

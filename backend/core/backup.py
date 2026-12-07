@@ -249,7 +249,7 @@ def apply_retention(output_dir, keep_days, moment=None):
 
 
 def scheduled_backup(env, output_dir, key, files=None, moment=None):
-    """One scheduled run: DB + optional files, logging and mocked failure alert."""
+    """One scheduled run: DB + optional files, logging and failure alert."""
     try:
         result = create_db_backup(env, output_dir, key, moment)
         if files:
@@ -259,18 +259,18 @@ def scheduled_backup(env, output_dir, key, files=None, moment=None):
         })
         return result
     except Exception as exc:
-        mock_alert("AutoDS scheduled backup failed", {
+        record_backup_failure_alert("AutoDS scheduled backup failed", {
             "env": env, "error": str(exc)[:200],
         })
         raise
 
 
-def mock_alert(title, context):
-    """Mock notification only — no email/SMS/HTTP is performed."""
+def record_backup_failure_alert(title, context):
+    """In-app notification only — no email/SMS/HTTP is performed."""
     Notifications.objects.create(
         type="backup_failure", severity="critical",
         title_en=title[:200], title_fa=title[:200],
         object_type="backup", object_id=stamp(), status="new",
     )
-    log_system("error", "backup", "MOCK backup alert (no channel contacted)",
-               {"channel": "mock", "real_delivery": False, **context})
+    log_system("error", "backup", "backup failure recorded (no channel contacted)",
+               {"channel": "none", "real_delivery": False, **context})

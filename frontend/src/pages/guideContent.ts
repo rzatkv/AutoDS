@@ -18,7 +18,7 @@
  * and `write memory`); en strings are English throughout. Every step
  * names a control that really exists in the panel today; where a
  * workflow needs the live WHMCS / NfSen / router (not connected in the
- * demo), the step says so honestly.
+ * canned-data build), the step says so honestly.
  */
 
 export type GuideSectionId =
@@ -142,7 +142,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         pin: null,
         fa: '«آزمایش اتصال» اتصال SSH به دستگاه را بررسی می‌کند؛ در نسخه نمایشی نتیجه نمایشی است و به دستگاه واقعی وصل نمی‌شود.',
-        en: '“Test connection” checks the SSH connection to the device; in the demo the result is simulated and it does not connect to a real device.',
+        en: '“Test connection” checks the SSH connection to the device; in the canned-data build the result is simulated and it does not connect to a real device.',
       },
     ],
   },
@@ -455,7 +455,7 @@ export const GUIDE_I18N_KEYS: Record<string, { fa: string; en: string }> = {
   },
   guideDevicesStep4: {
     fa: '«آزمایش اتصال» اتصال SSH به دستگاه را بررسی می‌کند؛ در نسخه نمایشی نتیجه نمایشی است و به دستگاه واقعی وصل نمی‌شود.',
-    en: '“Test connection” checks the SSH connection to the device; in the demo the result is simulated and it does not connect to a real device.',
+    en: '“Test connection” checks the SSH connection to the device; in the canned-data build the result is simulated and it does not connect to a real device.',
   },
   guideNfsenTitle: { fa: 'سرورهای NfSen', en: 'NfSen servers' },
   guideNfsenIntro: {

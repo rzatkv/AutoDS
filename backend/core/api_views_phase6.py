@@ -1,4 +1,4 @@
-"""Phase 6 API views — mock notification channels, templates and delivery."""
+"""Phase 6 API views — notification channels, templates and delivery."""
 from django.http import HttpResponse
 from rest_framework.decorators import (
     api_view, authentication_classes, permission_classes,

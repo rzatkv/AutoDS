@@ -26,11 +26,11 @@ from core.tests.helpers import (
 
 ensure_test_env()
 
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase
 from django.core.cache import cache
 
 from core.crypto import encrypt
-from core.models import ActionLog, ModuleLog, TrafficPackage, TrafficRecord
+from core.models import ActionLog, TrafficPackage, TrafficRecord
 from core.models_generated import Customers, NfsenSources, Services
 from core.rate_limit import reset_rate_limits
 
@@ -141,33 +141,15 @@ class WhmcsModuleEndpointsTests(TestCase):
         self.assertEqual(resp.status_code, 401, resp.content)
 
     # -- shape-apply ---------------------------------------------------
-    @override_settings(DEMO_MODE=True)
-    def test_shape_apply_module_fields_applies_once(self):
-        url = "/api/v1/whmcs/services/840001/shape-apply"
-        first = self._post(url, {"bandwidth_mbps": 10, "type": "output"})
-        self.assertEqual(first.status_code, 200, first.content)
-        self.assertEqual(first.json(), {
-            "configured": False, "applied": True, "source": "mock",
-            "policy": "service-policy output 10m", "direction": "output"})
-        self.assertTrue(ActionLog.objects.filter(
-            action="shape", service=self.service).exists())
-        self.assertTrue(ModuleLog.objects.filter(
-            category="shape",
-            service_public_id="ADS-SRV-2026-840001").exists())
-        second = self._post(url, {"bandwidth_mbps": 10, "type": "output"})
-        self.assertEqual(second.json()["configured"], True)
-        self.assertEqual(second.json()["applied"], False)
-
-    @override_settings(DEMO_MODE=True)
-    def test_shape_apply_panel_fields(self):
+    def test_shape_apply_panel_fields_501(self):
+        # No real device check is configured: the endpoint reports 501
+        # and writes nothing, for module and panel field shapes alike.
         resp = self._post("/api/v1/whmcs/services/840001/shape-apply",
                           {"policy": "POLICY-9", "direction": "input"})
-        self.assertEqual(resp.status_code, 200, resp.content)
-        self.assertEqual(resp.json()["policy"], "POLICY-9")
-        self.assertEqual(resp.json()["direction"], "input")
-        self.assertEqual(resp.json()["applied"], True)
+        self.assertEqual(resp.status_code, 501, resp.content)
+        self.assertFalse(ActionLog.objects.filter(
+            action="shape", service=self.service).exists())
 
-    @override_settings(DEMO_MODE=True)
     def test_shape_apply_validation_and_404(self):
         url = "/api/v1/whmcs/services/840001/shape-apply"
         bad = self._post(url, {"bandwidth_mbps": 10, "type": "sideways"})
@@ -262,36 +244,19 @@ class WhmcsModuleEndpointsTests(TestCase):
         self.assertEqual(resp.json()["points"], [])
 
     # -- shape-check: module HMAC + fields ------------------------------
-    @override_settings(DEMO_MODE=True)
-    def test_shape_check_module_hmac_and_fields(self):
-        check = self._post("/api/v1/whmcs/services/840001/shape-check",
-                           {"bandwidth_mbps": 25, "type": "input"})
-        self.assertEqual(check.status_code, 200, check.content)
-        self.assertEqual(check.json(), {
-            "configured": False, "applied": True, "source": "mock",
-            "policy": "service-policy input 25m", "direction": "input"})
-        # The check recorded the limit, so the apply for the SAME
-        # limit reports already-configured — check and apply share
-        # the store, which is what makes the module flow work.
-        apply_resp = self._post(
-            "/api/v1/whmcs/services/840001/shape-apply",
-            {"bandwidth_mbps": 25, "type": "input"})
-        self.assertEqual(apply_resp.json()["configured"], True)
-        self.assertEqual(apply_resp.json()["applied"], False)
-
-    @override_settings(DEMO_MODE=True)
-    def test_shape_check_panel_session_still_works(self):
+    def test_shape_check_panel_session_501(self):
         admin_client = auth_client("epadmin")
         url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
         resp = admin_client.post(
             url, {"policy": "POLICY-1", "direction": "output"},
             content_type="application/json")
-        self.assertEqual(resp.status_code, 200, resp.content)
-        self.assertEqual(resp.json()["applied"], True)
+        self.assertEqual(resp.status_code, 501, resp.content)
+        self.assertFalse(ActionLog.objects.filter(
+            action="shape", service=self.service).exists())
 
     def test_shape_apply_unavailable_in_production(self):
-        # DEMO_MODE off (the default): the WHMCS module gets a 501,
-        # not a fake "applied" row (user, 2026-12-07).
+        # No real device check is configured: the WHMCS module gets a
+        # 501, not a fake "applied" row (user, 2026-12-07).
         resp = self._post("/api/v1/whmcs/services/840001/shape-apply",
                           {"bandwidth_mbps": 10, "type": "output"})
         self.assertEqual(resp.status_code, 501, resp.content)

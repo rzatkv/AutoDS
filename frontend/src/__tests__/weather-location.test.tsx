@@ -13,7 +13,7 @@ import { strings, t } from '../i18n'
 import {
   formatWeatherLocation, localizeCityName, localizeCountryName,
 } from '../locationPrefs'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 
 // Live layer: stubbed like the other suites — the mock feed is served
 // synchronously, so assertions are deterministic.
@@ -23,12 +23,12 @@ function loginAsAdmin() {
   window.localStorage.setItem('autods.token', 'test-token')
   window.localStorage.setItem(
     'autods.user',
-    JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+    JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
   )
 }
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   window.localStorage.clear()
 })
 

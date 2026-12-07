@@ -1,6 +1,6 @@
-// AutoDS API docs — LMP-style UI (5 tabs, copy buttons on every sample,
+// AutoDS API docs — LMP-style UI (5 tabs, copy buttons on every example,
 // per-endpoint examples in curl/Python/JS/PHP/Go), filled with AutoDS's
-// own content: live OpenAPI rows (static snapshot fallback in demo mode),
+// own content: live OpenAPI rows (static snapshot fallback in canned-data mode),
 // real request bodies derived from the DRF serializers, AutoDS auth
 // (JWT + API keys + WHMCS HMAC signing) and AutoDS webhooks.
 import { useEffect, useMemo, useState } from 'react'
@@ -13,46 +13,46 @@ import { API_ROUTES_SNAPSHOT, type ApiRouteSnapshot } from '../apiSnapshot'
 import { purposeFor } from '../apiPurpose'
 import { PageIntro } from './shared'
 
-type TabId = 'auth' | 'endpoints' | 'samples' | 'webhooks' | 'guides'
+type TabId = 'auth' | 'endpoints' | 'examples' | 'webhooks' | 'guides'
 type LangId = 'curl' | 'python' | 'javascript' | 'php' | 'go'
 type GuideLangId = LangId | 'ruby' | 'java' | 'csharp'
 
 const DOCS_BASE = 'https://autods.example.com'
 
-/** Sample URLs: snapshot/live paths already start with /api/v1, so the
+/** Example URLs: snapshot/live paths already start with /api/v1, so the
  * base must NOT add it again (the old page printed
  * .../api/v1/api/v1/...). */
 function docsUrl(path: string): string {
   return path.startsWith('/api/v1') ? `${DOCS_BASE}${path}` : `${DOCS_BASE}/api/v1${path}`
 }
 
-const SAMPLE_LANGS: { id: LangId; label: string; key: TranslationKey }[] = [
-  { id: 'curl', label: 'cURL', key: 'sampleCurl' },
-  { id: 'python', label: 'Python', key: 'samplePython' },
-  { id: 'javascript', label: 'JavaScript', key: 'sampleJavascript' },
-  { id: 'php', label: 'PHP', key: 'samplePhp' },
-  { id: 'go', label: 'Go', key: 'sampleGo' },
+const EXAMPLE_LANGS: { id: LangId; label: string; key: TranslationKey }[] = [
+  { id: 'curl', label: 'cURL', key: 'exampleCurl' },
+  { id: 'python', label: 'Python', key: 'examplePython' },
+  { id: 'javascript', label: 'JavaScript', key: 'exampleJavascript' },
+  { id: 'php', label: 'PHP', key: 'examplePhp' },
+  { id: 'go', label: 'Go', key: 'exampleGo' },
 ]
 
 const GUIDE_LANGS: { id: GuideLangId; label: string; key: TranslationKey }[] = [
-  ...SAMPLE_LANGS,
-  { id: 'ruby', label: 'Ruby', key: 'sampleRuby' },
-  { id: 'java', label: 'Java', key: 'sampleJava' },
-  { id: 'csharp', label: 'C#', key: 'sampleCsharp' },
+  ...EXAMPLE_LANGS,
+  { id: 'ruby', label: 'Ruby', key: 'exampleRuby' },
+  { id: 'java', label: 'Java', key: 'exampleJava' },
+  { id: 'csharp', label: 'C#', key: 'exampleCsharp' },
 ]
 
 function methodClass(method: string): string {
   return `docs-method docs-method-${method.toLowerCase()}`
 }
 
-function DocsSample({ label, code, testId }: { label: string; code: string; testId?: string }) {
+function DocsExample({ label, code, testId }: { label: string; code: string; testId?: string }) {
   return (
-    // minWidth: 0 on the sample and its <pre>: a long unbroken code line
+    // minWidth: 0 on the example and its <pre>: a long unbroken code line
     // must scroll inside the <pre> (overflow-x: auto), never force an
     // ancestor wider — see the root div below.
-    <div className="docs-sample" data-testid={testId} style={{ minWidth: 0 }}>
-      <div className="docs-sample-head">
-        <span className="docs-sample-lang">{label}</span>
+    <div className="docs-example" data-testid={testId} style={{ minWidth: 0 }}>
+      <div className="docs-example-head">
+        <span className="docs-example-lang">{label}</span>
         <CopyButton text={code} />
       </div>
       <pre className="docs-code" style={{ minWidth: 0 }}>{code}</pre>
@@ -132,11 +132,11 @@ function toGoLiteral(value: unknown): string {
   return 'nil'
 }
 
-/** One request, rendered in all 5 sample languages. `body` omitted means
+/** One request, rendered in all 5 example languages. `body` omitted means
  * the call takes no body (e.g. POST logout / suspend). `withAuth=false`
  * drops the Bearer header (public calls like login); pass HMAC headers
  * via `extraHeaders` for WHMCS module calls. */
-function sampleFor(
+function exampleFor(
   method: string,
   path: string,
   lang: LangId,
@@ -186,21 +186,21 @@ type ExampleEntry = { body?: Record<string, unknown>; response?: string }
 
 const EXAMPLE_BODIES: Record<string, ExampleEntry> = {
   'POST /api/v1/auth/login': {
-    body: { identifier: 'demo@autods.local', password: 'demo1234' },
+    body: { identifier: 'admin@example.com', password: 'YourPassword123' },
     response: '{\n  "status": "ok",\n  "token": "<token>"\n}',
   },
   'POST /api/v1/auth/refresh': { response: '{\n  "status": "ok",\n  "token": "<token>"\n}' },
   'POST /api/v1/auth/logout': { response: '{\n  "status": "ok"\n}' },
   'POST /api/v1/auth/change-password': {
-    body: { current_password: 'demo1234', new_password: 'DemoPass1234' },
+    body: { current_password: 'YourPassword123', new_password: 'NewPassword123' },
     response: '{\n  "status": "ok"\n}',
   },
   'POST /api/v1/auth/password/forgot': {
-    body: { email: 'demo@autods.local' },
+    body: { email: 'admin@example.com' },
     response: '{\n  "status": "ok"\n}',
   },
   'POST /api/v1/auth/password/reset': {
-    body: { token: '<reset-token>', new_password: 'DemoPass1234' },
+    body: { token: '<reset-token>', new_password: 'NewPassword123' },
     response: '{\n  "status": "ok"\n}',
   },
   'POST /api/v1/auth/2fa/verify': { body: { code: '123456' } },
@@ -217,7 +217,7 @@ const EXAMPLE_BODIES: Record<string, ExampleEntry> = {
       origin: 'manual',
       package: 'PKG-STD',
       monthly_quota_bytes: 107374182400,
-      customer_name: 'Demo Customer',
+      customer_name: 'Example Customer',
     },
     response:
       '{\n  "service_public_id": "ADS-SRV-2026-000001",\n  "status": "active",\n  "monthly_quota_bytes": 107374182400\n}',
@@ -396,8 +396,8 @@ const EXAMPLE_BODIES: Record<string, ExampleEntry> = {
   // -- round 3: customers / customer groups (basis lives on both) -------
   'POST /api/v1/customers': {
     body: {
-      full_name: 'Demo Customer',
-      email: 'demo@example.com',
+      full_name: 'Example Customer',
+      email: 'customer@example.com',
       mobile: '09120000000',
       whmcs_client_id: 456,
       customer_type: 'individual',
@@ -501,23 +501,23 @@ const EXAMPLE_BODIES: Record<string, ExampleEntry> = {
   },
 }
 
-// -- Samples tab: curated operations, each in all 5 languages ----------
+// -- Examples tab: curated operations, each in all 5 languages ----------
 
-type SampleOp = { id: string; key: TranslationKey; method: string; path: string }
+type ExampleOp = { id: string; key: TranslationKey; method: string; path: string }
 
-const SAMPLE_OPS: SampleOp[] = [
-  { id: 'login', key: 'docsSampleOpLogin', method: 'POST', path: '/api/v1/auth/login' },
-  { id: 'createService', key: 'docsSampleOpCreateService', method: 'POST', path: '/api/v1/services' },
-  { id: 'getService', key: 'docsSampleOpGetService', method: 'GET', path: '/api/v1/services/{service_id}' },
-  { id: 'suspendService', key: 'docsSampleOpSuspendService', method: 'POST', path: '/api/v1/services/{service_id}/suspend' },
-  { id: 'createDevice', key: 'docsSampleOpCreateDevice', method: 'POST', path: '/api/v1/devices/create' },
-  { id: 'usageSummary', key: 'docsSampleOpUsageSummary', method: 'GET', path: '/api/v1/usage/summary' },
+const EXAMPLE_OPS: ExampleOp[] = [
+  { id: 'login', key: 'docsExampleOpLogin', method: 'POST', path: '/api/v1/auth/login' },
+  { id: 'createService', key: 'docsExampleOpCreateService', method: 'POST', path: '/api/v1/services' },
+  { id: 'getService', key: 'docsExampleOpGetService', method: 'GET', path: '/api/v1/services/{service_id}' },
+  { id: 'suspendService', key: 'docsExampleOpSuspendService', method: 'POST', path: '/api/v1/services/{service_id}/suspend' },
+  { id: 'createDevice', key: 'docsExampleOpCreateDevice', method: 'POST', path: '/api/v1/devices/create' },
+  { id: 'usageSummary', key: 'docsExampleOpUsageSummary', method: 'GET', path: '/api/v1/usage/summary' },
   // Round 3 (2026-12-01): provision, connection test, API-key create,
   // traffic-basis default — the endpoints this round added/changed.
-  { id: 'provisionService', key: 'docsSampleOpProvisionService', method: 'POST', path: '/api/v1/services/{service_id}/provision' },
-  { id: 'testConnection', key: 'docsSampleOpTestConnection', method: 'POST', path: '/api/v1/devices/test-connection' },
-  { id: 'createApiKey', key: 'docsSampleOpCreateApiKey', method: 'POST', path: '/api/v1/settings/api-keys' },
-  { id: 'setTrafficBasis', key: 'docsSampleOpSetTrafficBasis', method: 'PUT', path: '/api/v1/settings/default-traffic-basis' },
+  { id: 'provisionService', key: 'docsExampleOpProvisionService', method: 'POST', path: '/api/v1/services/{service_id}/provision' },
+  { id: 'testConnection', key: 'docsExampleOpTestConnection', method: 'POST', path: '/api/v1/devices/test-connection' },
+  { id: 'createApiKey', key: 'docsExampleOpCreateApiKey', method: 'POST', path: '/api/v1/settings/api-keys' },
+  { id: 'setTrafficBasis', key: 'docsExampleOpSetTrafficBasis', method: 'PUT', path: '/api/v1/settings/default-traffic-basis' },
 ]
 
 // -- Webhooks: HMAC verification in every guide language ---------------
@@ -642,8 +642,8 @@ export function ApiDocsPage() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
   const [selected, setSelected] = useState<ApiRouteSnapshot | null>(null)
-  const [sampleLang, setSampleLang] = useState<LangId>('curl')
-  const [sampleOp, setSampleOp] = useState(SAMPLE_OPS[0].id)
+  const [exampleLang, setExampleLang] = useState<LangId>('curl')
+  const [exampleOp, setExampleOp] = useState(EXAMPLE_OPS[0].id)
   const [webhookView, setWebhookView] = useState<'payload' | 'verify' | 'deliveries'>('payload')
   const [verifyLang, setVerifyLang] = useState<GuideLangId>('python')
   const [guideView, setGuideView] = useState<'quickstart' | 'whmcs' | 'webhooks'>('quickstart')
@@ -692,7 +692,7 @@ export function ApiDocsPage() {
   const selectedExample = selected ? EXAMPLE_BODIES[selectedKey] : undefined
   const selectedHeaders = selected ? headersFor(selected.path) : { withAuth: true }
 
-  const activeOp = SAMPLE_OPS.find((o) => o.id === sampleOp) ?? SAMPLE_OPS[0]
+  const activeOp = EXAMPLE_OPS.find((o) => o.id === exampleOp) ?? EXAMPLE_OPS[0]
   const activeOpExample = EXAMPLE_BODIES[`${activeOp.method} ${activeOp.path}`]
   const activeOpHeaders = headersFor(activeOp.path)
   const loginExample = EXAMPLE_BODIES['POST /api/v1/auth/login']!
@@ -720,7 +720,7 @@ export function ApiDocsPage() {
           [
             { id: 'auth', key: 'docsTabAuth' },
             { id: 'endpoints', key: 'docsTabEndpoints' },
-            { id: 'samples', key: 'docsTabSamples' },
+            { id: 'examples', key: 'docsTabExamples' },
             { id: 'webhooks', key: 'docsTabWebhooks' },
             { id: 'guides', key: 'docsTabGuides' },
           ] as { id: TabId; key: TranslationKey }[]
@@ -761,15 +761,15 @@ export function ApiDocsPage() {
                 testId="api-docs-auth-langs"
                 value={authLang}
                 onChange={setAuthLang}
-                options={SAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
+                options={EXAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
               />
-              <DocsSample
-                label={SAMPLE_LANGS.find((l) => l.id === authLang)!.label}
-                code={sampleFor('POST', '/api/v1/auth/login', authLang, loginExample.body, undefined, false)}
-                testId="docs-auth-login-sample"
+              <DocsExample
+                label={EXAMPLE_LANGS.find((l) => l.id === authLang)!.label}
+                code={exampleFor('POST', '/api/v1/auth/login', authLang, loginExample.body, undefined, false)}
+                testId="docs-auth-login-example"
               />
               {loginExample.response && (
-                <DocsSample label={responseLabel} code={loginExample.response} testId="docs-auth-login-response" />
+                <DocsExample label={responseLabel} code={loginExample.response} testId="docs-auth-login-response" />
               )}
             </>
           )}
@@ -783,39 +783,39 @@ export function ApiDocsPage() {
                 testId="api-docs-auth-langs"
                 value={authLang}
                 onChange={setAuthLang}
-                options={SAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
+                options={EXAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
               />
-              <DocsSample
-                label={SAMPLE_LANGS.find((l) => l.id === authLang)!.label}
-                code={sampleFor('GET', '/api/v1/auth/me', authLang, undefined, HMAC_HEADERS, false)}
-                testId="docs-apikeys-sample"
+              <DocsExample
+                label={EXAMPLE_LANGS.find((l) => l.id === authLang)!.label}
+                code={exampleFor('GET', '/api/v1/auth/me', authLang, undefined, HMAC_HEADERS, false)}
+                testId="docs-apikeys-example"
               />
               {/* Round 3: creating a key (the secret is returned only
                   here — store it now) and revoking one. */}
-              <DocsSample
-                label={SAMPLE_LANGS.find((l) => l.id === authLang)!.label}
-                code={sampleFor(
+              <DocsExample
+                label={EXAMPLE_LANGS.find((l) => l.id === authLang)!.label}
+                code={exampleFor(
                   'POST',
                   '/api/v1/settings/api-keys',
                   authLang,
                   EXAMPLE_BODIES['POST /api/v1/settings/api-keys']!.body,
                 )}
-                testId="docs-apikeys-create-sample"
+                testId="docs-apikeys-create-example"
               />
               {EXAMPLE_BODIES['POST /api/v1/settings/api-keys']!.response && (
-                <DocsSample
+                <DocsExample
                   label={responseLabel}
                   code={EXAMPLE_BODIES['POST /api/v1/settings/api-keys']!.response}
                   testId="docs-apikeys-create-response"
                 />
               )}
-              <DocsSample
-                label={SAMPLE_LANGS.find((l) => l.id === authLang)!.label}
-                code={sampleFor('DELETE', '/api/v1/settings/api-keys/{key_id}', authLang)}
-                testId="docs-apikeys-delete-sample"
+              <DocsExample
+                label={EXAMPLE_LANGS.find((l) => l.id === authLang)!.label}
+                code={exampleFor('DELETE', '/api/v1/settings/api-keys/{key_id}', authLang)}
+                testId="docs-apikeys-delete-example"
               />
               {EXAMPLE_BODIES['DELETE /api/v1/settings/api-keys/{key_id}']!.response && (
-                <DocsSample
+                <DocsExample
                   label={responseLabel}
                   code={EXAMPLE_BODIES['DELETE /api/v1/settings/api-keys/{key_id}']!.response}
                   testId="docs-apikeys-delete-response"
@@ -842,10 +842,10 @@ export function ApiDocsPage() {
                 onChange={setSignLang}
                 options={GUIDE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
               />
-              <DocsSample
+              <DocsExample
                 label={GUIDE_LANGS.find((l) => l.id === signLang)!.label}
                 code={hmacVerifySnippet(signLang)}
-                testId="docs-signing-sample"
+                testId="docs-signing-example"
               />
             </>
           )}
@@ -911,30 +911,30 @@ export function ApiDocsPage() {
                 </button>
               </div>
               {selected && (
-                <div className="docs-endpoint-sample" data-testid="api-docs-endpoint-sample">
+                <div className="docs-endpoint-example" data-testid="api-docs-endpoint-example">
                   <h4>
                     <span className={methodClass(selected.method)}>{selected.method}</span> {selected.path}
                   </h4>
                   <SubTabs
                     testId="api-docs-endpoint-langs"
-                    value={sampleLang}
-                    onChange={setSampleLang}
-                    options={SAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
+                    value={exampleLang}
+                    onChange={setExampleLang}
+                    options={EXAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
                   />
-                  <DocsSample
-                    label={SAMPLE_LANGS.find((l) => l.id === sampleLang)!.label}
-                    code={sampleFor(
+                  <DocsExample
+                    label={EXAMPLE_LANGS.find((l) => l.id === exampleLang)!.label}
+                    code={exampleFor(
                       selected.method,
                       selected.path,
-                      sampleLang,
+                      exampleLang,
                       selectedExample?.body,
                       selectedHeaders.extra,
                       selectedHeaders.withAuth,
                     )}
-                    testId="docs-endpoint-sample"
+                    testId="docs-endpoint-example"
                   />
                   {selectedExample?.response && (
-                    <DocsSample label={responseLabel} code={selectedExample.response} testId="docs-endpoint-response" />
+                    <DocsExample label={responseLabel} code={selectedExample.response} testId="docs-endpoint-response" />
                   )}
                 </div>
               )}
@@ -943,38 +943,38 @@ export function ApiDocsPage() {
         </section>
       )}
 
-      {tab === 'samples' && (
-        <section className="docs-section" data-testid="api-docs-samples">
-          <h3>{t(lang, 'docsSamplesTitle')}</h3>
+      {tab === 'examples' && (
+        <section className="docs-section" data-testid="api-docs-examples">
+          <h3>{t(lang, 'docsExamplesTitle')}</h3>
           <SubTabs
-            testId="api-docs-sample-ops"
-            value={sampleOp}
-            onChange={setSampleOp}
-            options={SAMPLE_OPS.map((o) => ({ id: o.id, label: t(lang, o.key) }))}
+            testId="api-docs-example-ops"
+            value={exampleOp}
+            onChange={setExampleOp}
+            options={EXAMPLE_OPS.map((o) => ({ id: o.id, label: t(lang, o.key) }))}
           />
           <p>
             <span className={methodClass(activeOp.method)}>{activeOp.method}</span> {activeOp.path}
           </p>
           <SubTabs
-            testId="api-docs-sample-langs"
-            value={sampleLang}
-            onChange={setSampleLang}
-            options={SAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
+            testId="api-docs-example-langs"
+            value={exampleLang}
+            onChange={setExampleLang}
+            options={EXAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
           />
-          <DocsSample
-            label={SAMPLE_LANGS.find((l) => l.id === sampleLang)!.label}
-            code={sampleFor(
+          <DocsExample
+            label={EXAMPLE_LANGS.find((l) => l.id === exampleLang)!.label}
+            code={exampleFor(
               activeOp.method,
               activeOp.path,
-              sampleLang,
+              exampleLang,
               activeOpExample?.body,
               activeOpHeaders.extra,
               activeOpHeaders.withAuth,
             )}
-            testId="docs-op-sample"
+            testId="docs-op-example"
           />
           {activeOpExample?.response && (
-            <DocsSample label={responseLabel} code={activeOpExample.response} testId="docs-op-response" />
+            <DocsExample label={responseLabel} code={activeOpExample.response} testId="docs-op-response" />
           )}
         </section>
       )}
@@ -1000,12 +1000,12 @@ export function ApiDocsPage() {
                 {whOut.url || 'https://whmcs.example.com/hooks/autods'} — {whOut.events.join(', ')}
               </p>
               <p>{t(lang, 'docsWebhookPayloadNote')}</p>
-              <DocsSample label="JSON" code={USAGE_PUSH_PAYLOAD} testId="docs-webhook-outbound-payload" />
+              <DocsExample label="JSON" code={USAGE_PUSH_PAYLOAD} testId="docs-webhook-outbound-payload" />
               <h4>{t(lang, 'docsWebhookInbound')}</h4>
               <p>
                 {whIn.endpoint_url || '/api/v1/webhooks/inbound'} — {whIn.accepted_events.join(', ')}
               </p>
-              <DocsSample label="JSON" code={INBOUND_PAYLOAD} testId="docs-webhook-inbound-payload" />
+              <DocsExample label="JSON" code={INBOUND_PAYLOAD} testId="docs-webhook-inbound-payload" />
             </>
           )}
           {webhookView === 'verify' && (
@@ -1018,10 +1018,10 @@ export function ApiDocsPage() {
                 onChange={setVerifyLang}
                 options={GUIDE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
               />
-              <DocsSample
+              <DocsExample
                 label={GUIDE_LANGS.find((l) => l.id === verifyLang)!.label}
                 code={hmacVerifySnippet(verifyLang)}
-                testId="docs-webhook-verify-sample"
+                testId="docs-webhook-verify-example"
               />
               <p>{t(lang, 'docsWebhookRetry')}</p>
             </>
@@ -1076,21 +1076,21 @@ export function ApiDocsPage() {
             testId="api-docs-guide-langs"
             value={guideLang}
             onChange={setGuideLang}
-            options={SAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
+            options={EXAMPLE_LANGS.map((l) => ({ id: l.id, label: l.label }))}
           />
           {guideView === 'quickstart' && (
             <>
               <h3>{t(lang, 'docsQuickstartTitle')}</h3>
               <p>{t(lang, 'docsQuickstartText')}</p>
-              <DocsSample
-                label={SAMPLE_LANGS.find((l) => l.id === guideLang)!.label}
-                code={sampleFor('POST', '/api/v1/auth/login', guideLang, loginExample.body, undefined, false)}
-                testId="docs-guide-login-sample"
+              <DocsExample
+                label={EXAMPLE_LANGS.find((l) => l.id === guideLang)!.label}
+                code={exampleFor('POST', '/api/v1/auth/login', guideLang, loginExample.body, undefined, false)}
+                testId="docs-guide-login-example"
               />
-              <DocsSample
-                label={SAMPLE_LANGS.find((l) => l.id === guideLang)!.label}
-                code={sampleFor('GET', '/api/v1/services', guideLang)}
-                testId="docs-guide-list-sample"
+              <DocsExample
+                label={EXAMPLE_LANGS.find((l) => l.id === guideLang)!.label}
+                code={exampleFor('GET', '/api/v1/services', guideLang)}
+                testId="docs-guide-list-example"
               />
               <p>{t(lang, 'docsConnectNote')}</p>
             </>
@@ -1099,9 +1099,9 @@ export function ApiDocsPage() {
             <>
               <h3>{t(lang, 'docsWhmcsTitle')}</h3>
               <p>{t(lang, 'docsWhmcsText')}</p>
-              <DocsSample
-                label={SAMPLE_LANGS.find((l) => l.id === guideLang)!.label}
-                code={sampleFor(
+              <DocsExample
+                label={EXAMPLE_LANGS.find((l) => l.id === guideLang)!.label}
+                code={exampleFor(
                   'POST',
                   '/api/v1/whmcs/create',
                   guideLang,
@@ -1109,13 +1109,13 @@ export function ApiDocsPage() {
                   HMAC_HEADERS,
                   false,
                 )}
-                testId="docs-guide-whmcs-sample"
+                testId="docs-guide-whmcs-example"
               />
               {/* Round 3: the module's «راه اندازی سرویس» button calls
                   the HMAC provision endpoint (same signing scheme). */}
-              <DocsSample
-                label={SAMPLE_LANGS.find((l) => l.id === guideLang)!.label}
-                code={sampleFor(
+              <DocsExample
+                label={EXAMPLE_LANGS.find((l) => l.id === guideLang)!.label}
+                code={exampleFor(
                   'POST',
                   '/api/v1/whmcs/services/{service_id}/provision',
                   guideLang,
@@ -1123,7 +1123,7 @@ export function ApiDocsPage() {
                   HMAC_HEADERS,
                   false,
                 )}
-                testId="docs-guide-whmcs-provision-sample"
+                testId="docs-guide-whmcs-provision-example"
               />
               <p>{t(lang, 'docsModuleTest')}</p>
             </>
@@ -1132,7 +1132,7 @@ export function ApiDocsPage() {
             <>
               <h3>{t(lang, 'docsWebhooksGuideTitle')}</h3>
               <p>{t(lang, 'docsWebhooksGuideText')}</p>
-              <DocsSample label="JSON" code={USAGE_PUSH_PAYLOAD} testId="docs-guide-webhook-payload" />
+              <DocsExample label="JSON" code={USAGE_PUSH_PAYLOAD} testId="docs-guide-webhook-payload" />
               <p>{t(lang, 'docsVerifyHint')}</p>
             </>
           )}

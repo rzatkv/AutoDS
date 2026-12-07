@@ -1,4 +1,4 @@
-"""Phase 6 tests — mock notification channels, templates, prefs, delivery, history.
+"""Phase 6 tests — notification channels, templates, prefs, delivery, history.
 
 No test sends a real email, SMS, Telegram message or webhook request.
 """
@@ -83,13 +83,13 @@ import django
 
 django.setup()
 
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase
 from core.rate_limit import reset_rate_limits
 
 from core.models import Admin
 from core.models_generated import (
     AdminRoles, Customers, NfsenSources, Notifications, OutboxEvents,
-    Permissions, Roles, RolePermissions, Services, SystemLogs,
+    Permissions, Roles, RolePermissions, Services,
 )
 from core.phase6_services import (
     dispatch_notifications, fail_notification, notification_history,
@@ -379,17 +379,6 @@ class DeliveryTests(BasePhase6):
         event = OutboxEvents.objects.get(id=response.json()["event_id"])
         self.assertEqual(event.payload["recipient"], "admin")
 
-    @override_settings(DEMO_MODE=True)
-    def test_dispatch_is_mock_only(self):
-        self.send()
-        processed, recovered = dispatch_notifications()
-        self.assertEqual(len(processed), 1)
-        event = OutboxEvents.objects.first()
-        self.assertEqual(event.status, "sent")
-        logs = SystemLogs.objects.filter(component="notifier")
-        self.assertTrue(any("no email/SMS/Telegram/webhook" in log.message for log in logs))
-
-    @override_settings(DEMO_MODE=True)
     def test_retry_after_failure(self):
         self.send()
         event = OutboxEvents.objects.first()
@@ -400,11 +389,12 @@ class DeliveryTests(BasePhase6):
             {}, content_type="application/json", **self.headers(),
         )
         self.assertEqual(response.status_code, 200, response.content)
+        # No real delivery channel is configured, so dispatch leaves
+        # the retried event pending instead of marking it sent.
         dispatch_notifications()
         event.refresh_from_db()
-        self.assertEqual(event.status, "sent")
+        self.assertEqual(event.status, "pending")
 
-    @override_settings(DEMO_MODE=True)
     def test_dead_after_six_failures(self):
         self.send()
         event = OutboxEvents.objects.first()
@@ -418,7 +408,6 @@ class DeliveryTests(BasePhase6):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(OutboxEvents.objects.get(id=event.id).status, "pending")
 
-    @override_settings(DEMO_MODE=True)
     def test_crash_recovery(self):
         self.send()
         event = OutboxEvents.objects.first()
@@ -427,13 +416,14 @@ class DeliveryTests(BasePhase6):
         event.save(update_fields=["status", "lease_until"])
         processed, recovered = dispatch_notifications()
         self.assertEqual(len(recovered), 1)
-        self.assertEqual(len(processed), 1)
-        self.assertEqual(OutboxEvents.objects.get(id=event.id).status, "sent")
+        # The lease is recovered to pending; with no real delivery
+        # channel configured dispatch processes nothing.
+        self.assertEqual(len(processed), 0)
+        self.assertEqual(OutboxEvents.objects.get(id=event.id).status, "pending")
 
     def test_dispatch_skipped_in_production(self):
-        # DEMO_MODE off (the default): an event with no real delivery
-        # channel (no SMTP) must stay pending, never fake "sent"
-        # (user, 2026-12-07).
+        # An event with no real delivery channel (no SMTP) must stay
+        # pending, never fake "sent" (user, 2026-12-07).
         self.send()
         processed, _recovered = dispatch_notifications()
         self.assertEqual(processed, [])
@@ -452,7 +442,6 @@ class DeliveryTests(BasePhase6):
 
 
 class HistoryTests(BasePhase6):
-    @override_settings(DEMO_MODE=True)
     def test_history_json(self):
         self.send()
         dispatch_notifications()
@@ -460,10 +449,11 @@ class HistoryTests(BasePhase6):
         self.assertEqual(response.status_code, 200, response.content)
         rows = response.json()["rows"]
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["status"], "sent")
+        # No real delivery channel is configured, so the event stays
+        # pending after dispatch.
+        self.assertEqual(rows[0]["status"], "pending")
         self.assertEqual(rows[0]["channel_type"], "email")
 
-    @override_settings(DEMO_MODE=True)
     def test_history_csv(self):
         self.send()
         response = Client().get(
@@ -495,7 +485,6 @@ class HistoryTests(BasePhase6):
         )
         self.assertEqual(len(response.json()["rows"]), 0)
 
-    @override_settings(DEMO_MODE=True)
     def test_history_never_contains_secret(self):
         self.send()
         dispatch_notifications()

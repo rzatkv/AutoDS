@@ -3,14 +3,13 @@
 // server-side in the same preferences row as the theme and the calendar
 // system (GET/PUT /users/me/preferences, fields weather_city,
 // weather_country, weather_latitude, weather_longitude) in real mode,
-// and in localStorage in demo/mock mode — the same split as
-// calendarPrefs.ts. Server wins after login; demo stays session-local.
+// and in localStorage in canned-data mode — the same split as
+// calendarPrefs.ts. Server wins after login; canned-data stays session-local.
 //
 // The Settings default city + country (set by the main admin) lives in
 // localStorage only here; the Settings section agent owns the PUT
 // /settings/weather/update call that persists it server-side.
-import { apiGet, apiPut, getToken, isMockMode } from './api'
-import { isDemoMode } from './config'
+import { apiGet, apiPut, getToken, isCannedDataMode } from './api'
 import { getCurrentThemePrefs } from './theme'
 import { getStoredCalendarSystem } from './calendarPrefs'
 import { TEHRAN_LOCATION, type WeatherLocation } from './weather'
@@ -22,7 +21,7 @@ import type { Lang } from './i18n'
 // ---------------------------------------------------------------------------
 // City / country name localization (language purity, user 2026-12-02).
 //
-// The stored location (server prefs, localStorage, mock defaults) keeps
+// The stored location (server prefs, localStorage, canned defaults) keeps
 // the name exactly as the geocoding result returned it — Latin when the
 // city was picked in the en UI, Persian when picked in the fa UI — so
 // the record itself is language-neutral storage. Display localizes at
@@ -331,7 +330,7 @@ function writeStored(key: string, loc: WeatherLocation | null): void {
 
 function serverSyncAllowed(): boolean {
   if (typeof window === 'undefined') return false
-  if (isDemoMode() || isMockMode()) return false
+  if (isCannedDataMode()) return false
   return getToken() !== null
 }
 
@@ -358,7 +357,7 @@ export function cacheProfileLocation(loc: WeatherLocation | null): void {
 }
 
 /**
- * Persist the admin's own city: localStorage always (demo fallback),
+ * Persist the admin's own city: localStorage always (canned-data fallback),
  * plus a server PUT with the full preferences object in real mode.
  * Passing null clears the stored city (falls back to the default).
  */
@@ -368,7 +367,7 @@ export function saveProfileLocation(loc: WeatherLocation | null): void {
   apiPut('/users/me/preferences', locationToPrefs(loc)).catch(() => undefined)
 }
 
-/** Pull the server profile location; null when unavailable (demo/mock
+/** Pull the server profile location; null when unavailable (canned-data
  * mode, no token, fetch failure, or no location stored server-side) —
  * the local value stays untouched. */
 export async function loadProfileLocationFromServer(): Promise<WeatherLocation | null> {

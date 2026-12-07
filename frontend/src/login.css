@@ -241,7 +241,7 @@ html[data-theme='light'] .login-container::before {
 /* Demo credentials, shown on the page — plain text like LMP's
    demoNotice (no box, no fill button; the credentials are already
    pre-filled in the inputs, so there is nothing to refill). */
-.demo-notice {
+.canned-notice {
   color: var(--muted);
   font-size: 13px;
   margin: 0 0 12px;

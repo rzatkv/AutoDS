@@ -3,7 +3,7 @@
 // (snapshot `summary`, live OpenAPI `operationId`) — e.g.
 // "actions_log_view" — in BOTH languages. Purpose is now a
 // proper localized phrase per route, keyed by METHOD + path so
-// the same text serves the demo snapshot rows and the live
+// the same text serves the canned snapshot rows and the live
 // OpenAPI rows. Generated from apiSnapshot.ts by /tmp/gen_purpose.py
 // (generic CRUD rules + explicit overrides) and hand-reviewed
 // line by line; update this file when a route is added/removed.

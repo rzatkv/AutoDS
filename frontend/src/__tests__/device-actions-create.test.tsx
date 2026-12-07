@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { resetLiveMock } from '../live/liveMock'
-import { resetMockRound } from '../mockData'
+import { resetLiveCanned } from '../cannedData'
+import { resetCannedRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
-  resetLiveMock()
+  resetCannedRound()
+  resetLiveCanned()
 })
 
 /** Render a protected route as an authenticated user (token in storage). */

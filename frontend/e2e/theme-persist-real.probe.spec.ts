@@ -1,6 +1,6 @@
 /**
  * Playwright probe — REPRODUCE the saved-theme-not-persisting bug in
- * REAL mode (vite dev, VITE_USE_MOCK=false, Django backend on
+ * REAL mode (vite dev, VITE_CANNED_DATA=false, Django backend on
  * 127.0.0.1:8000). Same flow as the demo probe: real UI login as the
  * demo admin, set Light+ocean, logout, login again, record the theme
  * at every step — plus the /users/me/preferences response statuses,
@@ -8,7 +8,7 @@
  *
  * Run:
  *   cd backend && (Django runserver on 127.0.0.1:8000)
- *   cd frontend && VITE_USE_MOCK=false npx vite --host 127.0.0.1 --port 5173
+ *   cd frontend && VITE_CANNED_DATA=false npx vite --host 127.0.0.1 --port 5173
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 npx playwright test e2e/theme-persist-real.probe.spec.ts
  *
  * playwright.config.ts pins workers: 1 — do not raise it.
@@ -45,10 +45,10 @@ function logStep(step: string, state: ThemeSnapshot) {
 }
 
 async function loginAsDemo(page: import('@playwright/test').Page) {
-  // Real mode has NO demo-fill button (the demo-credentials box is a
-  // mock/demo-mode feature only) — fill the real form directly.
-  await page.getByTestId('login-username').fill('demo@autods.local')
-  await page.getByTestId('login-password').fill('demo1234')
+  // Real mode has NO canned-fill button (the canned-credentials box is a
+  // canned-data-mode feature only) — fill the real form directly.
+  await page.getByTestId('login-username').fill('canned@autods.local')
+  await page.getByTestId('login-password').fill('canned1234')
   // Captcha is ON by default in real mode (custom offline challenge,
   // minted by the server). Wait briefly for the question to appear,
   // then solve it; if no captcha is shown, this is a no-op.

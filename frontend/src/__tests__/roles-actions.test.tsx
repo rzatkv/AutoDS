@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { resetMockRound, resetMockWidgetsRound } from '../mockData'
+import { resetCannedRound, resetCannedWidgetsRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
-  resetMockWidgetsRound()
+  resetCannedRound()
+  resetCannedWidgetsRound()
 })
 
 function renderAuthed(route: string) {
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }))
   window.location.hash = '#/' + route
   return render(<App />)
 }

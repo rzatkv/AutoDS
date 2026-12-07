@@ -14,7 +14,7 @@
  * - desktop 1280x800 (dark), phones 412x915 + 360x800 (dark),
  *   412x915 (light), 360x640 (dark, very-short tier).
  * - AutoDS served from a probe demo build
- *   (VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true vite build), LMP served
+ *   (VITE_BASE=/AutoDS/ vite build), LMP served
  *   from the local v3.0.20 demo build
  *   (~/workspace/license-manager-pro/frontend/build, main.787a431f.js).
  * - Both forced to fa + the named theme via localStorage so the
@@ -35,7 +35,7 @@
  *   belongs in LMP's Login.css, not here.
  *
  * Run:
- *   VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true npx vite build --outDir /tmp/autods-login-parity/AutoDS
+ *   VITE_BASE=/AutoDS/ npx vite build --outDir /tmp/autods-login-parity/AutoDS
  *   python3 -m http.server 4173 --directory /tmp/autods-login-parity &
  *   python3 -m http.server 4174 --directory ~/workspace/license-manager-pro/frontend/build &
  *   npx playwright test e2e/login-lmp-parity.probe.spec.ts
@@ -281,8 +281,8 @@ test.describe('login parity — demo login still works end to end', () => {
     })
     await page.goto(AUTODS)
     await expect(page.getByTestId('login-page')).toBeVisible()
-    await expect(page.getByTestId('login-username')).toHaveValue('demo@autods.local')
-    await expect(page.getByTestId('login-password')).toHaveValue('demo1234')
+    await expect(page.getByTestId('login-username')).toHaveValue('canned@autods.local')
+    await expect(page.getByTestId('login-password')).toHaveValue('canned1234')
     await expect(page.getByTestId('login-social-telegram')).toBeVisible()
     await expect(page.getByTestId('login-social-google')).toBeVisible()
     await expect(page.getByTestId('login-social-github')).toHaveCount(0)
@@ -308,7 +308,7 @@ test.describe('login parity — demo login still works end to end', () => {
     const identifier = page.locator('.login-form input[type="text"]').first()
     const password = page.locator('.login-form input[type="password"]').first()
     await expect(identifier).toHaveValue('demo@demo.com')
-    await expect(password).toHaveValue('demo1234')
+    await expect(password).toHaveValue('canned1234')
     await page.locator('.login-form button[type="submit"]').click()
     await page.waitForURL('**#/dashboard')
     await expect(page.locator('.login-form')).toHaveCount(0)

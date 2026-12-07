@@ -10,8 +10,8 @@ import { t, type Lang, type TranslationKey } from '../i18n'
  * email) for the Profile page: a glass card
  * with a status badge, a setup flow (QR + manual secret, confirm with
  * a code), recovery codes shown exactly once, and disable/regenerate
- * actions. The backend is Django + core/totp.py; the demo mode is
- * served by the mock branches in mockData.ts.
+ * actions. The backend is Django + core/totp.py; canned-data mode is
+ * served by the canned branches in cannedData.ts.
  */
 
 type MeResponse = { totp_enabled?: boolean }

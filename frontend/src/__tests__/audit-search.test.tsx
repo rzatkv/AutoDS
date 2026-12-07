@@ -8,18 +8,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   vi.clearAllMocks()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
   window.localStorage.setItem(
     'autods.user',
-    JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }),
+    JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }),
   )
 })
 

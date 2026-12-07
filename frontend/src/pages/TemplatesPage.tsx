@@ -1,9 +1,10 @@
 import { apiDelete, apiPatch, apiPost } from '../api'
+import { isCannedDataMode } from '../config'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { t, type Lang, type TranslationKey } from '../i18n'
-import { type CommandTemplate } from '../mockData'
+import { type CommandTemplate } from '../domain'
 import {
   extractForbiddenKeywords,
   findForbiddenKeywords,
@@ -57,7 +58,7 @@ function parseVariables(value: string): string[] {
   return value.split(',').map((item) => item.trim()).filter(Boolean)
 }
 
-/** Normalize one template row: the demo mock returns the flat
+/** Normalize one template row: the canned layer returns the flat
  * CommandTemplate shape ({model, enabled, content, version, status})
  * while the real backend (GET /command-templates) returns
  * {device_model, is_active, versions:[{version, status, body}]} —
@@ -100,7 +101,7 @@ export function TemplatesPage() {
   // Shell library (2026-11-29): command templates ARE the shell library —
   // each template names its target device type and its variables, runs a
   // dry-run, and leaves an execution log. No real SSH is ever built:
-  // AutoDS is Mock for all network access.
+  // AutoDS never touches the network directly here: access is canned-only.
   // Templates are separate per device model + per action (dedup-ux §9):
   // each is addable/editable/deletable with its own enable toggle.
   const [createOpen, setCreateOpen] = useState(false)
@@ -156,7 +157,7 @@ export function TemplatesPage() {
     try {
       const response = await apiPost<{ rendered_text: string }>(
         `/command-templates/${template.id}/versions/${template.version}/dry-run`, {})
-      setResult(response.data.rendered_text || 'mock')
+      setResult(response.data.rendered_text || 'canned')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -338,7 +339,7 @@ export function TemplatesPage() {
   }
   return (
     <>
-      <PageIntro title={t(lang, 'commandTemplates')} note={t(lang, 'mockOnly')} />
+      <PageIntro title={t(lang, 'commandTemplates')} note={isCannedDataMode() ? t(lang, 'cannedOnly') : undefined} />
       <div className="col-span-full">
         <div className="toolbar">
           <button data-testid="template-create" type="button"

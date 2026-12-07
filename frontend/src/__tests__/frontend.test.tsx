@@ -3,7 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import App from '../App'
 import { dirFor, formatBytes, t } from '../i18n'
 import { apiGet, apiPost } from '../api'
-import { mockGet, peakAnalysis, topConsumers, usedPercentOf, TOTAL_QUOTA_BYTES, TOTAL_USED_BYTES, type ServiceItem } from '../mockData'
+import { usedPercentOf, type ServiceItem } from '../domain'
+import { cannedGet, peakAnalysis, topConsumers, TOTAL_QUOTA_BYTES, TOTAL_USED_BYTES } from '../cannedData'
 import { Chart } from '../components/Chart'
 import { solveLoginCaptcha } from './login-helpers'
 
@@ -135,11 +136,11 @@ describe('user interaction', () => {
     await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
-    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+    expect(window.localStorage.getItem('autods.token')).toBe('canned-token')
   })
 
   it('shows error for failed login in real API mode', async () => {
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: false, status: 401, json: async () => ({}),
     })) as unknown as typeof fetch)
@@ -151,11 +152,11 @@ describe('user interaction', () => {
   })
 
   it('login page offers demo login only, with no signup link', () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    vi.stubEnv('VITE_CANNED_DATA', '')
     renderRoute('login')
     expect(screen.queryByTestId('go-register')).not.toBeInTheDocument()
     expect(screen.getByTestId('login-submit')).toBeInTheDocument()
-    expect(screen.getByTestId('demo-credentials')).toBeInTheDocument()
+    expect(screen.getByTestId('canned-credentials')).toBeInTheDocument()
   })
 
   it('services page has no stray details button below the table', async () => {
@@ -386,7 +387,7 @@ describe('responsive layout', () => {
 
   it('shows no demo badge outside demo mode', () => {
     renderAuthed('dashboard')
-    expect(screen.queryByTestId('demo-badge')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('canned-badge')).not.toBeInTheDocument()
   })
 
   it('formats bytes with Persian digits for fa and Latin digits for en', () => {
@@ -398,7 +399,7 @@ describe('responsive layout', () => {
 describe('mock API connection', () => {
   it('marks responses as mock source', async () => {
     const response = await apiGet('/usage/summary')
-    expect(response.source).toBe('mock')
+    expect(response.source).toBe('canned')
     expect(response.data).toHaveProperty('used_percent')
   })
 
@@ -431,7 +432,7 @@ describe('auth token and guard', () => {
     await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
-    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+    expect(window.localStorage.getItem('autods.token')).toBe('canned-token')
     fireEvent.click(screen.getByTestId('profile-menu-button'))
     fireEvent.click(screen.getByTestId('profile-menu-profile'))
     expect(screen.getByTestId('profile-card')).toHaveTextContent('admin')
@@ -450,7 +451,7 @@ describe('auth token and guard', () => {
   })
 
   it('sends the stored token as an Authorization header in real API mode', async () => {
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
     window.localStorage.setItem('autods.token', 'test-token')
     let capturedInit: { headers?: Record<string, string> } | undefined
     const fetchMock = vi.fn(async (_url: string, init?: { headers?: Record<string, string> }) => {
@@ -488,7 +489,7 @@ describe('hourly traffic chart', () => {
 
 describe('loading and error states', () => {
   it('shows an error banner when the API fails in real mode', async () => {
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new Error('network down')
     }) as unknown as typeof fetch)
@@ -560,26 +561,26 @@ describe('new wireframe pages', () => {
 describe('demo mode', () => {
   // 2026-11-29 redirect: the demo boots to the login page,
   // never straight into the dashboard. The demo credentials on that
-  // page (demo@autods.local / demo1234) open the dashboard.
+  // page (canned@autods.local / canned1234) open the dashboard.
   it('lands on the login page in demo mode and the demo credentials open the dashboard', async () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    vi.stubEnv('VITE_CANNED_DATA', '')
     renderRoute('login')
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
     expect(screen.queryByTestId('dashboard-summary')).not.toBeInTheDocument()
     expect(screen.queryByTestId('demo-login')).not.toBeInTheDocument()
-    expect(screen.getByTestId('demo-credentials')).toHaveTextContent('demo@autods.local')
-    expect(screen.getByTestId('demo-credentials')).toHaveTextContent('demo1234')
+    expect(screen.getByTestId('canned-credentials')).toHaveTextContent('canned@autods.local')
+    expect(screen.getByTestId('canned-credentials')).toHaveTextContent('canned1234')
     // Credentials are pre-filled: submit as-is.
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     expect(screen.getByTestId('hourly-traffic-chart')).toBeInTheDocument()
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
-    expect(screen.getByTestId('demo-badge')).toBeInTheDocument()
-    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+    expect(screen.getByTestId('canned-badge')).toBeInTheDocument()
+    expect(window.localStorage.getItem('autods.token')).toBe('canned-token')
   })
 
   it('lands on the login page from an empty hash in demo mode', () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    vi.stubEnv('VITE_CANNED_DATA', '')
     window.location.hash = ''
     render(<App />)
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
@@ -587,7 +588,7 @@ describe('demo mode', () => {
   })
 
   it('sign-out in demo mode returns to the login page', async () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    vi.stubEnv('VITE_CANNED_DATA', '')
     renderRoute('login')
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
@@ -599,14 +600,14 @@ describe('demo mode', () => {
   })
 
   it('demo user sees their username and email on the profile page', async () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    vi.stubEnv('VITE_CANNED_DATA', '')
     renderRoute('login')
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     fireEvent.click(screen.getByTestId('profile-menu-button'))
     fireEvent.click(screen.getByTestId('profile-menu-profile'))
     expect(screen.getByTestId('profile-card')).toHaveTextContent('demo')
-    expect(screen.getByTestId('profile-card')).toHaveTextContent('demo@autods.local')
+    expect(screen.getByTestId('profile-card')).toHaveTextContent('canned@autods.local')
     expect(screen.getByTestId('profile-card')).toHaveTextContent('مدیر ارشد')
   })
 
@@ -616,7 +617,7 @@ describe('demo mode', () => {
     expect(document.querySelector('.login-hero')).not.toBeNull()
     expect(screen.queryByTestId('demo-login')).not.toBeInTheDocument()
     expect(screen.queryByTestId('demo-hint')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('demo-badge')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('canned-badge')).not.toBeInTheDocument()
   })
 })
 
@@ -751,7 +752,7 @@ describe('SVG chart', () => {
 
 describe('mock totals reconcile', () => {
   it('per-service used bytes sum exactly to the headline total used', () => {
-    const { services } = mockGet('/services') as {
+    const { services } = cannedGet('/services') as {
       services: Array<{ used_bytes: number; monthly_quota_bytes: number }>
     }
     const used = services.reduce((sum, s) => sum + s.used_bytes, 0)
@@ -763,7 +764,7 @@ describe('mock totals reconcile', () => {
   })
 
   it('the usage summary is the headline total, not one service', () => {
-    const summary = mockGet('/usage/summary') as {
+    const summary = cannedGet('/usage/summary') as {
       quota_bytes: number; used_bytes: number; remaining_bytes: number; used_percent: number
     }
     expect(summary.quota_bytes).toBe(TOTAL_QUOTA_BYTES)
@@ -773,7 +774,7 @@ describe('mock totals reconcile', () => {
   })
 
   it('peak analysis is the largest point of the daily series', () => {
-    const { rows } = mockGet('/usage/series?granularity=daily') as {
+    const { rows } = cannedGet('/usage/series?granularity=daily') as {
       rows: Array<{ period: string; bytes_total: number }>
     }
     const max = rows.reduce((best, row) => (row.bytes_total > best.bytes_total ? row : best), rows[0])
@@ -785,7 +786,7 @@ describe('mock totals reconcile', () => {
   })
 
   it('top consumers are the services sorted by used bytes', () => {
-    const { services } = mockGet('/services') as {
+    const { services } = cannedGet('/services') as {
       services: Array<{ public_id: string; used_bytes: number }>
     }
     const expected = [...services]
@@ -796,10 +797,10 @@ describe('mock totals reconcile', () => {
   })
 
   it('every alert threshold is one its service has actually crossed', () => {
-    const { services } = mockGet('/services') as {
+    const { services } = cannedGet('/services') as {
       services: ServiceItem[]
     }
-    const { alerts } = mockGet('/usage/alerts') as {
+    const { alerts } = cannedGet('/usage/alerts') as {
       alerts: Array<{ threshold_percent: number; service_public_id?: string }>
     }
     expect(alerts.length).toBeGreaterThan(0)
@@ -812,7 +813,7 @@ describe('mock totals reconcile', () => {
   })
 
   it('NfSen source traffic sums to the headline total used', () => {
-    const { sources } = mockGet('/nfsen-sources') as {
+    const { sources } = cannedGet('/nfsen-sources') as {
       sources: Array<{ bytes_total: number }>
     }
     expect(sources.reduce((sum, s) => sum + s.bytes_total, 0)).toBe(TOTAL_USED_BYTES)

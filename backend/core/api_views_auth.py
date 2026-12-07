@@ -659,8 +659,7 @@ def password_forgot(request):
     created, a reset-requested notification is recorded, and — when SMTP
     is configured in Settings — the reset link is emailed (the link is
     built from the configured panel domain, else the request host). When
-    SMTP is not configured the link has no delivery path in production
-    mode (the demo surfaces it in the login flow); the raw token is never
+    SMTP is not configured the link has no delivery path; the raw token is never
     stored, logged or returned."""
     ser = ForgotPasswordRequestSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
@@ -923,7 +922,7 @@ def admin_update(request, admin_id: int):
             ).exclude(id=a.id).count()
             if remaining == 0:
                 return Response(
-                    {"detail": "cannot demote the last active Super Admin"},
+                    {"detail": "cannot remove the role of the last active Super Admin"},
                     status=status.HTTP_409_CONFLICT,
                 )
         AdminRoles.objects.filter(admin_id=a).exclude(role_id__code__in=d["role_codes"]).delete()

@@ -10,7 +10,7 @@ import { createElement } from 'react'
  * placeholders and a missing end/write-memory footer with 400. This
  * module only mirrors the keyword list so the popup can (a) highlight
  * the flagged commands in red before saving and (b) name them in the
- * error shown inside the popup when the backend (or the demo mock)
+ * error shown inside the popup when the backend (or the canned layer)
  * rejects the body.
  *
  * Matching mirrors the backend exactly: case-insensitive, whole-word
@@ -47,7 +47,7 @@ export function findForbiddenKeywords(body: string): string[] {
   )
 }
 
-/** Forbidden keyword named in a backend/mock error message, if any.
+/** Forbidden keyword named in a backend/canned error message, if any.
  * Backend shape: "forbidden keyword in template body: reload". */
 export function extractForbiddenKeywords(message: string): string[] {
   const match = /forbidden keyword in template body:\s*(.+?)\s*$/.exec(message || '')

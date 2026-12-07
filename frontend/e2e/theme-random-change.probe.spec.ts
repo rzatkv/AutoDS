@@ -21,7 +21,7 @@
  *
  * Run against the vite preview of the demo dist (VITE_BASE=/AutoDS/):
  *
- *   VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true npm run build
+ *   VITE_BASE=/AutoDS/ npm run build
  *   VITE_BASE=/AutoDS/ npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
  *   npx playwright test e2e/theme-random-change.probe.spec.ts
  *

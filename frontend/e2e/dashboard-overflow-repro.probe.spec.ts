@@ -14,7 +14,7 @@
  *   resize drag 1280 — control: the corner handle still resizes.
  *
  * Run from frontend/:
- *   VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true npx vite build --outDir /tmp/autods-overflow/AutoDS
+ *   VITE_BASE=/AutoDS/ npx vite build --outDir /tmp/autods-overflow/AutoDS
  *   python3 -m http.server 4173 --bind 127.0.0.1 --directory /tmp/autods-overflow &
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:4173/AutoDS npx playwright test e2e/dashboard-overflow-repro.probe.spec.ts
  */
@@ -67,7 +67,7 @@ async function seed(page: Page, layout: LayoutSeed | null, lang = 'fa') {
     window.localStorage.setItem('autods.token', 'probe-token')
     window.localStorage.setItem(
       'autods.user',
-      JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+      JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
     )
     window.localStorage.setItem('autods.lang', lang)
     if (layout) {

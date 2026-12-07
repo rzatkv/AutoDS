@@ -1094,6 +1094,28 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Demo-data scrub (user, 2026-12-07): the installed checkout must contain
+# NO demo data and NO mention of it. The canned-data layer
+# (frontend/src/cannedData.ts) and its dedicated test exist only so the
+# gh-pages demo can run without a backend; the Docker images never
+# contain them (the frontend image ships only the built dist, the
+# backend image excludes core/tests), but the /opt/autods checkout
+# would still hold the files. Remove them here, AFTER the only build
+# in this script (Step 4) — nothing after this point reads them.
+# Safe on re-run: every later build is preceded by Step 2's
+# `git reset --hard origin/$BRANCH`, which restores the files before
+# the next build; a plain re-run without --repair dies at the
+# .installed guard before reaching any build.
+# ---------------------------------------------------------------------------
+if [ "$DRY_RUN" = "1" ]; then
+    info "Would remove demo-only files from the installed checkout: frontend/src/cannedData.ts frontend/src/__tests__/lang-demo-data.test.tsx"
+else
+    rm -f "$INSTALL_DIR/frontend/src/cannedData.ts" \
+          "$INSTALL_DIR/frontend/src/__tests__/lang-demo-data.test.tsx"
+    info "Demo-only files removed from the installed checkout (the gh-pages demo still builds from the GitHub repo, which keeps them)."
+fi
+
+# ---------------------------------------------------------------------------
 # Step 10 - Smoke checks + summary
 # ---------------------------------------------------------------------------
 step "Step 10/10 - Smoke checks + summary"
@@ -1144,4 +1166,4 @@ fi
 printf ' To refresh this install later (keeps database + secrets): ./install.sh --repair\n'
 printf ' To uninstall (removes containers AND data volumes): docker compose -f %s down -v\n' "$COMPOSE_FILE"
 printf '   (then remove %s and /etc/systemd/system/autods-docker.service; see README.md for details.)\n' "$INSTALL_DIR"
-printf ' Live integrations (WHMCS / NfSen / router SSH) are configured in the admin panel after install; the app runs in mock mode until then.\n'
+printf ' Live integrations (WHMCS / NfSen / router SSH) are configured in the admin panel after install; the app shows empty data until then.\n'

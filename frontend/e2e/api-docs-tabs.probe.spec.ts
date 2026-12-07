@@ -17,7 +17,7 @@
  * viewport instead of merely clicking them.
  *
  * Run against a probe build from frontend/:
- *   VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true npx vite build --outDir /tmp/autods-tabs-probe/AutoDS
+ *   VITE_BASE=/AutoDS/ npx vite build --outDir /tmp/autods-tabs-probe/AutoDS
  *   python3 -m http.server 4173 --directory /tmp/autods-tabs-probe &
  *   npx playwright test e2e/api-docs-tabs.probe.spec.ts
  *
@@ -32,7 +32,7 @@ async function gotoDocs(page: import('@playwright/test').Page) {
     window.localStorage.setItem('autods.token', 'probe-token')
     window.localStorage.setItem(
       'autods.user',
-      JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+      JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
     )
   })
   await page.goto(base + '/AutoDS/#/api-docs')

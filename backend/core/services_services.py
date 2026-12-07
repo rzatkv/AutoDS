@@ -3,7 +3,7 @@
 Scope: services CRUD + lifecycle, usage buckets/corrections/alerts, reports,
 devices and NfSen health. Provision, quota and SSH paths are real (paramiko
 SSH execution against stored device credentials, the NfSen puller, WHMCS
-action handling); NfSen reads stay mock in the demo until a live collector
+action handling); NfSen reads return nothing until a live collector
 is connected, and no WHMCS server or notification channel is contacted
 without one configured — nothing here ever fakes a live reading.
 
@@ -352,8 +352,8 @@ def service_nfsen_consumption(svc):
     server the service's consumption is read from (via its device)
     and the consumed bytes for the current period. The byte value
     itself comes from the period/rollup tables the NfSen collection
-    feeds (mock data in the demo — never presented as a live NfSen
-    reading); this wires the resolution, the ServicesPage column is
+    feeds (no live NfSen reading is presented until a collector is
+    connected); this wires the resolution, the ServicesPage column is
     integration work owned elsewhere."""
     server, device = nfsen_server_for_service(svc)
     return {
@@ -968,7 +968,7 @@ def delete_device(dev, admin=None):
 
 
 # ---------------------------------------------------------------------------
-# Lifecycle (synchronous in this mock/lab backend; operation stored as
+# Lifecycle (synchronous in this backend; operation stored as
 # 'succeeded'). suspend/unsuspend/terminate reuse handle_whmcs_action.
 # ---------------------------------------------------------------------------
 
@@ -1196,7 +1196,7 @@ def change_package_service(svc, data, admin=None, shell_runner=None):
 
 
 def apply_policy_service(svc, data, admin=None):
-    """Sandbox/mock policy action: no real network execution. Records a
+    """Queued policy action: no real network execution. Records a
     pending TrafficActions row (and the operation) for later approval /
     execution by the Phase-3 command pipeline."""
     if svc.status == "terminated":
@@ -1224,7 +1224,7 @@ def apply_policy_service(svc, data, admin=None):
         service_id=svc, action=data["action"], status="pending",
         requested_by=admin,
     )
-    log_system("info", "api", "policy action requested (mock, not executed)", {
+    log_system("info", "api", "policy action requested (not executed)", {
         "service_id": int(svc.id), "action": data["action"],
         "traffic_action_id": int(action.id),
         "resolved_policy": resolved["name"] if resolved else None,
@@ -1963,13 +1963,13 @@ def export_report_data(report_type, date_from=None, date_to=None, scope=None):
 
 def export_report(report_type, fmt, date_from=None, date_to=None, scope=None):
     """CSV or JSON export (§3): xlsx/pdf stay out of scope for this
-    mock/lab backend and are rejected with 400. Returns
+    backend and are rejected with 400. Returns
     ``(content, row_count)`` where content is the CSV text for csv, or the
     row list (JSON-serialisable) for json."""
     if fmt not in ("csv", "json"):
         raise ServicesError(
             "unsupported format: %s (only csv and json are supported in "
-            "this mock/lab backend; xlsx/pdf are out of scope)" % fmt, 400)
+            "this backend; xlsx/pdf are out of scope)" % fmt, 400)
     headers, rows = export_report_data(report_type, date_from, date_to, scope)
     if fmt == "json":
         return rows, len(rows)
@@ -1988,7 +1988,7 @@ def nfsen_health(source):
         "source_id": uuid_str(source.uuid),
         "status": "active" if source.is_active else "inactive",
         "last_collected_at": last.collected_at if last else None,
-        # Mock/lab data is sparse; gap detection over real nfcapd files is
+        # Stored usage rows are sparse; gap detection over real nfcapd files is
         # out of scope, so no gap windows are reported.
         "gap_windows": [],
     }
@@ -2259,10 +2259,11 @@ def test_nfsen_source_pull(source, now=None, ssh=None, shell_runner=None):
 #
 # Honesty rules (this module never fakes a live read):
 # * The puller is driven by an injectable SSH executor. The default
-#   executor needs paramiko, which is NOT installed in this backend,
-#   so it raises a clear error instead of pretending to connect.
-#   Until a real NfSen server is connected, the demo keeps showing
-#   mock numbers clearly marked as mock.
+#   executor runs real SSH via paramiko (installed — see
+#   backend/requirements.txt); when the library is missing it raises
+#   a clear error instead of pretending to connect. Until a real
+#   NfSen server is connected, no usage numbers are presented as
+#   live readings.
 # * Prerequisite checks run first (nfcapd files exist, ifIndex
 #   known, clocks in sync, NetFlow export configured, SSH
 #   credentials stored). Any error-level failure aborts the pull
@@ -2288,10 +2289,10 @@ def test_nfsen_source_pull(source, now=None, ssh=None, shell_runner=None):
 # Beat wiring (NOT in this file — core/tasks.py + services_round3.py
 # belong to the coordinator): the existing beat task
 # core.tasks.nfsen_pull calls services_round3.run_nfsen_pull_if_due,
-# which today runs the MOCK cycle (mock_increment_for). To switch the
-# periodic pull to this engine, have run_nfsen_pull_if_due call
-# pull_nfsen_for_all_services() here (same return shape: per-service
-# reports) and keep the mock cycle for demo mode only.
+# which skips the pull until a real NfSen server is configured. To
+# switch the periodic pull to this engine, have run_nfsen_pull_if_due
+# call pull_nfsen_for_all_services() here (same return shape:
+# per-service reports).
 # ---------------------------------------------------------------------------
 
 class NfsenPullError(Exception):
@@ -2415,11 +2416,12 @@ def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
     Flows whose IPs match neither range are classified by interface
     instead (outif in the service's ifIndexes is bytes_in, inif is
     bytes_out); flows classifiable neither way are unparseable.
-    ``sampling_rate`` multiplies the captured bytes (sampled NetFlow
-    reports 1-in-N flows; true volume is captured x sampling_rate).
+    ``sampling_rate`` multiplies the captured bytes (NetFlow with
+    sampling enabled reports 1-in-N flows; true volume is captured
+    x sampling_rate).
 
     Returns {"buckets": {bucket_start: {"bytes_in", "bytes_out"}},
-    "flows": n, "unparseable": n, "unparseable_samples": [...]}.
+    "flows": n, "unparseable": n, "unparseable_examples": [...]}.
     The parser accepts nfdump 1.6/1.7 JSON field spellings (bytes /
     in_bytes+out_bytes, first / ts / first_seen, srcip/src_ip/
     src4_addr/src6_addr, inif/input/input_snmp). A lone in_bytes is
@@ -2466,7 +2468,7 @@ def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
     buckets = {}
     flows = 0
     unparseable = 0
-    samples = []
+    examples = []
     try:
         sampling = int(sampling_rate or 1)
     except (TypeError, ValueError):
@@ -2495,8 +2497,8 @@ def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
                 raw_bytes = (in_b or 0, out_b or 0)
         if start is None or raw_bytes is None:
             unparseable += 1
-            if len(samples) < 3:
-                samples.append(str(record)[:200])
+            if len(examples) < 3:
+                examples.append(str(record)[:200])
             continue
         src = (record.get("srcip") or record.get("src_ip")
                or record.get("src4_addr") or record.get("src6_addr"))
@@ -2522,8 +2524,8 @@ def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
                 direction = None
         if direction is None:
             unparseable += 1
-            if len(samples) < 3:
-                samples.append(str(record)[:200])
+            if len(examples) < 3:
+                examples.append(str(record)[:200])
             continue
         if isinstance(raw_bytes, (tuple, list)):
             # Biflow: in_bytes is the forward (src->dst) volume,
@@ -2550,7 +2552,7 @@ def parse_nfdump_json(text, ip_ranges, sampling_rate=1):
         row["bytes_out"] += bytes_out * sampling
         flows += 1
     return {"buckets": buckets, "flows": flows,
-            "unparseable": unparseable, "unparseable_samples": samples}
+            "unparseable": unparseable, "unparseable_examples": examples}
 
 
 def run_ssh_command(host, port, username, password, command, timeout=NFDUMP_SSH_COMMAND_TIMEOUT):
@@ -3154,8 +3156,8 @@ def pull_nfsen_for_service(svc, ssh=None, now=None, shell_runner=None):
         report["error"] = (
             "nfdump returned %d records but none could be parsed %s" % (
                 parsed["unparseable"],
-                ("(e.g. %s)" % parsed["unparseable_samples"][0])
-                if parsed["unparseable_samples"] else ""))
+                ("(e.g. %s)" % parsed["unparseable_examples"][0])
+                if parsed["unparseable_examples"] else ""))
         return report
     if parsed["unparseable"]:
         report["warnings"].append(

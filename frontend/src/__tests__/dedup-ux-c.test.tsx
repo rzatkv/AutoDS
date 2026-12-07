@@ -2,29 +2,29 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { apiDelete, apiPost, apiPut } from '../api'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 // Spy on the write calls (the read path stays real: useLiveData reads
-// mockGet directly, so list data comes from the mock fallback shapes).
+// cannedGet directly, so list data comes from the mock fallback shapes).
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>()
   return {
     ...actual,
-    apiPost: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
-    apiPut: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
-    apiDelete: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
+    apiPost: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
+    apiPut: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
+    apiDelete: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
   }
 })
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   vi.clearAllMocks()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }))
 })
 
 function renderAuthed(route: string) {

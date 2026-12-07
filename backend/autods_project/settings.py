@@ -21,15 +21,6 @@ if _WHMCS_DIR.exists() and str(_WHMCS_DIR) not in _sys.path:
 
 DEBUG = os.environ.get("AUTODS_DEBUG", "0") == "1"
 
-# Demo mode: OFF by default in every environment. Only the gh-pages demo
-# (and explicit local demo runs) enable it. When OFF, the backend never
-# fabricates usage / traffic / notification data for unconfigured
-# integrations — endpoints return empty lists or an honest "not
-# configured" instead of mock rows. A fresh production install must be
-# raw/empty, never demo data.
-
-DEMO_MODE = os.environ.get("AUTODS_DEMO_MODE", "0") == "1"
-
 SECRET_KEY = os.environ.get("AUTODS_SECRET_KEY") or ("insecure-debug-only-key" if DEBUG else "")
 if not SECRET_KEY:
     raise ImproperlyConfigured("AUTODS_SECRET_KEY must be set when AUTODS_DEBUG is not 1")

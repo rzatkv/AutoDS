@@ -3,10 +3,10 @@ import { Check, Copy } from 'lucide-react'
 import { useApp } from '../context'
 import { t } from '../i18n'
 
-/** Copy a value (code sample, webhook URL, secret) with "Copied"
+/** Copy a value (code example, webhook URL, secret) with "Copied"
  * feedback — LMP's CopyButton pattern (clipboard + textarea
  * fallback, 2 s feedback), adapted to AutoDS's i18n. Every docs
- * sample renders one of these. */
+ * example renders one of these. */
 export function CopyButton({ text, label }: { text: string; label?: string }) {
   const { lang } = useApp()
   const [copied, setCopied] = useState(false)

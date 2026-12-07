@@ -3,9 +3,8 @@ router profiles, customers (read-only), identifier-only create.
 
 No function in this module opens SSH, HTTP, or any real network connection
 except ``send_email`` (SMTP to the admin-configured host) and the Django
-SMTP backend it builds at runtime. Demo/mock behaviour is unchanged:
-when SMTP is not configured, reset links keep the demo surfacing and
-notifications stay Mock.
+SMTP backend it builds at runtime. When SMTP is not configured, reset
+links have no delivery path and notifications stay pending.
 """
 import ipaddress
 import re
@@ -49,7 +48,7 @@ from core.services_services import (
 )
 
 CHANNEL_TYPES = ("email", "sms", "telegram", "webhook")
-DEMO_PANEL_URL = "https://rzatkv.github.io/AutoDS/"
+DEFAULT_PANEL_URL = "https://rzatkv.github.io/AutoDS/"
 
 # Built-in panel display name (round 3, 2026-12-01): the product's display
 # name is «سامانه پایش ترافیک AutoDS» in Persian and "AutoDS Traffic
@@ -385,7 +384,7 @@ GENERAL_SETTINGS_DEFAULTS = {
 
 def get_general_settings():
     """General tab values (GET /settings); missing keys fall back to the
-    demo defaults the frontend mock has always shown."""
+    defaults the frontend has always shown."""
     row = Settings.objects.filter(setting_key=GENERAL_SETTINGS_KEY).first()
     stored = row.value_json if row and isinstance(row.value_json, dict) else {}
     return {
@@ -420,7 +419,7 @@ def panel_base_url(request=None):
     if request is not None:
         scheme = "https" if request.is_secure() else "http"
         return "%s://%s" % (scheme, request.get_host())
-    return DEMO_PANEL_URL.rstrip("/")
+    return DEFAULT_PANEL_URL.rstrip("/")
 
 
 def build_reset_link(request, token):
@@ -1135,7 +1134,7 @@ def customer_out(customer, with_services=False):
             )
             group = group_for_service(service)
             # The group NAME string (the panel renders it in a table cell
-            # and the demo mock returns the name, not an object).
+            # and returns the name, not an object).
             item["service_group"] = group.name if group else None
             rows.append(item)
         row["services"] = rows
@@ -1166,8 +1165,8 @@ def nfsen_source_out(obj):
     row for this source (the last time NfSen data actually arrived),
     else None. `last_pull_derived` says which one it is, so the UI
     never presents a derived time as a puller heartbeat. There is no
-    real nfdump/nfcapd read path here: the demo's traffic numbers are
-    mock, and the page labels them as such."""
+    real nfdump/nfcapd read path here: traffic numbers come only from
+    stored usage rows, and the page labels them as such."""
     from core.models_generated import TrafficRawUsage
 
     last_pull = getattr(obj, "last_pull_at", None)

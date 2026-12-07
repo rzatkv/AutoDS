@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { resetMockTwoFa } from '../mockData'
-import { DEMO_EMAIL, DEMO_PASSWORD } from '../components/LoginPage'
+import { resetCannedTwoFa } from '../cannedData'
+import { CANNED_LOGIN_EMAIL, cannedPassword } from '../cannedData'
 import { solveLoginCaptcha } from './login-helpers'
 
 // Live layer: stubbed like frontend.test.tsx — the real hook polls
@@ -17,11 +17,11 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  resetMockTwoFa()
+  resetCannedTwoFa()
 })
 
 function renderDemo(route: string) {
-  vi.stubEnv('VITE_DEMO_MODE', 'true')
+  vi.stubEnv('VITE_CANNED_DATA', '')
   window.location.hash = '#/' + route
   return render(<App />)
 }
@@ -98,7 +98,7 @@ describe('profile 2FA setup (demo)', () => {
   it('disable needs password + code and flips the status back', async () => {
     await loginDemo()
     await enableTwoFaDemo()
-    fireEvent.change(screen.getByTestId('twofa-disable-password'), { target: { value: DEMO_PASSWORD } })
+    fireEvent.change(screen.getByTestId('twofa-disable-password'), { target: { value: cannedPassword() } })
     fireEvent.change(screen.getByTestId('twofa-disable-code'), { target: { value: '123456' } })
     fireEvent.click(screen.getByTestId('twofa-disable-submit'))
     await waitFor(() => expect(screen.getByTestId('twofa-section')).toHaveTextContent('غیرفعال'))
@@ -123,7 +123,7 @@ describe('login second step (demo, 2FA on)', () => {
     // Back to the login page (same render; the login route always
     // shows the form even while authenticated).
     goTo('login')
-    await waitFor(() => expect(screen.getByTestId('login-username')).toHaveValue(DEMO_EMAIL))
+    await waitFor(() => expect(screen.getByTestId('login-username')).toHaveValue(CANNED_LOGIN_EMAIL))
     await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('login-2fa-step')).toBeInTheDocument())
@@ -145,7 +145,7 @@ describe('login second step (demo, 2FA on)', () => {
     expect(firstCode).toMatch(/^\d{10}$/)
     fireEvent.click(screen.getByTestId('twofa-codes-saved'))
     goTo('login')
-    await waitFor(() => expect(screen.getByTestId('login-username')).toHaveValue(DEMO_EMAIL))
+    await waitFor(() => expect(screen.getByTestId('login-username')).toHaveValue(CANNED_LOGIN_EMAIL))
     await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('login-2fa-step')).toBeInTheDocument())

@@ -5,7 +5,7 @@
 // @api_view / @require_http_methods decorators (every row must match
 // a real route; the ApiDocs page uses the live OpenAPI spec
 // (GET /api/v1/openapi.json) when it is reachable and falls back to
-// this snapshot in demo mode). Update this file whenever a route is
+// this snapshot in canned-data mode). Update this file whenever a route is
 // added, removed or changes method, and re-verify the same way.
 // WHMCS lifecycle actions (create/suspend/terminate/change-package/
 // renew/reset-quota/sync) are POST by convention (their views live

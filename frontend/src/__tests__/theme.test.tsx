@@ -314,7 +314,7 @@ describe('server-side theme sync (§17)', () => {
   })
 
   function realMode() {
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
     vi.stubGlobal('fetch', fetchMock)
     window.localStorage.setItem('autods.token', 'test-token')
   }

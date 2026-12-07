@@ -28,7 +28,7 @@ function rateLimited(retryAfter: string | null, detail?: string) {
 
 describe('apiGet in-flight dedupe', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
   })
 
   afterEach(() => {
@@ -66,7 +66,7 @@ describe('apiGet in-flight dedupe', () => {
 
 describe('api 429 retry-after', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
   })
 
   afterEach(() => {

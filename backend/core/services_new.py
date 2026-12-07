@@ -3,7 +3,7 @@
 Covers: sent-notification log (§4), shell-template lookup (§9), roles
 CRUD + permission gating (§11), integration settings (§12: Telegram, SMS,
 webhooks, social login, captcha), stored languages (§13), per-admin theme
-preferences (§17) and connected accounts (§18, mock-backed).
+preferences (§17) and connected accounts (§18, locally stored).
 
 Secrets: every §12 secret is AES-256-GCM encrypted at rest (core.crypto)
 and is NEVER returned by a ``*_out`` function — only a ``*_configured``
@@ -112,7 +112,7 @@ def record_notification_delivery(service, channel, title="", status="sent"):
     """Persist one actually-sent notification for the §4 sent-log.
 
     Called by the dispatch path (phase6_services.dispatch_notifications
-    records Mock/SMTP deliveries through this helper). ``customer`` is the
+    records SMTP deliveries through this helper). ``customer`` is the
     service's owner at send time."""
     if channel not in ("email", "sms"):
         raise ServicesError("channel must be email or sms", 400)
@@ -543,10 +543,10 @@ def update_widget_settings(data, admin=None):
 
 
 def captcha_required():
-    """Whether login must show a captcha. Default OFF (demo stays
-    frictionless). NOT wired into the login view in this round — the
-    settings are stored and reported here; enforcement is a follow-up
-    once a verifier exists for the chosen provider."""
+    """Whether login must show a captcha. Default OFF. NOT wired into
+    the login view in this round — the settings are stored and
+    reported here; enforcement is a follow-up once a verifier exists
+    for the chosen provider."""
     cfg = _singleton(CaptchaSettings)
     return bool(cfg.enabled) and cfg.provider != "off"
 
@@ -687,7 +687,7 @@ def update_preferences(admin, data):
 
 
 # ---------------------------------------------------------------------------
-# §18 — connected accounts (mock-backed)
+# §18 — connected accounts (locally stored)
 # ---------------------------------------------------------------------------
 
 def connected_accounts_out(admin):

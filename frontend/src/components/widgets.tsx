@@ -5,10 +5,10 @@ import { formatBytes, formatDateInSystem, t, type TranslationKey } from '../i18n
 import { useApp } from '../context'
 import { apiPut } from '../api'
 import {
-  DEFAULT_DASHBOARD_ORDER, DASHBOARD_PW_MAX, DASHBOARD_PW_MIN, serviceStatusGroup,
-  type DashboardLayout, type DashboardWidgetId, type ServiceItem, type UsageSummary,
-} from '../mockData'
-import { type Alert } from '../mockData'
+  DEFAULT_DASHBOARD_ORDER, DASHBOARD_PW_MAX, DASHBOARD_PW_MIN,
+  type DashboardLayout, type DashboardWidgetId,
+} from '../dashboardLayout'
+import { serviceStatusGroup, type Alert, type ServiceItem, type UsageSummary } from '../domain'
 import { Chart } from './Chart'
 import { AlertDetailModal } from './Modal'
 // Live layer (src/live): useLiveData(path) returns
@@ -30,7 +30,7 @@ export function useLiveQuery<T>(path: string, fallback: T) {
   }
   const resolved = (data as T | undefined | null) ?? fallback
   // Real-backend list endpoints return the paginated envelope
-  // {data: [...], next_cursor} while the mock contract is {<name>: [...]}.
+  // {data: [...], next_cursor} while the canned contract is {<name>: [...]}.
   // Adapt the envelope into the fallback's single list key, so consumers
   // never see `undefined` (GlobalSearch / ServicesPage crashed on it the
   // first time the real backend returned 200 with the envelope shape).

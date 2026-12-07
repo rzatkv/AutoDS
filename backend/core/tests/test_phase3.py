@@ -1,4 +1,4 @@
-"""Phase 3 tests — NfSen sources, templates, policies, queue, logs, mock only.
+"""Phase 3 tests — NfSen sources, templates, policies, queue, logs.
 
 No test opens SSH, contacts NfSen, or touches a real device or WHMCS install.
 """
@@ -84,7 +84,7 @@ import django
 
 django.setup()
 
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase
 from core.rate_limit import reset_rate_limits
 from django.utils import timezone
 
@@ -344,14 +344,14 @@ class NfsenSourceTests(BasePhase3):
         )
         self.assertEqual(response.status_code, 200, response.content)
 
-    def test_source_status_and_history_are_mock_only(self):
+    def test_source_status_and_history_are_local_only(self):
         response = Client().get(
             "/api/v1/nfsen-sources/%d" % self.source.id, **self.headers()
         )
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()
         self.assertTrue(body["real_nfsen_contacted"] is False)
-        self.assertEqual(body["status"]["monitoring"], "mock_only")
+        self.assertEqual(body["status"]["monitoring"], "none")
         self.assertIsInstance(body["history"], list)
 
     def test_disable_blocked_by_active_service(self):
@@ -733,17 +733,6 @@ class QueueTests(BasePhase3):
             aggregate_type="command_execution"
         ).count(), 1)
 
-    @override_settings(DEMO_MODE=True)
-    def test_dispatch_dry_run_and_success(self):
-        body = self.execute("P3_DISPATCH")
-        processed, recovered = dispatch_due()
-        self.assertEqual(len(processed), 1)
-        event = queue_get(body["event_id"])
-        self.assertEqual(queue_status(event), "success")
-        self.assertEqual(CommandExecutions.objects.get(
-            id=body["execution_id"]).status, "succeeded")
-
-    @override_settings(DEMO_MODE=True)
     def test_retry_after_failure(self):
         body = self.execute("P3_RETRY")
         event = queue_get(body["event_id"])
@@ -756,10 +745,11 @@ class QueueTests(BasePhase3):
         )
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(queue_status(queue_get(event.id)), "pending")
+        # No real device transport is configured, so dispatch leaves
+        # the retried event pending instead of marking it succeeded.
         dispatch_due()
-        self.assertEqual(queue_status(queue_get(event.id)), "success")
+        self.assertEqual(queue_status(queue_get(event.id)), "pending")
 
-    @override_settings(DEMO_MODE=True)
     def test_dead_after_six_failures(self):
         body = self.execute("P3_DEAD")
         event = queue_get(body["event_id"])
@@ -774,7 +764,6 @@ class QueueTests(BasePhase3):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(queue_status(queue_get(event.id)), "pending")
 
-    @override_settings(DEMO_MODE=True)
     def test_crash_recovery_of_stale_lease(self):
         body = self.execute("P3_CRASH")
         event = queue_get(body["event_id"])
@@ -783,19 +772,20 @@ class QueueTests(BasePhase3):
         event.save(update_fields=["status", "lease_until"])
         processed, recovered = dispatch_due()
         self.assertEqual(len(recovered), 1)
-        self.assertEqual(len(processed), 1)
-        self.assertEqual(queue_status(queue_get(event.id)), "success")
+        # The lease is recovered to pending; with no real device
+        # transport configured dispatch processes nothing.
+        self.assertEqual(len(processed), 0)
+        self.assertEqual(queue_status(queue_get(event.id)), "pending")
 
-    @override_settings(DEMO_MODE=True)
-    def test_status_filter_and_no_duplicate_dispatch(self):
+    def test_no_duplicate_dispatch(self):
         self.execute("P3_FILTER")
         dispatch_due()
         dispatch_due()
-        self.assertEqual(len(queue_list("success")), 1)
-        self.assertEqual(len(queue_list("pending")), 0)
+        self.assertEqual(len(queue_list("success")), 0)
+        self.assertEqual(len(queue_list("pending")), 1)
 
     def test_dispatch_skipped_in_production(self):
-        # DEMO_MODE off (the default): the mock executor must never
+        # No real device transport is configured: dispatch must never
         # mark a sandbox execution "succeeded" (user, 2026-12-07).
         body = self.execute("P3_PROD")
         processed, _recovered = dispatch_due()

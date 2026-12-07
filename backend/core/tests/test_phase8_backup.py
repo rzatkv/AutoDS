@@ -246,13 +246,13 @@ class BackupTests(TestCase):
         self.assertGreaterEqual(logs.count(), 1)
         self.assertFalse(logs.first().context["real_remote_upload"])
 
-    def test_scheduled_failure_creates_mock_alert(self):
+    def test_scheduled_failure_creates_local_alert(self):
         with patch("core.backup.create_db_backup", side_effect=RuntimeError("mock failure")):
             with self.assertRaises(RuntimeError):
                 scheduled_backup("lab", self.dir, self.key)
         alerts = Notifications.objects.filter(type="backup_failure")
         self.assertGreaterEqual(alerts.count(), 1)
-        logs = SystemLogs.objects.filter(message__contains="MOCK backup alert")
+        logs = SystemLogs.objects.filter(message__contains="backup failure recorded")
         self.assertGreaterEqual(logs.count(), 1)
         self.assertFalse(logs.first().context["real_delivery"])
 

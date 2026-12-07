@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound, resolveMockTrafficBasis } from '../mockData'
-import { resetLiveMock } from '../live/liveMock'
+import { cannedGet, resetCannedRound, resolveCannedTrafficBasis } from '../cannedData'
+import { resetLiveCanned } from '../cannedData'
 
 // Round 3, worker B — traffic basis cascade + remaining traffic
 // (user, 2026-12-01): basis controls at service / customer /
@@ -13,8 +13,8 @@ import { resetLiveMock } from '../live/liveMock'
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
-  resetLiveMock()
+  resetCannedRound()
+  resetLiveCanned()
 })
 
 function renderRoute(route: string) {
@@ -45,7 +45,7 @@ type ServiceRow = {
 }
 
 function servicesFromMock(): ServiceRow[] {
-  return (mockGet('/services') as { services: ServiceRow[] }).services
+  return (cannedGet('/services') as { services: ServiceRow[] }).services
 }
 
 describe('round 3 worker B: traffic basis cascade in the mock', () => {
@@ -61,7 +61,7 @@ describe('round 3 worker B: traffic basis cascade in the mock', () => {
     // svc4 inherit_group but in NO group -> the default (both).
     expect(byId.get(4)?.traffic_basis).toMatchObject({ basis: 'both', resolved_from: 'default' })
     // Inherit-from-group WITH membership: service 1 is in گروه الف ('upload').
-    expect(resolveMockTrafficBasis({
+    expect(resolveCannedTrafficBasis({
       id: 1, public_id: 'ADS-SRV-2026-000001', status: 'active', package: 'DS-PRO-256',
       monthly_quota_bytes: 1, quota_direction: 'inherit_group',
     })).toMatchObject({ basis: 'upload', resolved_from: 'service_group' })
@@ -143,7 +143,7 @@ describe('round 3 worker B: traffic basis cascade in the UI', () => {
     fireEvent.change(screen.getByTestId('customer-form-basis'), { target: { value: 'upload' } })
     fireEvent.click(screen.getByTestId('customer-form-submit'))
     await waitFor(() => expect(screen.getByTestId('customer-basis-1')).toHaveTextContent('آپلود'))
-    const customers = (mockGet('/customers') as { customers: Array<{ id: number; traffic_basis?: string }> }).customers
+    const customers = (cannedGet('/customers') as { customers: Array<{ id: number; traffic_basis?: string }> }).customers
     expect(customers.find((c) => c.id === 1)?.traffic_basis).toBe('upload')
   })
 
@@ -157,7 +157,7 @@ describe('round 3 worker B: traffic basis cascade in the UI', () => {
     fireEvent.change(screen.getByTestId('group-edit-basis'), { target: { value: 'download' } })
     fireEvent.click(screen.getByTestId('group-edit-submit'))
     await waitFor(() => expect(screen.getByTestId('group-updated')).toBeInTheDocument())
-    const groups = (mockGet('/service-groups') as { groups: Array<{ id: number; traffic_basis?: string }> }).groups
+    const groups = (cannedGet('/service-groups') as { groups: Array<{ id: number; traffic_basis?: string }> }).groups
     expect(groups.find((g) => g.id === 1)?.traffic_basis).toBe('download')
   })
 
@@ -169,14 +169,14 @@ describe('round 3 worker B: traffic basis cascade in the UI', () => {
     fireEvent.change(screen.getByTestId('customer-group-basis'), { target: { value: 'upload' } })
     fireEvent.click(screen.getByTestId('customer-group-submit'))
     await waitFor(() => expect(screen.getByTestId('customer-group-basis-1')).toHaveTextContent('آپلود'))
-    const groups = (mockGet('/customer-groups') as { groups: Array<{ id: number; traffic_basis?: string }> }).groups
+    const groups = (cannedGet('/customer-groups') as { groups: Array<{ id: number; traffic_basis?: string }> }).groups
     expect(groups.find((g) => g.id === 1)?.traffic_basis).toBe('upload')
   })
 
   it('settings sync tab changes the system default basis and the cascade follows', async () => {
     // An earlier test in this file set svc5's basis explicitly; put it
     // back on the system default so this test sees the default resolve.
-    mockGet('/services/5', { quota_direction: null })
+    cannedGet('/services/5', { quota_direction: null })
     expect(servicesFromMock().find((s) => s.id === 5)?.quota_direction).toBeNull()
     window.localStorage.setItem('autods.token', 'test-token')
     window.location.hash = '#/settings?tab=sync'
@@ -186,7 +186,7 @@ describe('round 3 worker B: traffic basis cascade in the UI', () => {
     fireEvent.change(screen.getByTestId('default-traffic-basis'), { target: { value: 'download' } })
     fireEvent.click(screen.getByTestId('default-traffic-basis-save'))
     await waitFor(() => expect(screen.getByTestId('default-traffic-basis-saved')).toBeInTheDocument())
-    expect((mockGet('/settings/default-traffic-basis') as { default_traffic_basis: string }).default_traffic_basis)
+    expect((cannedGet('/settings/default-traffic-basis') as { default_traffic_basis: string }).default_traffic_basis)
       .toBe('download')
     // svc5 has no explicit basis: it now resolves from the new default.
     const svc5 = servicesFromMock().find((s) => s.id === 5)

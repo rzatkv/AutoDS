@@ -20,7 +20,7 @@ INSERT INTO service_profiles (name,default_quota_bytes,default_action)
  VALUES ('DS-PRO-100',10995116277760,'none'), ('DS-BASIC-50',5497558138880,'none');
 
 INSERT INTO devices (uuid,name,mgmt_ip,mgmt_port,device_type)
- VALUES (UNHEX(REPLACE(UUID(),'-','')),'mock-r1',INET6_ATON('10.200.0.5'),22,'cisco_ios');
+ VALUES (UNHEX(REPLACE(UUID(),'-','')),'lab-r1',INET6_ATON('10.200.0.5'),22,'cisco_ios');
 
 -- Customers. customer_type drives which profile row must exist.
 -- 1) individual, complete

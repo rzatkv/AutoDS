@@ -1,14 +1,12 @@
 """Phase 3 services: NfSen sources, command templates, policies, command queue.
 
 No function in this module opens SSH, HTTP, or any real network connection.
-Only the isolated autods_dev / autods_test databases and Docker mocks are used.
+Only the isolated autods_dev / autods_test databases are used.
 """
 import hashlib
 import uuid
 from datetime import timedelta
 
-from django.conf import settings
-from django.db import transaction
 from django.utils import timezone
 
 from core.models_generated import (
@@ -159,7 +157,7 @@ def nfsen_toggle(obj, is_active, admin=None):
 
 
 def nfsen_status(obj):
-    """Mock-only status: no NfSen/nfdump connection is ever opened."""
+    """Local-only status: no NfSen/nfdump connection is ever opened."""
     return {
         "id": obj.id,
         "name": obj.name,
@@ -167,7 +165,7 @@ def nfsen_status(obj):
         "status": "enabled" if obj.is_active else "disabled",
         "flow_version": obj.flow_version,
         "collector": obj.collector_host + ":" + str(obj.collector_port),
-        "monitoring": "mock_only",
+        "monitoring": "none",
         "real_nfsen_contacted": False,
     }
 
@@ -834,67 +832,18 @@ def recover_expired_leases(now=None):
 
 
 def dispatch_due(limit=20):
-    """Process due events with a MOCK executor. No device/network I/O.
-
-    DEMO MODE ONLY: in production the mock executor must never mark a
-    sandbox execution "succeeded" without contacting any device (user,
-    2026-12-07 — demo data on the live site). Due events stay pending;
-    the real path is template_execute(real=True) over SSH.
+    """Process due events. No real device transport is configured in this
+    round, so due events stay pending — nothing is ever marked
+    "succeeded" without contacting a device (user, 2026-12-07). The
+    real path is template_execute(real=True) over SSH. Only expired
+    leases are recovered here.
     """
     recovered = recover_expired_leases()
-    if not settings.DEMO_MODE:
-        log_system(
-            "info", "worker",
-            "command dispatch skipped (no real device transport configured)",
-            {"source": "unconfigured"})
-        return [], recovered
-    now = _now()
-    due = list(OutboxEvents.objects.filter(
-        aggregate_type="command_execution", status="pending",
-        next_attempt_at__lte=now,
-    ).order_by("id")[:limit])
-    processed = []
-    for event in due:
-        with transaction.atomic():
-            event = OutboxEvents.objects.select_for_update().get(id=event.id)
-            if event.status != "pending":
-                continue
-            event.status = "running"
-            event.lease_until = now + timedelta(seconds=QUEUE_LEASE_SECONDS)
-            event.save(update_fields=["status", "lease_until"])
-            execution = CommandExecutions.objects.filter(
-                id=int(event.payload.get("execution_id"))
-            ).first()
-            if execution is None:
-                queue_fail(event, "linked execution not found")
-                processed.append(event)
-                continue
-            if execution.status not in ("succeeded", "no_change"):
-                execution.status = "succeeded"
-                execution.started_at = now
-                execution.finished_at = _now()
-                execution.device_output = mask_secrets(
-                    "MOCK: simulated, no device contacted; commands=" +
-                    str(len(event.payload.get("commands", [])))
-                )
-                execution.sent_to_device = False
-                execution.save(update_fields=[
-                    "status", "started_at", "finished_at", "device_output",
-                    "sent_to_device",
-                ])
-                CommandExecutionLogs.objects.create(
-                    execution_id=execution, step="send", level="info",
-                    output=execution.device_output, created_at=_now(),
-                )
-            event.status = "sent"
-            event.sent_at = _now()
-            event.lease_until = None
-            event.save(update_fields=["status", "sent_at", "lease_until"])
-            _audit(None, "command.succeeded", "command_execution", execution.id)
-            log_system("info", "worker", "mock command completed (no device contacted)",
-                       {"execution_id": execution.id, "event_id": event.id})
-            processed.append(event)
-    return processed, recovered
+    log_system(
+        "info", "worker",
+        "command dispatch skipped (no real device transport configured)",
+        {"source": "unconfigured"})
+    return [], recovered
 
 
 def queue_fail(event, error):

@@ -10,7 +10,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
@@ -18,18 +18,18 @@ vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>()
   return {
     ...actual,
-    apiPost: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
-    apiPut: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
-    apiDelete: vi.fn(async () => ({ data: { status: 'ok' }, source: 'mock' as const })),
+    apiPost: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
+    apiPut: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
+    apiDelete: vi.fn(async () => ({ data: { status: 'ok' }, source: 'canned' as const })),
   }
 })
 
 beforeEach(() => {
   vi.clearAllMocks()
-  resetMockRound()
+  resetCannedRound()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }))
 })
 
 function renderAuthed(route: string) {
@@ -64,8 +64,8 @@ describe('animation settings are gone (user, 2026-12-07)', () => {
     expect(screen.queryByTestId('animation-settings-section')).toBeNull()
   })
 
-  it('no accent marks are slotted on render', async () => {
-    // Stale stored animation keys must not suppress the marks.
+  it('no accent marks are slotted on render — the marks system is removed', async () => {
+    // Stale stored animation keys must not resurrect the marks.
     window.localStorage.setItem('autods.animation.parts', JSON.stringify({
       sway: false, clouds: false, particles: false, precipitation: false,
       aurora: false, celestial: false, accents: false, accentCycle: false,

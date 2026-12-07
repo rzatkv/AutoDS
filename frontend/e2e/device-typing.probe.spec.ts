@@ -47,7 +47,7 @@ async function seedSession(page: import('@playwright/test').Page) {
     window.localStorage.setItem('autods.token', 'probe-token')
     window.localStorage.setItem(
       'autods.user',
-      JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+      JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
     )
   })
 }

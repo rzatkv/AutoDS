@@ -1,4 +1,4 @@
-"""Phase 4 API views — mock usage collection, alerts, dashboard and reports."""
+"""Phase 4 API views — usage collection, alerts, dashboard and reports."""
 from django.http import HttpResponse
 from rest_framework.decorators import (
     api_view, authentication_classes, permission_classes,
@@ -154,7 +154,7 @@ def usage_notifications_view(request):
     return Response({
         "user": notifications_for(service, "user"),
         "admin": notifications_for(service, "admin"),
-        "delivery": "mock_only",
+        "delivery": "none",
     })
 
 

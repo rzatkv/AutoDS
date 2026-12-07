@@ -1,5 +1,4 @@
-import { apiGet, apiPut, getToken, isMockMode } from './api'
-import { isDemoMode } from './config'
+import { apiGet, apiPut, getToken, isCannedDataMode } from './api'
 
 /**
  * AutoDS theme system.
@@ -30,8 +29,8 @@ export type Theme = 'light' | 'dark' // resolved theme (legacy, context.tsx)
 export type ThemeMode = 'light' | 'dark' | 'auto'
 
 /** Per-admin theme preferences, stored server-side (GET/PUT
- * /users/me/preferences) in real mode. Demo mode stays localStorage-only
- * (§17: the demo has no backend to sync with). */
+ * /users/me/preferences) in real mode. Canned-data mode stays
+ * localStorage-only (§17: the canned build has no backend to sync with). */
 export interface ThemePreferences {
   theme_mode: ThemeMode
   theme_preset: string
@@ -422,9 +421,9 @@ function dispatchThemeChange(): void {
  * localStorage path itself works on one device (mode + preset + custom
  * survive logout, re-login and reload), so the gap is cross-device:
  * localStorage never leaves the device. Real mode therefore syncs the
- * theme per-admin to the backend (GET/PUT /users/me/preferences); demo mode stays
- * localStorage-only — the demo has no backend and the brief requires
- * demo changes to stay session-local.
+ * theme per-admin to the backend (GET/PUT /users/me/preferences); canned-data
+ * mode stays localStorage-only — the canned build has no backend and the
+ * brief requires canned-data changes to stay session-local.
  *
  * Ordering rules (do not "simplify" these — each one prevents a
  * clobber):
@@ -448,7 +447,7 @@ let lastSyncedSnapshot: string | null = null
 
 function serverSyncAllowed(): boolean {
   if (typeof window === 'undefined') return false
-  if (isDemoMode() || isMockMode()) return false
+  if (isCannedDataMode()) return false
   return getToken() !== null
 }
 
@@ -473,7 +472,7 @@ function validCustom(value: unknown): CustomTheme | null {
 
 /** Pull the admin's saved theme from the server and apply it. Returns
  * true when server prefs were applied, false when sync is unavailable
- * (demo/mock mode, no token) or the fetch failed — the local theme
+ * (canned-data mode, no token) or the fetch failed — the local theme
  * stays untouched in every false case. */
 export async function syncThemeFromServer(): Promise<boolean> {
   if (!serverSyncAllowed()) return false
@@ -492,7 +491,7 @@ export async function syncThemeFromServer(): Promise<boolean> {
 
 /** Push the current local theme to the server when it differs from the
  * last synced snapshot. Fire-and-forget; a failed push clears the
- * snapshot so the next change retries. No-op in demo/mock mode or
+ * snapshot so the next change retries. No-op in canned-data mode or
  * without a token. */
 export function syncThemeToServer(): void {
   if (!serverSyncAllowed()) return

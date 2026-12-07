@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { formatTime, isValidIsoDate, normalizeIsoDateInput } from '../i18n'
-import { resetMockRound, resetMockTwoFa } from '../mockData'
+import { resetCannedRound, resetCannedTwoFa } from '../cannedData'
 
 // Language-purity round 2 (user, 2026-12-02) — the 6 spots the live
 // check still found English in the Persian UI after round 1:
@@ -15,11 +15,11 @@ vi.mock('../live/useLiveData', () => import('./live-stub'))
 vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,FAKEQR' } }))
 
 beforeEach(() => {
-  resetMockRound()
-  resetMockTwoFa()
+  resetCannedRound()
+  resetCannedTwoFa()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }))
 })
 
 function renderLang(lang: 'fa' | 'en', route: string) {

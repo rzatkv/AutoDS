@@ -43,13 +43,13 @@ function codeLabel(value: string, labels: Record<string, TranslationKey>, lang: 
   return key ? t(lang, key) : value
 }
 
-/** Normalize one activity row: the demo mock returns
+/** Normalize one activity row: the canned layer returns
  * {type, user, action, target, time} while the real backend
  * (GET /activity-log) returns {data:[{type, actor_id, action,
  * object_type, object_id, message, created_at, ...}]} — accept both. */
 function normalizeActivity(row: Record<string, unknown>): ActivityItem {
   // Real system rows carry the level in `level`, not `action` (the
-  // mock puts the level in `action` already) — normalize to `action`
+  // the canned layer puts the level in `action` already) — normalize to `action`
   // so the level is shown and searchable in both modes.
   const action = String(row.action ?? row.level ?? '')
   const target = String(
@@ -68,7 +68,7 @@ function normalizeActivity(row: Record<string, unknown>): ActivityItem {
   }
 }
 
-/** The backend (and the demo mock) search English codes only — action
+/** The backend (and the canned layer) search English codes only — action
  * codes, object ids, messages, actor usernames. A term with any
  * non-ASCII letter (e.g. Persian) can never match server-side, so
  * sending it would return zero rows before any client-side filter
@@ -134,7 +134,7 @@ export function AuditLogPage() {
   // labels, user, target, formatted time — so a Persian term finds
   // what the fa UI shows. Latin terms are filtered server-side and
   // must NOT be re-filtered here: the server can match fields the
-  // page no longer sees (e.g. the mock localizes the target to
+  // page no longer sees (e.g. the canned layer localizes the target to
   // Persian, so a Latin target term like "Quota-80" would be dropped
   // even though the server correctly returned the row).
   const qNeedle = latinDigits(q.trim().toLowerCase())

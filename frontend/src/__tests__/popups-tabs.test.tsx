@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { resetMockPassword, resetMockTwoFa } from '../mockData'
-import { DEMO_PASSWORD } from '../components/LoginPage'
+import { resetCannedPassword, resetCannedTwoFa } from '../cannedData'
+import { cannedPassword } from '../cannedData'
 import { t } from '../i18n'
 
 // Popups + Settings-tabs round (user, 2026-11-30): change-password and
@@ -22,8 +22,8 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  resetMockTwoFa()
-  resetMockPassword()
+  resetCannedTwoFa()
+  resetCannedPassword()
   window.localStorage.clear()
 })
 
@@ -49,7 +49,7 @@ function goTo(route: string) {
 }
 
 async function loginDemo() {
-  vi.stubEnv('VITE_DEMO_MODE', 'true')
+  vi.stubEnv('VITE_CANNED_DATA', '')
   window.location.hash = '#/login'
   render(<App />)
   fireEvent.click(screen.getByTestId('login-submit'))
@@ -72,7 +72,7 @@ describe('change-password popup', () => {
     expect(screen.queryByTestId('change-current')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('change-password-open'))
     await waitFor(() => expect(screen.getByTestId('change-password-modal')).toBeInTheDocument())
-    fireEvent.change(screen.getByTestId('change-current'), { target: { value: DEMO_PASSWORD } })
+    fireEvent.change(screen.getByTestId('change-current'), { target: { value: cannedPassword() } })
     fireEvent.change(screen.getByTestId('change-new'), { target: { value: 'NewPassword123' } })
     fireEvent.change(screen.getByTestId('change-confirm'), { target: { value: 'NewPassword123' } })
     fireEvent.click(screen.getByTestId('change-submit'))

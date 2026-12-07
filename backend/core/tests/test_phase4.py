@@ -407,16 +407,16 @@ class AlertTests(BasePhase4):
         body = response.json()
         self.assertGreaterEqual(len(body["user"]), 1)
         self.assertGreaterEqual(len(body["admin"]), 1)
-        self.assertEqual(body["delivery"], "mock_only")
-        self.assertTrue(all(r["channel"] == "mock" for r in body["user"]))
+        self.assertEqual(body["delivery"], "none")
+        self.assertTrue(all(r["channel"] == "none" for r in body["user"]))
 
-    def test_mock_delivery_logged_without_real_channel(self):
+    def test_alert_logged_without_real_channel(self):
         self.collect(600)
         logs = SystemLogs.objects.filter(component="notifier")
         self.assertGreaterEqual(logs.count(), 1)
         log = logs.first()
         self.assertIn("no email/SMS sent", log.message)
-        self.assertEqual(log.context["channel"], "mock")
+        self.assertEqual(log.context["channel"], "none")
 
     def test_alert_audit_written(self):
         self.collect(600)

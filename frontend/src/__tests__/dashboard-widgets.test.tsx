@@ -1,22 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, normalizeDashboardLayout, resetMockRound, resetMockWidgetsRound } from '../mockData'
+import { normalizeDashboardLayout } from '../dashboardLayout'
+import { cannedGet, resetCannedRound, resetCannedWidgetsRound } from '../cannedData'
 
 // Dashboard widget collapse / reorder / resize (round 3 item 6,
 // user 2026-12-01): pointer-based drag + resize, persisted per admin
 // through the demo mock (GET/PUT /dashboard/layout) and localStorage,
 // surviving a remount. The API is NOT mocked here — persist() must
-// really write through mockGet, or the round-trip proves nothing.
+// really write through cannedGet, or the round-trip proves nothing.
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
-  resetMockWidgetsRound()
+  resetCannedRound()
+  resetCannedWidgetsRound()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }))
 })
 
 function renderAuthed(route: string) {
@@ -78,7 +79,7 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     // drops it, so a stale collapsed state self-heals to expanded on
     // the next load (live defect 2026-12-02: the widget showed an
     // empty card reading «باز کردن ویجت» on fresh loads).
-    expect(mockGet('/dashboard/layout')).toMatchObject({ collapsed: {} })
+    expect(cannedGet('/dashboard/layout')).toMatchObject({ collapsed: {} })
     expect(JSON.parse(window.localStorage.getItem('autods.dashboard.layout') ?? '{}').collapsed)
       .toEqual({})
     unmount1()
@@ -89,7 +90,7 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     // Collapse persistence still works for other widgets.
     fireEvent.click(screen.getByTestId('widget-collapse-recent-customers'))
     expect(screen.getByTestId('widget-collapse-recent-customers')).toHaveAttribute('aria-expanded', 'false')
-    expect(mockGet('/dashboard/layout')).toMatchObject({ collapsed: { 'recent-customers': true } })
+    expect(cannedGet('/dashboard/layout')).toMatchObject({ collapsed: { 'recent-customers': true } })
     unmount2()
     await renderDashboard()
     expect(screen.getByTestId('widget-collapse-recent-customers')).toHaveAttribute('aria-expanded', 'false')
@@ -102,7 +103,7 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
       'widget-recent-customers', 'widget-high-usage', 'widget-active-devices',
       'widget-service-status', 'widget-last-packages', 'widget-hourly-traffic',
     ])
-    expect(mockGet('/dashboard/layout')).toMatchObject({
+    expect(cannedGet('/dashboard/layout')).toMatchObject({
       order: ['recent-customers', 'high-usage', 'active-devices', 'service-status', 'last-packages', 'hourly-traffic'],
     })
     unmount()
@@ -132,7 +133,7 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     // fill, so the span + grid now decide the rendered width and the
     // grid always reflows gaplessly.
     expect(screen.getByTestId('widget-service-status').style.width).toBe('')
-    expect(mockGet('/dashboard/layout')).toMatchObject({
+    expect(cannedGet('/dashboard/layout')).toMatchObject({
       sizes: { 'service-status': { w: 2, h: 350, pw: 500 } },
     })
     unmount()
@@ -155,18 +156,18 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     await waitFor(() => expect(screen.getByTestId('widget-service-status').style.height).toBe('340px'))
     expect(screen.getByTestId('widget-service-status').style.gridColumn).toBe('span 2')
     expect(screen.getByTestId('widget-service-status').style.width).toBe('')
-    expect(mockGet('/dashboard/layout')).toMatchObject({
+    expect(cannedGet('/dashboard/layout')).toMatchObject({
       sizes: { 'service-status': { w: 2, h: 340, pw: 280 } },
     })
   })
 
   it('mock PUT normalizes a legacy pixel width to span 1', () => {
-    expect(mockGet('/dashboard/layout', {
+    expect(cannedGet('/dashboard/layout', {
       order: ['service-status'],
       sizes: { 'service-status': { w: 472, h: 456 } },
       collapsed: {},
     })).toMatchObject({ sizes: { 'service-status': { w: 1, h: 456 } } })
-    expect(mockGet('/dashboard/layout')).toMatchObject({
+    expect(cannedGet('/dashboard/layout')).toMatchObject({
       sizes: { 'service-status': { w: 1, h: 456 } },
     })
   })
@@ -197,8 +198,8 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
       collapsed: {},
     }))
     vi.resetModules()
-    const fresh = await import('../mockData')
-    expect(fresh.mockGet('/dashboard/layout')).toMatchObject({
+    const fresh = await import('../cannedData')
+    expect(fresh.cannedGet('/dashboard/layout')).toMatchObject({
       sizes: { 'service-status': { w: 1, h: 300 } },
     })
     expect(JSON.parse(window.localStorage.getItem('autods.dashboard.layout') ?? '{}').sizes['service-status'].w).toBe(1)
@@ -210,7 +211,7 @@ describe('dashboard widgets: collapse / reorder / resize (round 3 item 6)', () =
     pointerDrag('widget-drag-hourly-traffic', 'widget-service-status')
     pointerResize(100, 50)
     await waitFor(() => expect(screen.getByTestId('widget-service-status').style.height).toBe('350px'))
-    expect(mockGet('/dashboard/layout')).toMatchObject({
+    expect(cannedGet('/dashboard/layout')).toMatchObject({
       order: ['hourly-traffic', 'service-status', 'recent-customers', 'high-usage', 'active-devices', 'last-packages'],
       sizes: { 'service-status': { w: 2, h: 350, pw: 500 } },
       collapsed: { 'high-usage': true },

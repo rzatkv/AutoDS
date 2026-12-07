@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 import { API_ROUTES_SNAPSHOT } from '../apiSnapshot'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   vi.clearAllMocks()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
   window.localStorage.setItem(
     'autods.user',
-    JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }),
+    JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }),
   )
 })
 
@@ -43,7 +43,7 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     expect(screen.getByTestId('api-docs-auth')).toBeInTheDocument()
     for (const [tab, section] of [
       ['endpoints', 'api-docs-endpoints'],
-      ['samples', 'api-docs-samples'],
+      ['examples', 'api-docs-examples'],
       ['webhooks', 'api-docs-webhooks'],
       ['guides', 'api-docs-guides'],
       ['auth', 'api-docs-auth'],
@@ -55,9 +55,9 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
 
   it('auth tab: JWT login sample has a real body, no duplicated /api/v1, copy works', async () => {
     renderAuthed('api-docs')
-    await waitFor(() => expect(screen.getByTestId('docs-auth-login-sample')).toBeInTheDocument())
-    const sample = screen.getByTestId('docs-auth-login-sample')
-    expect(sample.textContent).toMatch(/demo@autods\.local/)
+    await waitFor(() => expect(screen.getByTestId('docs-auth-login-example')).toBeInTheDocument())
+    const sample = screen.getByTestId('docs-auth-login-example')
+    expect(sample.textContent).toMatch(/admin@example\.com/)
     expect(sample.textContent).toMatch(/https:\/\/autods\.example\.com\/api\/v1\/auth\/login/)
     expect(sample.textContent).not.toMatch(/\/api\/v1\/api\/v1/)
     // Every sample carries a copy button with "Copied" feedback.
@@ -66,21 +66,21 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     const copyBtn = within(sample).getByTestId('docs-copy-button')
     fireEvent.click(copyBtn)
     await waitFor(() => expect(copyBtn.className).toMatch(/copied/))
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('demo@autods.local'))
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('admin@example.com'))
     // All four auth sub-views render.
     for (const view of ['apiKeys', 'moduleAuth', 'moduleSigning'] as const) {
       fireEvent.click(within(screen.getByTestId('api-docs-auth-views')).getByText(
         view === 'apiKeys' ? 'کلیدهای وب‌سرویس' : view === 'moduleAuth' ? 'احراز هویت ماژول' : 'ساختن امضا',
       ))
     }
-    expect(screen.getByTestId('docs-signing-sample').textContent).toMatch(/HMAC/i)
+    expect(screen.getByTestId('docs-signing-example').textContent).toMatch(/HMAC/i)
   })
 
   it('auth tab: API-keys view documents create (secret-once) and revoke', async () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
     fireEvent.click(within(screen.getByTestId('api-docs-auth-views')).getByText('کلیدهای وب‌سرویس'))
-    const create = screen.getByTestId('docs-apikeys-create-sample')
+    const create = screen.getByTestId('docs-apikeys-create-example')
     expect(create.textContent).toMatch(/\/api\/v1\/settings\/api-keys/)
     expect(create.textContent).toMatch(/scopes/)
     expect(create.textContent).not.toMatch(/\/api\/v1\/api\/v1/)
@@ -89,7 +89,7 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     expect(screen.getByTestId('docs-apikeys-create-response').textContent).toMatch(
       /secret-shown-once/,
     )
-    const revoke = screen.getByTestId('docs-apikeys-delete-sample')
+    const revoke = screen.getByTestId('docs-apikeys-delete-example')
     expect(revoke.textContent).toMatch(/DELETE/)
     expect(revoke.textContent).toMatch(/api-keys\/\{key_id\}/)
     expect(screen.getByTestId('docs-apikeys-delete-response').textContent).toMatch(/"deleted"/)
@@ -109,19 +109,19 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     const rows = screen.getAllByTestId('api-docs-route-row')
     expect(rows.length).toBeGreaterThanOrEqual(1)
     fireEvent.click(rows[0])
-    await waitFor(() => expect(screen.getByTestId('api-docs-endpoint-sample')).toBeInTheDocument())
-    const sample = screen.getByTestId('docs-endpoint-sample')
+    await waitFor(() => expect(screen.getByTestId('api-docs-endpoint-example')).toBeInTheDocument())
+    const sample = screen.getByTestId('docs-endpoint-example')
     expect(sample.textContent).toMatch(/https:\/\/autods\.example\.com\/api\/v1\/activity-log/)
     expect(sample.textContent).not.toMatch(/\/api\/v1\/api\/v1/)
     // Same endpoint in every language.
     clickLang('api-docs-endpoint-langs', 'Python')
-    expect(screen.getByTestId('docs-endpoint-sample').textContent).toMatch(/import requests/)
+    expect(screen.getByTestId('docs-endpoint-example').textContent).toMatch(/import requests/)
     clickLang('api-docs-endpoint-langs', 'PHP')
-    expect(screen.getByTestId('docs-endpoint-sample').textContent).toMatch(/<\?php/)
+    expect(screen.getByTestId('docs-endpoint-example').textContent).toMatch(/<\?php/)
     clickLang('api-docs-endpoint-langs', 'Go')
-    expect(screen.getByTestId('docs-endpoint-sample').textContent).toMatch(/package main/)
+    expect(screen.getByTestId('docs-endpoint-example').textContent).toMatch(/package main/)
     clickLang('api-docs-endpoint-langs', 'JavaScript')
-    expect(screen.getByTestId('docs-endpoint-sample').textContent).toMatch(/fetch\(/)
+    expect(screen.getByTestId('docs-endpoint-example').textContent).toMatch(/fetch\(/)
     // Pager moves to the next page.
     fireEvent.change(screen.getByTestId('api-docs-search'), { target: { value: '' } })
     fireEvent.click(screen.getByText('بعدی'))
@@ -152,8 +152,8 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     const rows = screen.getAllByTestId('api-docs-route-row')
     // Sorted by (path, method): DELETE, GET, PATCH, PUT on the bare path.
     fireEvent.click(rows[2])
-    await waitFor(() => expect(screen.getByTestId('api-docs-endpoint-sample')).toBeInTheDocument())
-    const sample = screen.getByTestId('docs-endpoint-sample')
+    await waitFor(() => expect(screen.getByTestId('api-docs-endpoint-example')).toBeInTheDocument())
+    const sample = screen.getByTestId('docs-endpoint-example')
     expect(sample.textContent).toMatch(/PATCH/)
     expect(sample.textContent).toMatch(/seized_reason/)
     expect(screen.getByTestId('docs-endpoint-response').textContent).toMatch(/resolved_from/)
@@ -269,11 +269,11 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
   it('samples tab: every op renders a real body in every language', async () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
-    openTab('samples')
-    const opButtons = within(screen.getByTestId('api-docs-sample-ops')).getAllByRole('button')
+    openTab('examples')
+    const opButtons = within(screen.getByTestId('api-docs-example-ops')).getAllByRole('button')
     expect(opButtons).toHaveLength(10)
     const expected: RegExp[] = [
-      /demo@autods\.local/,
+      /admin@example\.com/,
       /monthly_quota_bytes/,
       /services\/\{service_id\}/,
       /suspend/,
@@ -286,7 +286,7 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     ]
     for (let i = 0; i < 10; i++) {
       fireEvent.click(opButtons[i])
-      const sample = screen.getByTestId('docs-op-sample')
+      const sample = screen.getByTestId('docs-op-example')
       expect(sample.textContent).toMatch(expected[i])
       expect(sample.textContent).not.toMatch(/\/api\/v1\/api\/v1/)
       // No empty {} bodies: every write op with a body carries real fields.
@@ -296,12 +296,12 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
       }
       // Every language renders the same op.
       for (const langLabel of ['Python', 'JavaScript', 'PHP', 'Go']) {
-        clickLang('api-docs-sample-langs', langLabel)
-        const again = screen.getByTestId('docs-op-sample')
+        clickLang('api-docs-example-langs', langLabel)
+        const again = screen.getByTestId('docs-op-example')
         expect(again.textContent).not.toMatch(/\/api\/v1\/api\/v1/)
         expect(again.textContent!.length).toBeGreaterThan(40)
       }
-      clickLang('api-docs-sample-langs', 'cURL')
+      clickLang('api-docs-example-langs', 'cURL')
     }
   })
 
@@ -316,11 +316,11 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     )
     fireEvent.click(within(screen.getByTestId('api-docs-webhook-views')).getByText('تأیید امضا'))
     clickLang('api-docs-verify-langs', 'Ruby')
-    expect(screen.getByTestId('docs-webhook-verify-sample').textContent).toMatch(/OpenSSL::HMAC/)
+    expect(screen.getByTestId('docs-webhook-verify-example').textContent).toMatch(/OpenSSL::HMAC/)
     clickLang('api-docs-verify-langs', 'Java')
-    expect(screen.getByTestId('docs-webhook-verify-sample').textContent).toMatch(/HmacSHA256/)
+    expect(screen.getByTestId('docs-webhook-verify-example').textContent).toMatch(/HmacSHA256/)
     clickLang('api-docs-verify-langs', 'C#')
-    expect(screen.getByTestId('docs-webhook-verify-sample').textContent).toMatch(/HMACSHA256/)
+    expect(screen.getByTestId('docs-webhook-verify-example').textContent).toMatch(/HMACSHA256/)
     fireEvent.click(within(screen.getByTestId('api-docs-webhook-views')).getByText('گزارش تحویل'))
     await waitFor(() =>
       expect(screen.getAllByTestId('docs-webhook-delivery-row').length).toBeGreaterThan(0),
@@ -331,18 +331,18 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
     openTab('guides')
-    expect(screen.getByTestId('docs-guide-login-sample').textContent).toMatch(/demo@autods\.local/)
+    expect(screen.getByTestId('docs-guide-login-example').textContent).toMatch(/admin@example\.com/)
     clickLang('api-docs-guide-langs', 'Go')
-    expect(screen.getByTestId('docs-guide-login-sample').textContent).toMatch(/package main/)
+    expect(screen.getByTestId('docs-guide-login-example').textContent).toMatch(/package main/)
     fireEvent.click(within(screen.getByTestId('api-docs-guide-views')).getByText('ماژول WHMCS'))
-    expect(screen.getByTestId('docs-guide-whmcs-sample').textContent).toMatch(/X-AutoDS-Signature/)
-    expect(screen.getByTestId('docs-guide-whmcs-sample').textContent).toMatch(/whmcs_service_id/)
+    expect(screen.getByTestId('docs-guide-whmcs-example').textContent).toMatch(/X-AutoDS-Signature/)
+    expect(screen.getByTestId('docs-guide-whmcs-example').textContent).toMatch(/whmcs_service_id/)
     // Round 3: the module's provision button (HMAC, same signing scheme).
-    expect(screen.getByTestId('docs-guide-whmcs-provision-sample').textContent).toMatch(
+    expect(screen.getByTestId('docs-guide-whmcs-provision-example').textContent).toMatch(
       /X-AutoDS-Signature/,
     )
-    expect(screen.getByTestId('docs-guide-whmcs-provision-sample').textContent).toMatch(/provision/)
-    expect(screen.getByTestId('docs-guide-whmcs-provision-sample').textContent).toMatch(
+    expect(screen.getByTestId('docs-guide-whmcs-provision-example').textContent).toMatch(/provision/)
+    expect(screen.getByTestId('docs-guide-whmcs-provision-example').textContent).toMatch(
       /shaped_bandwidth_mbps/,
     )
     fireEvent.click(within(screen.getByTestId('api-docs-guide-views')).getByText('وب‌هوک‌ها'))
@@ -386,7 +386,7 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
   it('contains no price or money strings on any tab', async () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
-    for (const tab of ['auth', 'endpoints', 'samples', 'webhooks', 'guides'] as const) {
+    for (const tab of ['auth', 'endpoints', 'examples', 'webhooks', 'guides'] as const) {
       openTab(tab)
       expect(document.body.textContent).not.toMatch(NO_PRICE)
     }
@@ -407,7 +407,7 @@ describe('api docs page (LMP-style UI, AutoDS content)', () => {
     expect(page.style.width).toBe('100%')
     expect(page.style.minWidth).toBe('0')
     // The code samples must not force ancestors wide either.
-    for (const sample of screen.getAllByTestId('docs-auth-login-sample')) {
+    for (const sample of screen.getAllByTestId('docs-auth-login-example')) {
       expect(sample.style.minWidth).toBe('0')
       expect(sample.querySelector('pre')?.style.minWidth).toBe('0')
     }

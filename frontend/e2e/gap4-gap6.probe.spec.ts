@@ -36,7 +36,7 @@ test.beforeEach(async ({ page }) => {
     window.localStorage.setItem('autods.token', 'probe-token')
     window.localStorage.setItem(
       'autods.user',
-      JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+      JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
     )
   })
   await page.goto(base + '/#/dashboard')

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { resetMockPassword, resetMockSecurity, resetMockTwoFa, seedMockBannedIp } from '../mockData'
-import { DEMO_EMAIL, DEMO_PASSWORD } from '../components/LoginPage'
+import { resetCannedPassword, resetCannedSecurity, resetCannedTwoFa, seedCannedBannedIp } from '../cannedData'
+import { CANNED_LOGIN_EMAIL, cannedPassword } from '../cannedData'
 import { solveLoginCaptcha } from './login-helpers'
 
 // Live layer: stubbed like frontend.test.tsx — the real hook polls
@@ -15,13 +15,13 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  resetMockTwoFa()
-  resetMockPassword()
-  resetMockSecurity()
+  resetCannedTwoFa()
+  resetCannedPassword()
+  resetCannedSecurity()
 })
 
 function renderDemo(route: string) {
-  vi.stubEnv('VITE_DEMO_MODE', 'true')
+  vi.stubEnv('VITE_CANNED_DATA', '')
   window.location.hash = '#/' + route
   return render(<App />)
 }
@@ -61,9 +61,9 @@ describe('change password (demo)', () => {
     await loginDemo()
     goTo('profile')
     await waitFor(() => expect(screen.getByTestId('change-password-section')).toBeInTheDocument())
-    await fillChange(DEMO_PASSWORD, 'short', 'short')
+    await fillChange(cannedPassword(), 'short', 'short')
     await waitFor(() => expect(screen.getByTestId('change-error')).toBeInTheDocument())
-    await fillChange(DEMO_PASSWORD, 'New-Password-99', 'Other-Password-99')
+    await fillChange(cannedPassword(), 'New-Password-99', 'Other-Password-99')
     await waitFor(() => expect(screen.getByTestId('change-error')).toBeInTheDocument())
   })
 
@@ -71,12 +71,12 @@ describe('change password (demo)', () => {
     await loginDemo()
     goTo('profile')
     await waitFor(() => expect(screen.getByTestId('change-password-section')).toBeInTheDocument())
-    await fillChange(DEMO_PASSWORD, 'New-Password-99', 'New-Password-99')
+    await fillChange(cannedPassword(), 'New-Password-99', 'New-Password-99')
     await waitFor(() => expect(screen.getByTestId('change-ok')).toBeInTheDocument())
     // Sign out (topbar) and back in: the old password fails, the new one works.
     goTo('login')
     await waitFor(() => expect(screen.getByTestId('login-password')).toBeInTheDocument())
-    fireEvent.change(screen.getByTestId('login-password'), { target: { value: DEMO_PASSWORD } })
+    fireEvent.change(screen.getByTestId('login-password'), { target: { value: cannedPassword() } })
     await solveLoginCaptcha()
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('login-error')).toBeInTheDocument())
@@ -95,15 +95,15 @@ describe('forgot / reset password (demo)', () => {
     fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: 'nobody@autods.local' } })
     fireEvent.click(screen.getByTestId('forgot-submit'))
     await waitFor(() => expect(screen.getByTestId('forgot-sent')).toBeInTheDocument())
-    expect(screen.queryByTestId('forgot-demo-link')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('forgot-canned-link')).not.toBeInTheDocument()
   })
 
   it('demo email shows the demo reset link; reset works once and the new password logs in', async () => {
     renderDemo('login')
     fireEvent.click(screen.getByTestId('login-forgot-link'))
-    fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: DEMO_EMAIL } })
+    fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: CANNED_LOGIN_EMAIL } })
     fireEvent.click(screen.getByTestId('forgot-submit'))
-    await waitFor(() => expect(screen.getByTestId('forgot-demo-link')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('forgot-canned-link')).toBeInTheDocument())
     fireEvent.click(screen.getByText('demo-reset-token-1'))
     await waitFor(() => expect(screen.getByTestId('reset-password-page')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('reset-new'), { target: { value: 'Reset-Password-99' } })
@@ -128,9 +128,9 @@ describe('forgot / reset password (demo)', () => {
   it('a used reset token is rejected', async () => {
     renderDemo('login')
     fireEvent.click(screen.getByTestId('login-forgot-link'))
-    fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: DEMO_EMAIL } })
+    fireEvent.change(screen.getByTestId('forgot-email'), { target: { value: CANNED_LOGIN_EMAIL } })
     fireEvent.click(screen.getByTestId('forgot-submit'))
-    await waitFor(() => expect(screen.getByTestId('forgot-demo-link')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('forgot-canned-link')).toBeInTheDocument())
     fireEvent.click(screen.getByText('demo-reset-token-1'))
     await waitFor(() => expect(screen.getByTestId('reset-password-page')).toBeInTheDocument())
     fireEvent.change(screen.getByTestId('reset-new'), { target: { value: 'Reset-Password-99' } })
@@ -184,7 +184,7 @@ describe('sign-in security settings (demo)', () => {
   })
 
   it('lists a banned IP and unbans it', async () => {
-    seedMockBannedIp('203.0.113.7')
+    seedCannedBannedIp('203.0.113.7')
     await loginDemo()
     goTo('settings')
     await waitFor(() => expect(screen.getByTestId('settings-tab-security')).toBeInTheDocument())

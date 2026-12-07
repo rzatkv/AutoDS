@@ -8,7 +8,7 @@ import { useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { registerCustomLanguage, strings, type Lang, type TranslationKey, unregisterCustomLanguage } from '../i18n'
 import { formatDateInSystem, formatDateTimeInSystem, isValidIsoDate, t } from '../i18n'
-import { INBOUND_WEBHOOK_EVENTS, WEBHOOK_EVENTS } from '../mockData'
+import { INBOUND_WEBHOOK_EVENTS, WEBHOOK_EVENTS } from '../webhookEvents'
 import { LoadState, PageIntro } from './shared'
 import { type FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -22,7 +22,7 @@ type EmailSettingsShape = {
 }
 
 
-/** Email (SMTP) settings — admin-only. Demo mode is session-local and
+/** Email (SMTP) settings — admin-only. Canned-data mode is session-local and
  * never actually sends mail (the test button just reports success). */
 function EmailSection({ lang }: { lang: Lang }) {
   const { data, loading, error, retry } = useLiveQuery<EmailSettingsShape>('/settings/email', {
@@ -460,7 +460,7 @@ function WebhooksSection({ lang }: { lang: Lang }) {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [testResult, setTestResult] = useState<{ ok: boolean; detail: string } | null>(null)
   const [testError, setTestError] = useState<string | null>(null)
-  // Delivery-log filters (live query: the mock filters server-side).
+  // Delivery-log filters (live query: the canned layer filters server-side).
   const [filterDirection, setFilterDirection] = useState('')
   const [filterEvent, setFilterEvent] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
@@ -952,7 +952,7 @@ type ManagedLanguage = {
 
 /** Seed strings from the current frontend i18n key set (the same set
  * the backend seeds from in languages_seed.py). Used as the fa/en
- * fallback while the mock has no /languages data yet. */
+ * fallback while the canned layer has no /languages data yet. */
 function seededLanguages(): ManagedLanguage[] {
   const fa: Record<string, string> = {}
   const en: Record<string, string> = {}
@@ -1681,7 +1681,7 @@ function initialSettingsTab(): SettingsTab {
  * selector in Settings > General. It writes the SAME stored value the
  * header calendar popover switches — context.setCalendarSystem, which
  * persists via calendarPrefs (server PUT in real mode, localStorage in
- * demo/mock mode) — so the two controls can never disagree, and every
+ * canned-data mode) — so the two controls can never disagree, and every
  * date the panel displays follows this system. No new setting key. */
 function DisplayCalendarSection({ lang }: { lang: Lang }) {
   const { calendarSystem, setCalendarSystem } = useApp()
@@ -1714,7 +1714,7 @@ export function SettingsPage() {
     site_name: string; default_quota_gb: number; alert_thresholds: string; language: string
   }>('/settings', { site_name: '', default_quota_gb: 0, alert_thresholds: '', language: '' })
   const [siteName, setSiteName] = useState('')
-  const [savedSource, setSavedSource] = useState<'mock' | 'api' | null>(null)
+  const [savedSource, setSavedSource] = useState<'canned' | 'api' | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [tab, setTabState] = useState<SettingsTab>(initialSettingsTab)
@@ -1745,7 +1745,7 @@ export function SettingsPage() {
     setSaveError(null)
     try {
       const result = await apiPost('/settings', { site_name: siteName || data.site_name })
-      // In mock mode nothing is persisted on a server; say so honestly.
+      // In canned-data mode nothing is persisted on a server; say so honestly.
       setSavedSource(result.source)
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : String(err))
@@ -1808,7 +1808,7 @@ export function SettingsPage() {
         )}
         {savedSource && (
           <p data-testid="settings-saved" className="success-message">
-            {savedSource === 'mock' ? t(lang, 'savedLocally') : t(lang, 'saved')}
+            {savedSource === 'canned' ? t(lang, 'savedLocally') : t(lang, 'saved')}
           </p>
         )}
         {saveError && <p data-testid="settings-error" role="alert" className="error-message">{t(lang, 'loadError')}: {saveError}</p>}

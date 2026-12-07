@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { resetLiveMock } from '../live/liveMock'
-import { resetMockRound } from '../mockData'
+import { resetLiveCanned } from '../cannedData'
+import { resetCannedRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
@@ -14,12 +14,12 @@ function renderAt(route: string, lang: 'fa' | 'en') {
 }
 
 beforeEach(() => {
-  resetMockRound()
-  resetLiveMock()
+  resetCannedRound()
+  resetLiveCanned()
   vi.clearAllMocks()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }))
 })
 
 describe('language purity (action/template/policy area): action codes, channels, roles and placeholders render through i18n', () => {

@@ -2,14 +2,14 @@
 
 Email delivery uses the admin-configured SMTP server (core.services_round)
 when one is configured and the channel has a destination address; every
-other channel (SMS, Telegram, webhook) and every email without SMTP stays
-Mock. All state lives in the existing generic DDL tables: settings,
-notifications, outbox_events and system_logs. No schema change is made.
+other channel (SMS, Telegram, webhook) and every email without SMTP has
+no real sender yet and stays pending. All state lives in the existing
+generic DDL tables: settings, notifications, outbox_events and
+system_logs. No schema change is made.
 """
 import json
 from datetime import timedelta
 
-from django.conf import settings
 from django.utils import timezone
 
 from core.models_generated import Notifications, Settings
@@ -113,7 +113,7 @@ def channel_create(data, admin=None):
     _put(PREFIX_CHANNEL + str(channel["id"]), channel, admin)
     _audit(admin, "notify.channel.created", "notification_channel", channel["id"],
            after={"name": name, "type": kind})
-    log_system("info", "notifier", "notification channel created (mock)",
+    log_system("info", "notifier", "notification channel created",
                {"channel_id": channel["id"], "type": kind})
     return channel
 
@@ -367,9 +367,9 @@ def send_notification(event_type, service, template, channel, variables,
         object_id=str(event.id),
         status="new",
     )
-    log_system("info", "notifier", "notification queued (mock, no real delivery)",
+    log_system("info", "notifier", "notification queued",
                {"event_id": event.id, "channel_type": channel["type"],
-                "recipient": recipient, "channel": "mock"})
+                "recipient": recipient})
     _audit(admin, "notify.queued", "notification", notification.id,
            after={"event_id": event.id, "channel_type": channel["type"]})
     return notification, event, created
@@ -379,7 +379,7 @@ def _deliver_email_event(event, payload):
     """Try real SMTP delivery for an email-channel event. Returns True
     when the event was handled (sent, or failed with a retry scheduled);
     False when SMTP is not configured or the channel has no destination
-    address — the caller then falls back to the Mock delivery."""
+    address — the caller then leaves the event pending."""
     from core.services_round import get_email_settings, send_email
 
     channel = _get(PREFIX_CHANNEL + str(payload.get("channel_id"))) or {}
@@ -408,7 +408,7 @@ def _deliver_email_event(event, payload):
 
 def _record_sent_delivery(event, payload):
     """§4: write one row to the sent-notification log for every delivery
-    (real SMTP or Mock). Only email/sms channels with a service id are
+    (real SMTP). Only email/sms channels with a service id are
     logged; failures are not (they stay pending/failed in the outbox)."""
     from core.models_generated import Services
     from core.services_new import record_notification_delivery
@@ -433,12 +433,10 @@ def _record_sent_delivery(event, payload):
 
 def dispatch_notifications(limit=20):
     """Deliver due notifications: email-channel events go out over the
-    configured SMTP server when one exists (see _deliver_email_event);
-    everything else is Mock delivery (log only) — DEMO MODE ONLY. In
-    production an event with no real delivery channel stays pending
-    (retried in an hour) instead of being marked "sent" without
-    anything being delivered (user, 2026-12-07 — demo data on the
-    live site). Handles lease recovery."""
+    configured SMTP server when one exists (see _deliver_email_event).
+    An event with no real delivery channel stays pending (retried in
+    an hour) instead of being marked "sent" without anything being
+    delivered (user, 2026-12-07). Handles lease recovery."""
     from core.models_generated import OutboxEvents
     now = timezone.now()
     stale = list(OutboxEvents.objects.filter(
@@ -463,38 +461,24 @@ def dispatch_notifications(limit=20):
             _record_sent_delivery(event, payload)
             processed.append(event)
             continue
-        if not settings.DEMO_MODE:
-            # No real delivery channel for this event (SMS / Telegram /
-            # webhook have no real sender; email has no SMTP): leave it
-            # pending instead of faking a "sent" delivery.
-            event.status = "pending"
-            event.lease_until = None
-            event.next_attempt_at = now + timedelta(hours=1)
-            event.last_error = "no delivery channel configured"
-            event.save(update_fields=[
-                "status", "lease_until", "next_attempt_at", "last_error"])
-            log_system(
-                "warn", "notifier",
-                "notification delivery skipped (no delivery channel configured)",
-                {"event_id": event.id,
-                 "channel_type": payload.get("channel_type"),
-                 "recipient": payload.get("recipient"),
-                 "real_delivery": False},
-            )
-            continue
+        # No real delivery channel for this event (SMS / Telegram /
+        # webhook have no real sender; email has no SMTP): leave it
+        # pending instead of faking a "sent" delivery.
+        event.status = "pending"
+        event.lease_until = None
+        event.next_attempt_at = now + timedelta(hours=1)
+        event.last_error = "no delivery channel configured"
+        event.save(update_fields=[
+            "status", "lease_until", "next_attempt_at", "last_error"])
         log_system(
-            "info", "notifier",
-            "MOCK delivered: no email/SMS/Telegram/webhook contact",
-            {"event_id": event.id, "channel_type": payload.get("channel_type"),
-             "recipient": payload.get("recipient"), "channel": "mock",
+            "warn", "notifier",
+            "notification delivery skipped (no delivery channel configured)",
+            {"event_id": event.id,
+             "channel_type": payload.get("channel_type"),
+             "recipient": payload.get("recipient"),
              "real_delivery": False},
         )
-        event.status = "sent"
-        event.sent_at = timezone.now()
-        event.lease_until = None
-        event.save(update_fields=["status", "sent_at", "lease_until"])
-        _record_sent_delivery(event, payload)
-        processed.append(event)
+        continue
     return processed, stale
 
 
@@ -513,7 +497,7 @@ def fail_notification(event, error):
     event.save(update_fields=[
         "status", "attempts", "last_error", "next_attempt_at", "lease_until",
     ])
-    log_system("warn", "notifier", "mock notification delivery failed",
+    log_system("warn", "notifier", "notification delivery failed",
                {"event_id": event.id, "attempts": event.attempts, "status": event.status})
     return event
 

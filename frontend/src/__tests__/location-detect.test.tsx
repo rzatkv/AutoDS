@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { getGpsCoordinates, reverseGeocode } from '../reverseGeocode'
-import { resetMockRound } from '../mockData'
+import { resetCannedRound } from '../cannedData'
 
 // Live layer: stubbed like the other suites.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
@@ -17,7 +17,7 @@ function loginAsAdmin() {
   window.localStorage.setItem('autods.token', 'test-token')
   window.localStorage.setItem(
     'autods.user',
-    JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+    JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
   )
 }
 
@@ -65,8 +65,9 @@ const TEHRAN_FA = {
   country: 'ایران', state: 'استان تهران', city: 'تهران', country_code: 'ir',
 }
 
+
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   window.localStorage.clear()
 })
 

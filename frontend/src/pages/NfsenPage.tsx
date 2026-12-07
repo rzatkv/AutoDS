@@ -1,4 +1,5 @@
 import { apiDelete, apiPatch, apiPost } from '../api'
+import { isCannedDataMode } from '../config'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
@@ -19,13 +20,13 @@ import { Pencil, Plus, Trash2 } from 'lucide-react'
  *
  * The old routers section is gone — routers are devices and live on
  * the Devices page. The old per-source traffic column is gone too:
- * it was mock-derived; consumption now resolves through the device
+ * it was canned-derived; consumption now resolves through the device
  * (see services_services.service_nfsen_consumption) and the
  * ServicesPage column is integration work owned elsewhere.
  *
  * Honesty: there is NO real nfdump/nfcapd read path here — the pull
- * is mock in the demo and the page says so (mockOnly note +
- * nfsenMockNote). `last_pull_at` is the stored puller timestamp when
+ * is simulated in the canned build and the page says so (cannedOnly
+ * note + nfsenCannedNote). `last_pull_at` is the stored puller timestamp when
  * one exists, else derived from the newest traffic_raw_usage row for
  * the source (marked as derived), else "never pulled".
  */
@@ -36,7 +37,7 @@ type ServerRow = {
   last_pull_at?: string | null; last_pull_derived?: boolean
 }
 
-/** Normalize one server row: the demo mock returns {collector:
+/** Normalize one server row: the canned layer returns {collector:
  * 'host:port', last_pull_at} while the real backend (GET /sources)
  * returns {collector_host, collector_port, last_pull_at,
  * last_pull_derived} — accept both. */
@@ -89,7 +90,7 @@ type ServerForm = { name: string; flow_version: string; collector: string }
 
 /** Result of POST /nfsen-sources/<id>/test-connection: the test ran
  * for real over SSH; `ok` carries the outcome and `checks` the
- * per-step results. In the demo build the mock layer answers with
+ * per-step results. In the canned build the canned layer answers with
  * mock: true and no real server is contacted. */
 export type NfsenConnectionTestResult = {
   ok: boolean; method?: string; host?: string; port?: number
@@ -210,9 +211,11 @@ export function NfsenPage() {
   }
   return (
     <>
-      <PageIntro title={t(lang, 'nfsenServers')} note={t(lang, 'mockOnly')} />
+      <PageIntro title={t(lang, 'nfsenServers')} note={isCannedDataMode() ? t(lang, 'cannedOnly') : undefined} />
       <div className="col-span-full">
-        <p className="settings-meta">{t(lang, 'nfsenMockNote')}</p>
+        {isCannedDataMode() && (
+          <p className="settings-meta">{t(lang, 'nfsenCannedNote')}</p>
+        )}
         <div className="toolbar">
           <button data-testid="nfsen-consumed-link" type="button" className="btn-ghost"
             onClick={() => navigate('consumed-traffic')}>

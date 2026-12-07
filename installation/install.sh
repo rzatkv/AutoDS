@@ -12,7 +12,7 @@
 #     listening on 127.0.0.1:8000 only - never exposed directly.
 #   - Redis (host package) on 127.0.0.1:6379 with a password, used as
 #     the Celery broker and the Channels layer.
-#   - React frontend, built (VITE_BASE=/, VITE_USE_MOCK=false) and
+#   - React frontend, built (VITE_BASE=/, VITE_CANNED_DATA=false) and
 #     served by host Nginx with SPA fallback.
 #   - One domain on port 443 with a Let's Encrypt certificate
 #     (Nginx reverse-proxies /api/ and /ws/ to the backend).
@@ -29,8 +29,8 @@
 # --repair re-runs safe steps while keeping the database, .env and admin.
 #
 # Live integrations (real WHMCS, NfSen, router SSH) are NOT configured
-# by this installer: there are no live credentials yet. The app runs in
-# mock mode (nothing configured = nothing collected) until those are
+# by this installer: there are no live credentials yet. The app shows
+# empty data (nothing configured = nothing collected) until those are
 # set up in the admin panel after install (WHMCS module settings,
 # NfSen sources and router/device records are stored in the database,
 # not in environment variables).
@@ -661,9 +661,9 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 9 - Frontend build (production: real API, no mock data)
+# Step 9 - Frontend build (production: real API only)
 # ---------------------------------------------------------------------------
-info "Step 9: building the React frontend (VITE_BASE=/, VITE_USE_MOCK=false)"
+info "Step 9: building the React frontend (VITE_BASE=/, VITE_CANNED_DATA=false)"
 if [ "$DRY_RUN" = "1" ]; then
     info "Dry-run: would run npm ci + vite build in $INSTALL_DIR/frontend and sync dist/ to $WEB_ROOT"
 else
@@ -674,7 +674,7 @@ else
     else
         info "node_modules already present and up to date - skipping npm ci"
     fi
-    VITE_BASE=/ VITE_USE_MOCK=false run npm run build
+    VITE_BASE=/ VITE_CANNED_DATA=false run npm run build
     [ -f "$INSTALL_DIR/frontend/dist/index.html" ] || die "Frontend build produced no dist/index.html."
     run mkdir -p "$WEB_ROOT"
     # rsync (fallback: cp) keeps the web root in sync and deletes stale bundles.
@@ -1002,4 +1002,4 @@ if { [ "$NO_SSL" = "1" ] || [ "$HTTPS_OK" -eq 0 ]; } && [ "$DRY_RUN" != "1" ]; t
     printf ' Note: plain HTTP is in use. Add a domain and run: sudo certbot --nginx -d %s\n' "$DOMAIN"
 fi
 printf ' To refresh this install later (keeps database + secrets): ./install.sh --repair\n'
-printf ' Live integrations (WHMCS / NfSen / router SSH) are configured in the admin panel after install; the app runs in mock mode until then.\n'
+printf ' Live integrations (WHMCS / NfSen / router SSH) are configured in the admin panel after install; the app shows empty data until then.\n'

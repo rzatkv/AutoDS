@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound } from '../mockData'
-import { resetLiveMock } from '../live/liveMock'
+import { cannedGet, resetCannedRound } from '../cannedData'
+import { resetLiveCanned } from '../cannedData'
 
 // Round 3, worker B — device SSH connection + NfSen servers (user,
 // 2026-12-01) + the device-form typing defect (live report
@@ -11,8 +11,8 @@ import { resetLiveMock } from '../live/liveMock'
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
-  resetLiveMock()
+  resetCannedRound()
+  resetLiveCanned()
 })
 
 function renderRoute(route: string) {
@@ -56,7 +56,7 @@ describe('round 3 worker B: device SSH connection fields', () => {
     fireEvent.change(screen.getByTestId('device-create-nfsen-source'), { target: { value: SRC_1_UUID } })
     fireEvent.click(screen.getByTestId('device-create-submit'))
     await waitFor(() => expect(screen.getByTestId('devices-table')).toHaveTextContent('fw-02'))
-    const devices = (mockGet('/devices') as { devices: Array<Record<string, unknown>> }).devices
+    const devices = (cannedGet('/devices') as { devices: Array<Record<string, unknown>> }).devices
     const created = devices.find((d) => d.hostname === 'fw-02')
     expect(created).toBeDefined()
     expect(created?.nfsen_source_id).toBe(SRC_1_UUID)

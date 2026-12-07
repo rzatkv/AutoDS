@@ -4,8 +4,9 @@ import {
   useLiveQuery,
 } from '../components/widgets'
 import { useApp } from '../context'
+import { isCannedDataMode } from '../config'
 import { t } from '../i18n'
-import { type DashboardWidgetId } from '../mockData'
+import { type DashboardWidgetId } from '../dashboardLayout'
 import { PageIntro } from './shared'
 import { Gauge, Package, Server, ShieldCheck, ShieldOff, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -58,7 +59,7 @@ export function DashboardPage() {
   }
   return (
     <>
-      <PageIntro title={t(lang, 'dashboard')} note={t(lang, 'mockOnly')} />
+      <PageIntro title={t(lang, 'dashboard')} note={isCannedDataMode() ? t(lang, 'cannedOnly') : undefined} />
       <div className="dashboard-summary col-span-full" data-testid="dashboard-summary">
         {([
           { tone: 'green', icon: <Server size={20} />, label: t(lang, 'totalActiveServices'), value: stats.data.active_services, testId: 'summary-active-services', action: () => navigate('services') },

@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound } from '../mockData'
+import { cannedGet, resetCannedRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
 })
 
 /** Render a protected route as an authenticated user (token in storage). */
@@ -104,7 +104,7 @@ describe('templates redesign: security analysis at confirm, inside the popup', (
     expect(screen.getByTestId('template-edit-flagged-preview').querySelector('.template-flagged-word'))
       .toHaveTextContent('format')
     // Not saved: the stored shell still has its original body.
-    const { templates } = mockGet('/command-templates') as {
+    const { templates } = cannedGet('/command-templates') as {
       templates: Array<{ id: number; content: string }>
     }
     expect(templates.find((t) => t.id === 1)?.content).toContain('tc class change')
@@ -166,23 +166,23 @@ describe('templates redesign: executions moved to the action-logs page', () => {
 
 describe('demo mock: forbidden keywords rejected, self-approval allowed', () => {
   it('mock create rejects a forbidden keyword with a 400 naming it', () => {
-    expect(() => mockGet('/command-templates/create', {
+    expect(() => cannedGet('/command-templates/create', {
       name: 'AUTODS-BAD', body: 'delete vlan 10', variables: ['service_id'],
     })).toThrow('API 400: forbidden keyword in template body: delete')
   })
 
   it('mock update rejects a forbidden keyword with a 400 naming it', () => {
-    expect(() => mockGet('/command-templates/1/update', {
+    expect(() => cannedGet('/command-templates/1/update', {
       body: 'configure terminal\nerase startup-config',
     })).toThrow('API 400: forbidden keyword in template body: erase')
   })
 
   it('mock approve allows self-approval (no different-admin rejection)', () => {
-    const before = (mockGet('/command-templates') as {
+    const before = (cannedGet('/command-templates') as {
       templates: Array<{ id: number; status: string }>
     }).templates.find((t) => t.id === 4)
     expect(before?.status).toBe('draft')
-    const result = mockGet('/command-templates/4/versions/3/approve', {}) as {
+    const result = cannedGet('/command-templates/4/versions/3/approve', {}) as {
       status: string; template: { status: string }
     }
     expect(result.status).toBe('approved')

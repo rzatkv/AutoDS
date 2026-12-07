@@ -2,20 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, renderHook, screen } from '@testing-library/react'
 import { useLiveData } from '../live/useLiveData'
 import {
-  getLiveMock,
-  getLiveMockState,
+  getLiveCanned,
+  getLiveCannedState,
   peakFor,
-  resetLiveMock,
-  seedMockState,
+  resetLiveCanned,
+  seedCannedState,
   summaryFor,
-  tickMockState,
+  tickCannedState,
   topConsumersFor,
   totalUsedBytes,
-} from '../live/liveMock'
+} from '../cannedData'
 import { LiveBadge } from '../live/LiveBadge'
 import { LiveProvider, useLive } from '../live/LiveProvider'
 import { formatTime } from '../i18n'
-import type { UsageSummary } from '../mockData'
+import type { UsageSummary } from '../domain'
 
 const SEED_USED = 329853488332 // 307.2 GiB
 const SEED_QUOTA = 1099511627776 // 1024 GiB
@@ -68,9 +68,9 @@ function setHiddenAndDispatch() {
   document.dispatchEvent(new Event('visibilitychange'))
 }
 
-describe('liveMock simulation', () => {
-  it('seeds from mockGet with the headline totals (1024 GiB quota, 307.2 GiB used)', () => {
-    const state = seedMockState()
+describe('cannedData simulation', () => {
+  it('seeds from cannedGet with the headline totals (1024 GiB quota, 307.2 GiB used)', () => {
+    const state = seedCannedState()
     expect(state.totalQuotaBytes).toBe(SEED_QUOTA)
     expect(totalUsedBytes(state)).toBe(SEED_USED)
     const summary = summaryFor(state)
@@ -81,7 +81,7 @@ describe('liveMock simulation', () => {
   })
 
   it('keeps per-service used summing exactly to the total at seed', () => {
-    const state = seedMockState()
+    const state = seedCannedState()
     expect(state.services.length).toBe(6)
     const sum = state.services.reduce((total, service) => total + service.used_bytes, 0)
     expect(sum).toBe(totalUsedBytes(state))
@@ -90,10 +90,10 @@ describe('liveMock simulation', () => {
 
   it('advances used-bytes monotonically and keeps totals reconciled across ticks', () => {
     const random = () => 0.5
-    let state = seedMockState()
+    let state = seedCannedState()
     for (let i = 0; i < 20; i++) {
       const before = JSON.stringify(state)
-      const next = tickMockState(state, random)
+      const next = tickCannedState(state, random)
       // Pure: the input state is never mutated.
       expect(JSON.stringify(state)).toBe(before)
       expect(totalUsedBytes(next)).toBeGreaterThan(totalUsedBytes(state))
@@ -128,28 +128,28 @@ describe('liveMock simulation', () => {
 
   it('grows ~2-4 GB per hour of demo time (720 ticks), never ~90 GB in a minute', () => {
     for (const randomValue of [0, 0.5, 0.999]) {
-      let state = seedMockState()
-      for (let i = 0; i < 720; i++) state = tickMockState(state, () => randomValue)
+      let state = seedCannedState()
+      for (let i = 0; i < 720; i++) state = tickCannedState(state, () => randomValue)
       const added = totalUsedBytes(state) - SEED_USED
       // 720 ticks x ~2.75-5.5 MB: roughly 2-4 GB per hour.
       expect(added).toBeGreaterThan(1_900_000_000)
       expect(added).toBeLessThan(4_000_000_000)
     }
     // One minute of demo time (12 ticks) adds at most ~66 MB.
-    let state = seedMockState()
-    for (let i = 0; i < 12; i++) state = tickMockState(state, () => 0.999)
+    let state = seedCannedState()
+    for (let i = 0; i < 12; i++) state = tickCannedState(state, () => 0.999)
     expect(totalUsedBytes(state) - SEED_USED).toBeLessThan(70_000_000)
   })
 
   it('keeps the daily series on its fixed seed window: periods never move, only the last value inches up', () => {
-    const seedPeriods = seedMockState().daily.map((point) => point.period)
+    const seedPeriods = seedCannedState().daily.map((point) => point.period)
     expect(seedPeriods).toHaveLength(14)
     expect(seedPeriods[0]).toBe('2026-11-18')
     expect(seedPeriods[seedPeriods.length - 1]).toBe('2026-12-01')
-    let state = seedMockState()
+    let state = seedCannedState()
     const lastBefore = state.daily[state.daily.length - 1].bytes_total
     for (let i = 0; i < 50; i++) {
-      state = tickMockState(state, () => 0.5)
+      state = tickCannedState(state, () => 0.5)
     }
     expect(state.daily).toHaveLength(14)
     expect(state.daily.map((point) => point.period)).toEqual(seedPeriods)
@@ -157,17 +157,17 @@ describe('liveMock simulation', () => {
     // Today's flow accumulates: the last point's value grows, its period doesn't.
     expect(state.daily[state.daily.length - 1].bytes_total).toBeGreaterThan(lastBefore)
     // Earlier points are untouched by ticks.
-    expect(state.daily.slice(0, -1)).toEqual(seedMockState().daily.slice(0, -1))
+    expect(state.daily.slice(0, -1)).toEqual(seedCannedState().daily.slice(0, -1))
     // A fresh re-seed shows the identical window (no real current date leaks in).
-    resetLiveMock()
-    const reseeded = getLiveMock('/usage/series?granularity=daily') as {
+    resetLiveCanned()
+    const reseeded = getLiveCanned('/usage/series?granularity=daily') as {
       rows: Array<{ period: string }>
     }
     expect(reseeded.rows.map((row) => row.period)).toEqual(seedPeriods)
   })
 
   it('adds an alert when used crosses the 50% threshold', () => {
-    const seed = seedMockState()
+    const seed = seedCannedState()
     // Scale every service so the total sits 2 MB below 50% of quota —
     // one tick at the new ~2.75-5.5 MB rate crosses it.
     const target = seed.totalQuotaBytes * 0.5 - 2_000_000
@@ -180,7 +180,7 @@ describe('liveMock simulation', () => {
       })),
     }
     expect(totalUsedBytes(nearThreshold) / seed.totalQuotaBytes).toBeLessThan(0.5)
-    const next = tickMockState(nearThreshold, () => 0.999)
+    const next = tickCannedState(nearThreshold, () => 0.999)
     expect(totalUsedBytes(next) / seed.totalQuotaBytes).toBeGreaterThanOrEqual(0.5)
     expect(next.alerts).toHaveLength(seed.alerts.length + 1)
     const added = next.alerts[next.alerts.length - 1]
@@ -190,65 +190,65 @@ describe('liveMock simulation', () => {
   })
 
   it('occasionally flips an alert severity', () => {
-    const seed = seedMockState()
+    const seed = seedCannedState()
     // Random calls per tick, in order: growth fraction, flip chance
     // (< 0.1 flips), flip index. (The daily series no longer consumes
     // a random call: its last point just grows by the tick's delta.)
-    const flipped = tickMockState(seed, sequenceRandom([0.5, 0.05, 0]))
+    const flipped = tickCannedState(seed, sequenceRandom([0.5, 0.05, 0]))
     expect(flipped.alerts[0].severity).not.toBe(seed.alerts[0].severity)
     expect(flipped.alerts[0].severity).toBe('warning')
-    const calm = tickMockState(seed, sequenceRandom([0.5, 0.9]))
+    const calm = tickCannedState(seed, sequenceRandom([0.5, 0.9]))
     expect(calm.alerts).toEqual(seed.alerts)
   })
 
-  it('getLiveMock returns reconciled values for every path the pages call', () => {
-    resetLiveMock()
-    const summary = getLiveMock('/usage/summary') as UsageSummary
-    const { services } = getLiveMock('/services') as {
+  it('getLiveCanned returns reconciled values for every path the pages call', () => {
+    resetLiveCanned()
+    const summary = getLiveCanned('/usage/summary') as UsageSummary
+    const { services } = getLiveCanned('/services') as {
       services: Array<{ public_id: string; used_bytes: number }>
     }
     expect(summary.used_bytes).toBe(
       services.reduce((total, service) => total + service.used_bytes, 0),
     )
-    const dashboard = getLiveMock('/usage/dashboard') as {
+    const dashboard = getLiveCanned('/usage/dashboard') as {
       summary: UsageSummary
       charts: { daily: Array<{ period: string }> }
       alerts: unknown[]
     }
     expect(dashboard.summary.used_bytes).toBe(summary.used_bytes)
-    const series = getLiveMock('/usage/series?granularity=daily') as {
+    const series = getLiveCanned('/usage/series?granularity=daily') as {
       rows: Array<{ period: string }>
     }
     expect(dashboard.charts.daily).toEqual(series.rows)
-    const weekly = getLiveMock('/usage/series?granularity=weekly') as {
+    const weekly = getLiveCanned('/usage/series?granularity=weekly') as {
       rows: Array<{ period: string }>
     }
     expect(weekly.rows).toHaveLength(6)
-    const serviceUsage = getLiveMock('/services/1/usage/daily') as {
+    const serviceUsage = getLiveCanned('/services/1/usage/daily') as {
       rows: Array<{ period: string; bytes_total: number }>
     }
     expect(serviceUsage.rows).toHaveLength(14)
     expect(serviceUsage.rows.map((row) => row.period)).toEqual(
       series.rows.map((row) => row.period),
     )
-    const top = getLiveMock('/reports/top-consumers') as {
+    const top = getLiveCanned('/reports/top-consumers') as {
       rows: Array<{ public_id: string; bytes_total: number }>
     }
     expect(top.rows[0].bytes_total).toBe(
       Math.max(...services.map((service) => service.used_bytes)),
     )
-    const peak = getLiveMock('/reports/peak-analysis') as {
+    const peak = getLiveCanned('/reports/peak-analysis') as {
       peak_period: string
       peak_bytes: number
     }
-    const dailyRows = getLiveMock('/usage/series?granularity=daily') as {
+    const dailyRows = getLiveCanned('/usage/series?granularity=daily') as {
       rows: Array<{ period: string; bytes_total: number }>
     }
     expect(peak.peak_bytes).toBe(Math.max(...dailyRows.rows.map((row) => row.bytes_total)))
     // Non-live paths fall through to the static mock.
-    const devices = getLiveMock('/devices') as { devices: Array<{ hostname: string }> }
+    const devices = getLiveCanned('/devices') as { devices: Array<{ hostname: string }> }
     expect(devices.devices[0].hostname).toBe('srv-01')
-    const unknown = getLiveMock('/no-such-endpoint') as Record<string, unknown>
+    const unknown = getLiveCanned('/no-such-endpoint') as Record<string, unknown>
     expect(unknown.rows).toEqual([])
   })
 })
@@ -256,7 +256,7 @@ describe('liveMock simulation', () => {
 describe('useLiveData hook', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    resetLiveMock()
+    resetLiveCanned()
   })
 
   afterEach(() => {
@@ -273,7 +273,7 @@ describe('useLiveData hook', () => {
     const { result } = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
     await flush()
     expect(result.current.data?.used_bytes).toBe(SEED_USED)
-    expect(result.current.source).toBe('mock')
+    expect(result.current.source).toBe('canned')
     expect(result.current.lastUpdated).not.toBeNull()
     expect(result.current.live).toBe(true)
   })
@@ -315,18 +315,18 @@ describe('useLiveData hook', () => {
     const hookB = renderHook(() => useLiveData<UsageSummary>('/usage/summary'))
     const hookC = renderHook(() => useLiveData<{ services: unknown[] }>('/services'))
     await flush()
-    expect(getLiveMockState().tick).toBe(0)
+    expect(getLiveCannedState().tick).toBe(0)
     await advance(5000)
     // Three hooks, one shared ticker: exactly one tick, not three.
-    expect(getLiveMockState().tick).toBe(1)
+    expect(getLiveCannedState().tick).toBe(1)
     // All hooks read the same singleton state.
     expect(hookA.result.current.data?.used_bytes).toBe(
       hookB.result.current.data?.used_bytes,
     )
     await advance(10000)
-    expect(getLiveMockState().tick).toBe(3)
+    expect(getLiveCannedState().tick).toBe(3)
     // The daily window never slides while the hooks poll.
-    const series = getLiveMock('/usage/series?granularity=daily') as {
+    const series = getLiveCanned('/usage/series?granularity=daily') as {
       rows: Array<{ period: string }>
     }
     expect(series.rows.map((row) => row.period)[0]).toBe('2026-11-18')
@@ -362,7 +362,7 @@ describe('useLiveData hook', () => {
   })
 
   it('keeps old data and lastUpdated when a fetch fails in real mode', async () => {
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
     const summary = {
       service_id: 1,
       public_id: 'ADS-SRV-2026-000001',
@@ -400,12 +400,12 @@ describe('useLiveData hook', () => {
     // Regression (user, 2026-12-07): the dashboard's /usage/summary,
     // /usage/alerts and /reports/usage have no global real-backend
     // endpoint (service_id is required), so in a real-mode bundle their
-    // first fetch 400s. The hook used to start with source 'mock' and
+    // first fetch 400s. The hook used to start with source 'canned' and
     // only flip on a SUCCESSFUL fetch, so it stayed on the mock ticker
     // and fed demo data (1024 GiB quota, demo services/alerts) into the
     // live site forever. Real mode must start as 'api' and keep polling
     // the API: failed fetches show no data + the error, never the demo.
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
     const fetchMock = vi.fn(async () => {
       throw new Error('network down')
     })
@@ -433,7 +433,7 @@ describe('useLiveData hook', () => {
     // retried once after Retry-After, and the hook keeps the old data
     // and retries on the next 30s tick, so it stays silent instead of
     // raising the banner. Real failures (500/network) still report.
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
     const fetchMock = vi.fn(async () => ({
       ok: false,
       status: 429,
@@ -462,7 +462,7 @@ describe('useLiveData hook', () => {
   it('still reports a 500 as an error in real mode', async () => {
     // Only 429 is silenced (see the test above): a real server error
     // must still surface so the UI shows the retry banner.
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
     const fetchMock = vi.fn(async () => ({
       ok: false,
       status: 500,
@@ -478,7 +478,7 @@ describe('useLiveData hook', () => {
   })
 
   it('stops polling after unmount', async () => {
-    vi.stubEnv('VITE_USE_MOCK', 'false')
+    vi.stubEnv('VITE_CANNED_DATA', 'false')
     const fetchMock = vi.fn(async () => ({
       ok: true,
       json: async () => ({ used_percent: 30 }),
@@ -496,7 +496,7 @@ describe('useLiveData hook', () => {
 describe('LiveProvider and LiveBadge', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    resetLiveMock()
+    resetLiveCanned()
   })
 
   afterEach(() => {

@@ -3,7 +3,7 @@ import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { t, type Lang, type TranslationKey } from '../i18n'
-import { type ServiceItem } from '../mockData'
+import { type ServiceItem } from '../domain'
 import { type Row } from './shared'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -56,7 +56,7 @@ function policyEditFormOf(row: Row): PolicyEditForm {
 }
 
 /** Release-shell options: one entry per template version (the real
- * backend returns versions:[{id, version, status}]; the demo mock
+ * backend returns versions:[{id, version, status}]; the canned layer
  * returns flat templates, where the template id is the version-id
  * proxy). Approved versions only — a release shell runs on a live
  * device, like any executed shell. */
@@ -232,7 +232,7 @@ export function PoliciesPage() {
     try {
       // POST /policies/<id>/assign {scope, scope_id, priority}: the
       // policy in the path IS the action, so no action field is sent.
-      // scope_id is an integer on the backend (the demo's user_group
+      // scope_id is an integer on the backend (the canned user_group
       // role names are not valid ids there).
       await apiPost(`/policies/${selectedId}/assign`, {
         scope: BACKEND_SCOPE[assignScope], scope_id: Number(assignScopeId), priority: 50,
@@ -280,7 +280,7 @@ export function PoliciesPage() {
     if (assignScope === 'user') {
       return customers.data.customers.map((c) => ({ value: String(c.id), label: `${c.display_name} (${c.email})` }))
     }
-    // user_group: no list endpoint yet — the demo roles are the groups.
+    // user_group: no list endpoint yet — the canned roles are the groups.
     return [
       { value: 'super_admin', label: t(lang, 'roleSuperAdmin') },
       { value: 'operator', label: t(lang, 'roleOperator') },

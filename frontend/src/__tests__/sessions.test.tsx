@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound, setMockCurrentMe } from '../mockData'
+import { cannedGet, resetCannedRound, setCannedCurrentMe } from '../cannedData'
 import { parseUserAgent } from '../utils/parseUserAgent'
 import { fetchAdminSessions, fetchOwnSessions, normalizeSessionList } from '../sessions'
 
@@ -9,12 +9,12 @@ import { fetchAdminSessions, fetchOwnSessions, normalizeSessionList } from '../s
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
 })
 
 function renderAuthed(route: string, role = 'super_admin') {
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'demo@autods.local', role }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'canned@autods.local', role }))
   window.location.hash = '#/' + route
   return render(<App />)
 }
@@ -55,7 +55,7 @@ describe('round 18: User-Agent parser', () => {
 
 describe('round 18: demo-mock sessions contract', () => {
   it('seeds four own sessions with one current and one location-less', () => {
-    const { sessions } = mockGet('/auth/sessions') as { sessions: Array<Record<string, unknown>> }
+    const { sessions } = cannedGet('/auth/sessions') as { sessions: Array<Record<string, unknown>> }
     expect(sessions).toHaveLength(4)
     expect(sessions.filter((s) => s.is_current)).toHaveLength(1)
     expect(sessions.find((s) => s.id === 'sess-current')?.device).toBe('Windows • Chrome')
@@ -64,33 +64,33 @@ describe('round 18: demo-mock sessions contract', () => {
   })
 
   it('terminating one own session removes it from the mock state', () => {
-    mockGet('/auth/sessions/sess-android', { _method: 'DELETE' })
-    const { sessions } = mockGet('/auth/sessions') as { sessions: Array<{ id: string }> }
+    cannedGet('/auth/sessions/sess-android', { _method: 'DELETE' })
+    const { sessions } = cannedGet('/auth/sessions') as { sessions: Array<{ id: string }> }
     expect(sessions.map((s) => s.id)).not.toContain('sess-android')
     expect(sessions).toHaveLength(3)
   })
 
   it('terminate-others keeps only the current session', () => {
-    mockGet('/auth/sessions/terminate-others', {})
-    const { sessions } = mockGet('/auth/sessions') as { sessions: Array<{ id: string; is_current: boolean }> }
+    cannedGet('/auth/sessions/terminate-others', {})
+    const { sessions } = cannedGet('/auth/sessions') as { sessions: Array<{ id: string; is_current: boolean }> }
     expect(sessions).toHaveLength(1)
     expect(sessions[0].is_current).toBe(true)
   })
 
   it('admin list seeds six sessions across five users and ?user= filters', () => {
-    const all = mockGet('/auth/sessions/admin') as { sessions: Array<{ user: { username: string } }> }
+    const all = cannedGet('/auth/sessions/admin') as { sessions: Array<{ user: { username: string } }> }
     expect(all.sessions).toHaveLength(6)
     expect(new Set(all.sessions.map((s) => s.user.username)).size).toBe(5)
-    const ops = mockGet('/auth/sessions/admin?user=ops') as { sessions: Array<{ id: string }> }
+    const ops = cannedGet('/auth/sessions/admin?user=ops') as { sessions: Array<{ id: string }> }
     expect(ops.sessions.map((s) => s.id).sort()).toEqual(['sess-ops-1', 'sess-ops-2'])
-    const none = mockGet('/auth/sessions/admin?user=nope') as { sessions: unknown[] }
+    const none = cannedGet('/auth/sessions/admin?user=nope') as { sessions: unknown[] }
     expect(none.sessions).toHaveLength(0)
   })
 
   it('admin terminate-one and terminate-user remove from the mock state', () => {
-    mockGet('/auth/sessions/admin/sess-viewer-1', { _method: 'DELETE' })
-    mockGet('/auth/sessions/admin/terminate-user', { user_id: 2 })
-    const { sessions } = mockGet('/auth/sessions/admin') as { sessions: Array<{ id: string }> }
+    cannedGet('/auth/sessions/admin/sess-viewer-1', { _method: 'DELETE' })
+    cannedGet('/auth/sessions/admin/terminate-user', { user_id: 2 })
+    const { sessions } = cannedGet('/auth/sessions/admin') as { sessions: Array<{ id: string }> }
     expect(sessions.map((s) => s.id)).not.toContain('sess-viewer-1')
     expect(sessions.map((s) => s.id)).not.toContain('sess-ops-1')
     expect(sessions.map((s) => s.id)).not.toContain('sess-ops-2')
@@ -98,9 +98,9 @@ describe('round 18: demo-mock sessions contract', () => {
   })
 
   it('admin mutations reject a non-admin mock-side (server-style)', () => {
-    setMockCurrentMe(['operator'], [])
-    expect(() => mockGet('/auth/sessions/admin/sess-ops-1', { _method: 'DELETE' })).toThrow('API 403')
-    expect(() => mockGet('/auth/sessions/admin/terminate-user', { user_id: 2 })).toThrow('API 403')
+    setCannedCurrentMe(['operator'], [])
+    expect(() => cannedGet('/auth/sessions/admin/sess-ops-1', { _method: 'DELETE' })).toThrow('API 403')
+    expect(() => cannedGet('/auth/sessions/admin/terminate-user', { user_id: 2 })).toThrow('API 403')
   })
 
   it('normalizeSessionList accepts a bare array, {sessions} and {data}', () => {
@@ -207,7 +207,7 @@ describe('round 18: admin sessions page', () => {
   })
 
   it('non-admin cannot reach the page and sees no nav link', async () => {
-    setMockCurrentMe(['operator'], [])
+    setCannedCurrentMe(['operator'], [])
     renderAuthed('admin-sessions', 'operator')
     await waitFor(() => expect(screen.getByTestId('admin-sessions-denied')).toBeInTheDocument())
     expect(screen.queryByTestId('admin-sessions-table')).not.toBeInTheDocument()

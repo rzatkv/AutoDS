@@ -10,7 +10,7 @@
  * token) and records the theme at every step, using soft expectations
  * so one failure does not hide the rest. Run against the demo build:
  *
- *   VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true npx vite build --outDir /tmp/autods-theme-probe/AutoDS
+ *   VITE_BASE=/AutoDS/ npx vite build --outDir /tmp/autods-theme-probe/AutoDS
  *   python3 -m http.server 4173 --directory /tmp/autods-theme-probe &
  *   npx playwright test e2e/theme-persist-repro.probe.spec.ts
  *

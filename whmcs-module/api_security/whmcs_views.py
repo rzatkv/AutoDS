@@ -324,8 +324,8 @@ def whmcs_sso(request):
             "public_id": svc.public_id,
             # service_id is the PUBLIC id: the panel stores it as the SSO
             # service key and loads /whmcs/services/<public_id> with it
-            # (the numeric DB id would 404 there, like the mock's
-            # service_id which is the public id too).
+            # (the numeric DB id would 404 there; the service_id is the
+            # public id too).
             "service_id": svc.public_id,
             "expires_in": SSO_BEARER_TTL,
         })
@@ -623,11 +623,10 @@ def whmcs_service_shape_apply(request, service_id: int):
     {"bandwidth_mbps": <number>, "type": "input"|"output"} — the
     panel's {"policy", "direction"} is accepted too and maps to the
     same store. Runs through the same service layer as shape-check
-    (mock-safe: no real router exists in this environment), so a
-    limit the check already recorded as configured reports
-    already-configured instead of applying twice. Response shape is
-    the shape-check shape: {"configured", "applied", "source",
-    "policy", "direction"}."""
+    (no real router is configured in this environment yet, so the
+    check reports 501 until a real device check exists). Response
+    shape is the shape-check shape: {"configured", "applied",
+    "source", "policy", "direction"}."""
     try:
         body = _read_body(request)
         verify_request(request, "POST", request.path, body)
@@ -662,8 +661,8 @@ def whmcs_service_shape_apply(request, service_id: int):
         try:
             return JsonResponse(shape_apply(svc, policy, direction))
         except ServicesError as exc:
-            # Production gate: the mock shape store runs in demo mode
-            # only; surface its 501 instead of a bare 500.
+            # The shape store is unavailable without a real device
+            # check; surface its 501 instead of a bare 500.
             raise AutoDSApiError(exc.status, exc.message)
     except AutoDSApiError as e:
         from api_security.whmcs_verify import api_error_response

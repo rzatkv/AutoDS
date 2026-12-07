@@ -4,7 +4,7 @@ import { Modal } from '../components/Modal'
 import { Card, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { formatBytes, formatDateInSystem, isValidIsoDate, t } from '../i18n'
-import { type ServiceItem } from '../mockData'
+import { type ServiceItem } from '../domain'
 import { DataTable, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
 
@@ -23,7 +23,7 @@ export function ReportsPage() {
   const [scopeId, setScopeId] = useState('')
   const [exportOpen, setExportOpen] = useState(false)
   // The backend returns {data:[{public_id, used_bytes, ...}]} for
-  // top-consumers; the demo mock returns {rows:[{public_id,
+  // top-consumers; the canned layer returns {rows:[{public_id,
   // bytes_total}]} — accept both.
   const consumers = useLiveQuery<{ rows?: ConsumerRow[]; data?: Array<{ public_id: string; used_bytes?: number; bytes_total?: number }> }>(
     '/reports/top-consumers', { rows: [] },
@@ -35,7 +35,7 @@ export function ReportsPage() {
   }))
   // Peak analysis requires a granularity (1m/5m/1h/1d) and returns
   // {data:[{public_id, period_start, bytes_total}]} — show the single
-  // biggest peak; the mock returns one {peak_period, peak_bytes} row.
+  // biggest peak; the canned layer returns one {peak_period, peak_bytes} row.
   const peak = useLiveQuery<{ peak_period?: string; peak_bytes?: number; data?: Array<{ public_id: string; period_start: string; bytes_total: number }> }>(
     '/reports/peak-analysis?granularity=1d', { peak_period: '', peak_bytes: 0 },
   )

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound } from '../mockData'
+import { cannedGet, resetCannedRound } from '../cannedData'
 
 // Live layer: stubbed like login.test.tsx.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
@@ -12,23 +12,23 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
 })
 
 function renderLogin(demo = true) {
-  vi.stubEnv('VITE_DEMO_MODE', demo ? 'true' : 'false')
+  vi.stubEnv('VITE_CANNED_DATA', demo ? '' : 'false')
   window.location.hash = '#/login'
   return render(<App />)
 }
 
 function enableCustomCaptcha() {
-  mockGet('/settings/captcha/update', { enabled: true, provider: 'custom', custom_models: ['math'] })
+  cannedGet('/settings/captcha/update', { enabled: true, provider: 'custom', custom_models: ['math'] })
 }
 
 function disableCaptcha() {
   // Captcha is ON by default (custom): tests asserting "no challenge"
   // must turn it off first.
-  mockGet('/settings/captcha/update', { enabled: false, provider: 'off', custom_models: [] })
+  cannedGet('/settings/captcha/update', { enabled: false, provider: 'off', custom_models: [] })
 }
 
 function solveQuestion(text: string): string {

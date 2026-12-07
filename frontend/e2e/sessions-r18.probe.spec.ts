@@ -4,7 +4,7 @@
  * User side (Profile → «نشست‌های فعال») and admin side
  * (#/admin-sessions), against the demo build served locally:
  *
- *   VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true npm run build
+ *   VITE_BASE=/AutoDS/ npm run build
  *   npx vite preview --port 4173
  *   PLAYWRIGHT_BASE_URL=http://localhost:4173/AutoDS npx playwright test e2e/sessions-r18.probe.spec.ts
  *
@@ -22,7 +22,7 @@ async function seedSession(page: Page, theme: 'dark' | 'light' = 'dark') {
     window.localStorage.setItem('autods.token', 'probe-token')
     window.localStorage.setItem(
       'autods.user',
-      JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+      JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
     )
     window.localStorage.setItem('autods.lang', 'fa')
     window.localStorage.setItem('autods.theme.mode', mode)

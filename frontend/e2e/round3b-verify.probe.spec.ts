@@ -11,7 +11,7 @@
  * Run against the probe build (the coordinator owns the dist rebuild),
  * from frontend/:
  *
- *   VITE_BASE=/AutoDS/ VITE_DEMO_MODE=true npx vite build --outDir /tmp/autods-round3b/AutoDS
+ *   VITE_BASE=/AutoDS/ npx vite build --outDir /tmp/autods-round3b/AutoDS
  *   python3 -m http.server 4174 --bind 127.0.0.1 --directory /tmp/autods-round3b &
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:4174/AutoDS npx playwright test e2e/round3b-verify.probe.spec.ts
  *
@@ -29,7 +29,7 @@ async function seedSession(page: import('@playwright/test').Page) {
     window.localStorage.setItem('autods.token', 'probe-token')
     window.localStorage.setItem(
       'autods.user',
-      JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }),
+      JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }),
     )
     window.localStorage.setItem('autods.lang', 'en')
   })

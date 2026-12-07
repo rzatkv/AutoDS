@@ -415,7 +415,7 @@ class ParseNfdumpTests(BaseNfsenPull):
             ["185.10.20.0/29"])
         self.assertEqual(parsed["flows"], 0)
         self.assertEqual(parsed["unparseable"], 2)
-        self.assertEqual(len(parsed["unparseable_samples"]), 2)
+        self.assertEqual(len(parsed["unparseable_examples"]), 2)
 
 
 class IfindexTests(BaseNfsenPull):

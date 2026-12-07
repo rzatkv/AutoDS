@@ -1,3 +1,5 @@
 .env
 .secrets
 **/__pycache__
+# Test suite: never shipped in the server image (user, 2026-12-07).
+core/tests

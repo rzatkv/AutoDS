@@ -9,19 +9,17 @@ never returned. Nothing here opens a real connection to WHMCS, a router
 or an NfSen collector except the outbound webhook POST itself (urllib /
 requests to the admin-configured URL, HMAC-signed exactly like the
 inbound WHMCS scheme: ``METHOD|path|timestamp|nonce|sha256(body)``).
-The NfSen pull is mock data, marked ``{"source": "mock"}`` — the live
-NfSen integration is explicitly mock today.
+No NfSen pull runs until a real NfSen server with SSH credentials is
+configured; until then the pull is skipped and nothing is fabricated.
 """
 import hashlib
 import hmac as hmac_mod
-import ipaddress
 import json
 import secrets
 import time
 import uuid
-from datetime import timedelta, timezone as dt_timezone
+from datetime import timedelta
 
-from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 
@@ -57,7 +55,6 @@ from core.models_generated import (
     TrafficRawUsage,
 )
 from core.phase3_services import log_system
-from core.phase4_services import ensure_period, evaluate_alerts
 from core.services_common import (  # noqa: F401  (_singleton/_configured/_enc re-exported)
     ServicesError,
     _configured,
@@ -683,62 +680,10 @@ def action_shell_update(row, data):
 
 def nfsen_consumed(filters=None):
     """All consumed traffic from NfSen, filterable by interface, single IP
-    and IP range. MOCK (demo mode only): the live NfSen integration is mock
-    today, so rows are derived deterministically from the services' recorded
-    consumption and IP ranges, and the response is marked {"source": "mock"}.
-    In production the flow counts come only from a real nfdump read — until
-    that exists the endpoint returns no rows instead of fabricated ones."""
-    if not settings.DEMO_MODE:
-        return {"source": "nfdump-ssh", "rows": []}
-    filters = filters or {}
-    interface = (filters.get("interface") or "").strip()
-    ip = (filters.get("ip") or "").strip()
-    ip_start = (filters.get("ip_start") or "").strip()
-    ip_end = (filters.get("ip_end") or "").strip()
-    wanted_ip = None
-    if ip:
-        try:
-            wanted_ip = ipaddress.ip_address(ip)
-        except ValueError:
-            raise ServicesError("ip must be a valid IP address", 400)
-    range_start = range_end = None
-    if ip_start or ip_end:
-        try:
-            range_start = ipaddress.ip_address(ip_start) if ip_start else None
-            range_end = ipaddress.ip_address(ip_end) if ip_end else None
-        except ValueError:
-            raise ServicesError("ip_start/ip_end must be valid IP addresses", 400)
-    now = timezone.now()
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    rows = []
-    for svc in Services.objects.filter(archived_at__isnull=True):
-        if not svc.ip_range:
-            continue
-        try:
-            network = ipaddress.ip_network(svc.ip_range, strict=False)
-        except ValueError:
-            continue
-        first_ip = network.network_address
-        if interface and interface not in (svc.interface_on_device or ""):
-            continue
-        if wanted_ip is not None and wanted_ip not in network:
-            continue
-        if range_start is not None and first_ip < range_start:
-            continue
-        if range_end is not None and first_ip > range_end:
-            continue
-        used = service_used_bytes(svc.id)
-        rows.append({
-            "interface": svc.interface_on_device or "",
-            "ip": str(first_ip),
-            "bytes_total": used,
-            "flows": (int(hashlib.sha256(
-                ("%s:%s" % (svc.public_id, first_ip)).encode()).hexdigest()[:6], 16) % 900) + 100,
-            "first_seen": day_start,
-            "last_seen": now,
-        })
-    rows.sort(key=lambda r: r["bytes_total"], reverse=True)
-    return {"source": "mock", "rows": rows}
+    and IP range. The flow counts come only from a real nfdump read —
+    until that exists the endpoint returns no rows instead of
+    fabricated ones."""
+    return {"source": "nfdump-ssh", "rows": []}
 
 
 def action_logs_list(limit=100):
@@ -953,58 +898,29 @@ def shape_policy_for_bandwidth(bandwidth_mbps, direction):
 
 
 def _shape_record(service, policy, direction):
-    """Shared mock store for shape check/apply: if the policy is
-    already recorded as configured on the device, report
-    already-configured; otherwise record the applied action
-    (ActionLog + module log category "shape") and report applied.
-
-    DEMO MODE ONLY: in production there is no real Cisco device
-    check in this round, so a shape check/apply must NOT write a fake
-    "succeeded" ActionLog row (user, 2026-12-07 — demo data on the
-    live site). Production callers get 501 and nothing is written.
+    """Shared store for shape check/apply. There is no real Cisco device
+    check in this round, so a shape check/apply always reports 501 and
+    writes nothing — never a fake "succeeded" ActionLog row
+    (user, 2026-12-07).
     """
-    if not settings.DEMO_MODE:
-        raise ServicesError(
-            "shape check is not available: no real device check is "
-            "configured", 501)
-    if direction not in ("input", "output"):
-        raise ServicesError('direction must be "input" or "output"', 400)
-    if not (policy or "").strip():
-        raise ServicesError("policy is required", 400)
-    policy = policy.strip()
-    detail = "policy=%s direction=%s" % (policy, direction)
-    existing = ActionLog.objects.filter(
-        service=service, action="shape", status="succeeded",
-        detail__icontains=detail).first()
-    if existing is not None:
-        return {"configured": True, "applied": False, "source": "mock",
-                "policy": policy, "direction": direction}
-    ActionLog.objects.create(
-        action="shape", device=service.router_device or "",
-        service=service, service_public_id=service.public_id,
-        status="succeeded",
-        detail="shape applied (mock device check): " + detail)
-    log_module(
-        "shape",
-        "Shape applied for %s: %s" % (service.public_id, detail),
-        service=service)
-    return {"configured": False, "applied": True, "source": "mock",
-            "policy": policy, "direction": direction}
+    raise ServicesError(
+        "shape check is not available: no real device check is "
+        "configured", 501)
 
 
 def shape_check(service, policy, direction):
-    """Mock device check, DEMO MODE ONLY (see _shape_record): in
-    production this raises 501 and writes nothing — the real Cisco
-    check is out of scope for this round."""
+    """Device check for a Shape limit (see _shape_record): in this round
+    it always raises 501 and writes nothing — the real Cisco check is
+    out of scope for this round."""
     return _shape_record(service, policy, direction)
 
 
 def shape_apply(service, policy, direction):
-    """Apply a Shape limit on the device, DEMO MODE ONLY (see
-    _shape_record): in production this raises 501 and writes nothing.
-    The real Cisco SSH apply is out of scope for this round (no real
-    router in this environment); the provision flow
-    (provision_service) is the one that runs router shells."""
+    """Apply a Shape limit on the device (see _shape_record): in this
+    round it always raises 501 and writes nothing. The real Cisco SSH
+    apply is out of scope for this round (no real router in this
+    environment); the provision flow (provision_service) is the one
+    that runs router shells."""
     return _shape_record(service, policy, direction)
 
 
@@ -1516,107 +1432,6 @@ def apply_inbound_event(event, payload):
     return False, "unknown event"
 
 
-# ---------------------------------------------------------------------------
-# NfSen pull cycle (item 16b) — mock source
-# ---------------------------------------------------------------------------
-
-def mock_increment_for(service_id, bucket):
-    """Deterministic mock usage increment for one service in one 5-minute
-    bucket (1..11 MB), so a repeated pull of the same bucket is a no-op
-    via the TrafficRawUsage unique key."""
-    digest = hashlib.sha256(
-        ("%d:%s" % (service_id, bucket.isoformat())).encode()).hexdigest()
-    return (int(digest[:8], 16) % (10 * 1024 * 1024)) + (1024 * 1024)
-
-
-def _align_5min(value):
-    return value.replace(minute=value.minute - value.minute % 5,
-                         second=0, microsecond=0)
-
-
-def nfsen_pull_cycle(now=None):
-    """Fetch usage from NfSen (mock) and update usage totals, per-service
-    consumption, and run exhaustion checks. Returns a summary with
-    {"source": "mock"}."""
-    now = now or timezone.now()
-    bucket = _align_5min(now.astimezone(dt_timezone.utc))
-    hour_start = bucket.replace(minute=0)
-    day = bucket.date()
-    summary = {"source": "mock", "bucket": bucket.isoformat(),
-               "services": 0, "bytes_total": 0,
-               "alerts_created": [], "actions_applied": []}
-    for svc in Services.objects.filter(
-            status="active", archived_at__isnull=True):
-        increment = mock_increment_for(svc.id, bucket)
-        raw, created = TrafficRawUsage.objects.get_or_create(
-            service_id=svc.id, nfsen_source_id=svc.nfsen_source_id_id,
-            bucket_start=bucket,
-            defaults={"bytes_in": increment * 6 // 10,
-                      "bytes_out": increment * 4 // 10})
-        if not created:
-            continue
-        summary["services"] += 1
-        summary["bytes_total"] += increment
-        hourly, _ = TrafficHourlyUsage.objects.get_or_create(
-            service_id=svc, period_start=hour_start,
-            defaults={"bytes_in": 0, "bytes_out": 0})
-        hourly.bytes_in = int(hourly.bytes_in or 0) + increment * 6 // 10
-        hourly.bytes_out = int(hourly.bytes_out or 0) + increment * 4 // 10
-        hourly.save(update_fields=["bytes_in", "bytes_out"])
-        daily, _ = TrafficDailyUsage.objects.get_or_create(
-            service_id=svc, period_start=day,
-            defaults={"bytes_in": 0, "bytes_out": 0})
-        daily.bytes_in = int(daily.bytes_in or 0) + increment * 6 // 10
-        daily.bytes_out = int(daily.bytes_out or 0) + increment * 4 // 10
-        daily.save(update_fields=["bytes_in", "bytes_out"])
-        period = TrafficPeriodUsage.objects.filter(
-            service_id=svc, closed_at__isnull=True).order_by("-period_end").first()
-        if period is None:
-            # No open period: ensure_period creates it and derives used
-            # from the raw rows (which already include this bucket), so
-            # no manual increment is needed in this branch.
-            ensure_period(svc)
-        else:
-            # NOTE: ensure_period is NOT called here: it recomputes
-            # used_bytes from the raw rows, which would clobber a period
-            # whose usage predates raw-row ingestion and then double-count
-            # this bucket (it also loses 1 unit to the 60/40 int split).
-            period.used_bytes = int(period.used_bytes or 0) + increment
-            period.save(update_fields=["used_bytes"])
-        TrafficRecord.objects.create(
-            service=svc, package=None, bytes=increment,
-            kind="usage")
-        created_alerts = evaluate_alerts(svc)
-        for alert in created_alerts:
-            summary["alerts_created"].append({
-                "service_public_id": svc.public_id,
-                "threshold_percent": int(alert.threshold_percent)})
-        status, used = _service_api_status(svc)
-        if status == "limited":
-            effective = effective_exhaustion_action(svc)
-            action = None
-            if effective is not None and effective.get("policy"):
-                action = effective["policy"].get("action")
-            detail = "100%% exhaustion (mock NfSen pull); policy action %s" % (
-                action or "none")
-            ActionLog.objects.create(
-                action=action or "throttle", device=svc.router_device or "",
-                service=svc, service_public_id=svc.public_id,
-                status="succeeded", detail=detail)
-            restriction = {"throttle": "throttled",
-                           "block_internet": "blocked",
-                           "shutdown_interface": "shutdown"}.get(action)
-            if restriction and svc.restriction_state != restriction:
-                svc.restriction_state = restriction
-                svc.save(update_fields=["restriction_state"])
-            summary["actions_applied"].append({
-                "service_public_id": svc.public_id, "action": action})
-    cfg = sync_settings()
-    cfg.last_pull_at = timezone.now()
-    cfg.save(update_fields=["last_pull_at"])
-    return summary
-
-
 def _cycle_due(last_at):
     if last_at is None:
         return True
@@ -1642,7 +1457,7 @@ def _real_pull_available():
     registered as a device with its username/password — that is what
     makes a configured server a REAL one the puller can talk to).
     Returns (available, reason): the reason names exactly what is
-    missing, so the mock fallback below can log it honestly."""
+    missing, so the skip below can state it honestly."""
     try:
         import paramiko  # noqa: F401
     except ImportError:
@@ -1665,14 +1480,13 @@ def _real_pull_available():
 def run_nfsen_pull_if_due(force=False, now=None):
     cfg = sync_settings()
     if not force and not _cycle_due(cfg.last_pull_at):
-        return {"due": False, "skipped": True, "source": "mock"}
+        return {"due": False, "skipped": True, "source": "unconfigured"}
     # Core spec (2026-12-01) beat wiring: the REAL puller
     # (pull_nfsen_for_all_services — nfdump over SSH, with the quota
     # trigger wired in) runs when a real NfSen server is configured
-    # AND paramiko is available. Otherwise the mock cycle runs ONLY
-    # under DEMO_MODE — in production (fresh install, NfSen not yet
-    # configured) the pull is skipped and nothing is fabricated, so a
-    # production DB never fills with simulated usage rows.
+    # AND paramiko is available. Otherwise the pull is skipped and
+    # nothing is fabricated, so a production DB never fills with
+    # simulated usage rows.
     available, reason = _real_pull_available()
     if available:
         from core.services_services import pull_nfsen_for_all_services
@@ -1680,17 +1494,8 @@ def run_nfsen_pull_if_due(force=False, now=None):
         result = pull_nfsen_for_all_services(now=now)
         result["due"] = True
         return result
-    if not settings.DEMO_MODE:
-        log_system("info", "beat",
-                   "NfSen pull skipped (not configured): " + reason,
-                   {"source": "unconfigured"})
-        return {"due": True, "skipped": True, "source": "unconfigured",
-                "real_pull_unavailable_reason": reason}
-    result = nfsen_pull_cycle(now=now)
-    result["due"] = True
-    result["real_pull_unavailable_reason"] = reason
     log_system("info", "beat",
-               "NfSen pull ran the MOCK cycle: " + reason + " — usage "
-               "numbers are simulated and no shell was executed",
-               {"source": "mock"})
-    return result
+               "NfSen pull skipped (not configured): " + reason,
+               {"source": "unconfigured"})
+    return {"due": True, "skipped": True, "source": "unconfigured",
+            "real_pull_unavailable_reason": reason}

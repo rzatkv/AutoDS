@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { DEMO_EMAIL, DEMO_PASSWORD } from '../components/LoginPage'
+import { CANNED_LOGIN_EMAIL, cannedPassword } from '../cannedData'
 
 // Live layer: stubbed like frontend.test.tsx — the real hook polls
 // every 5s, which would make dashboard assertions flaky.
@@ -13,14 +13,14 @@ afterEach(() => {
 })
 
 function renderDemo(route: string) {
-  vi.stubEnv('VITE_DEMO_MODE', 'true')
+  vi.stubEnv('VITE_CANNED_DATA', '')
   window.location.hash = '#/' + route
   return render(<App />)
 }
 
 describe('demo login page (2026-11-29 redirect)', () => {
   it('lands on the login page from an empty hash in demo mode', () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    vi.stubEnv('VITE_CANNED_DATA', '')
     window.location.hash = ''
     render(<App />)
     expect(screen.getByTestId('login-page')).toBeInTheDocument()
@@ -41,11 +41,11 @@ describe('demo login page (2026-11-29 redirect)', () => {
     expect(document.querySelector('.login-form')).not.toBeNull()
     expect(screen.getByTestId('language-toggle')).toBeInTheDocument()
     expect(screen.getByTestId('theme-toggle')).toBeInTheDocument()
-    const demo = screen.getByTestId('demo-credentials')
-    expect(demo).toHaveTextContent(DEMO_EMAIL)
-    expect(demo).toHaveTextContent(DEMO_PASSWORD)
-    expect(demo).toHaveTextContent('demo@autods.local')
-    expect(demo).toHaveTextContent('demo1234')
+    const demo = screen.getByTestId('canned-credentials')
+    expect(demo).toHaveTextContent(CANNED_LOGIN_EMAIL)
+    expect(demo).toHaveTextContent(cannedPassword())
+    expect(demo).toHaveTextContent('canned@autods.local')
+    expect(demo).toHaveTextContent('canned1234')
   })
 
   it('hero slides are static: no auto-rotation, dots still switch manually', () => {
@@ -78,8 +78,8 @@ describe('demo login page (2026-11-29 redirect)', () => {
 
   it('pre-fills the demo credentials like LMP’s demo login', () => {
     renderDemo('login')
-    expect(screen.getByTestId('login-username')).toHaveValue(DEMO_EMAIL)
-    expect(screen.getByTestId('login-password')).toHaveValue(DEMO_PASSWORD)
+    expect(screen.getByTestId('login-username')).toHaveValue(CANNED_LOGIN_EMAIL)
+    expect(screen.getByTestId('login-password')).toHaveValue(cannedPassword())
   })
 
   it('opens the dashboard with the demo credentials', async () => {
@@ -87,7 +87,7 @@ describe('demo login page (2026-11-29 redirect)', () => {
     fireEvent.click(screen.getByTestId('login-submit'))
     await waitFor(() => expect(screen.getByTestId('dashboard-summary')).toBeInTheDocument())
     expect(screen.queryByTestId('login-page')).not.toBeInTheDocument()
-    expect(window.localStorage.getItem('autods.token')).toBe('mock-token')
+    expect(window.localStorage.getItem('autods.token')).toBe('canned-token')
   })
 
   it('shows a clear error for wrong credentials and stays on the login page', async () => {
@@ -119,7 +119,7 @@ describe('demo login page (2026-11-29 redirect)', () => {
     fireEvent.click(screen.getByTestId('language-toggle'))
     fireEvent.click(screen.getByTestId('language-option-en'))
     expect(screen.getByTestId('login-submit')).toHaveTextContent('Sign in')
-    expect(screen.getByTestId('demo-credentials')).toHaveTextContent('Use these credentials to enter the demo:')
+    expect(screen.getByTestId('canned-credentials')).toHaveTextContent('Use these credentials to sign in:')
   })
 
   it('returns to the login page on sign-out in demo mode', async () => {

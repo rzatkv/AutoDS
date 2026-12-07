@@ -3,8 +3,7 @@ import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
 import { formatBytes, t, type Lang, type TranslationKey } from '../i18n'
-import { type ServiceItem, type TrafficBasisResolved } from '../mockData'
-import { usedPercentOf } from '../mockData'
+import { type ServiceItem, type TrafficBasisResolved, usedPercentOf } from '../domain'
 import { type CustomerRow } from './CustomersPage'
 import { type BackendDeviceRow, normalizeDevice, type DeviceRow } from './DevicesPage'
 import { EmptyState, LoadState, PageIntro } from './shared'
@@ -91,7 +90,7 @@ export function serviceOrigin(service: ServiceItem): string {
   return service.origin ?? service.source ?? 'whmcs'
 }
 
-/** Normalize one service row: the demo mock returns {customer:
+/** Normalize one service row: the canned layer returns {customer:
  * 'demo-customer-01', used_bytes, ...} while the real backend
  * (service_to_dict) returns {data:[{id: uuid, client_id, origin,
  * ...}]} with no customer name and no used_bytes — the list endpoint

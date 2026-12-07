@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-import { mockGet, resetMockRound, resetMockWidgetsRound } from '../mockData'
+import { cannedGet, resetCannedRound, resetCannedWidgetsRound } from '../cannedData'
 
 // Same live stub as the other suites: mock data served synchronously.
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 
 beforeEach(() => {
-  resetMockRound()
-  resetMockWidgetsRound()
+  resetCannedRound()
+  resetCannedWidgetsRound()
 })
 
 function renderAuthed(route: string) {
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'demo@autods.local', role: 'super_admin' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', email: 'canned@autods.local', role: 'super_admin' }))
   window.location.hash = '#/' + route
   return render(<App />)
 }
@@ -366,16 +366,16 @@ describe('widgets round: new pages render', () => {
     renderAuthed('api-docs')
     await waitFor(() => expect(screen.getByTestId('api-docs-page')).toBeInTheDocument())
     // Samples tab: every op renders a real-body sample with a copy button.
-    fireEvent.click(screen.getByTestId('api-docs-tab-samples'))
-    const sample = screen.getByTestId('docs-op-sample')
+    fireEvent.click(screen.getByTestId('api-docs-tab-examples'))
+    const sample = screen.getByTestId('docs-op-example')
     expect(sample.textContent).toMatch(/curl/)
-    expect(sample.textContent).toMatch(/demo@autods\.local/)
+    expect(sample.textContent).toMatch(/admin@example\.com/)
     expect(sample.querySelectorAll('[data-testid="docs-copy-button"]')).toHaveLength(1)
     // The same op renders in Python and Go too.
     fireEvent.click(screen.getByText('Python'))
-    expect(screen.getByTestId('docs-op-sample').textContent).toMatch(/import requests/)
+    expect(screen.getByTestId('docs-op-example').textContent).toMatch(/import requests/)
     fireEvent.click(screen.getByText('Go'))
-    expect(screen.getByTestId('docs-op-sample').textContent).toMatch(/package main/)
+    expect(screen.getByTestId('docs-op-example').textContent).toMatch(/package main/)
   })
 })
 
@@ -408,7 +408,7 @@ describe('widgets round: settings — API keys, sync interval, webhooks', () => 
     fireEvent.change(screen.getByTestId('sync-interval-minutes'), { target: { value: '10' } })
     fireEvent.click(screen.getByTestId('sync-interval-save'))
     await waitFor(() => expect(screen.getByTestId('sync-interval-saved')).toBeInTheDocument())
-    expect(mockGet('/settings/sync-interval')).toEqual({ interval_minutes: 10 })
+    expect(cannedGet('/settings/sync-interval')).toEqual({ interval_minutes: 10 })
     expect(window.localStorage.getItem('autods.sync.interval')).toBe('10')
   })
 
@@ -442,7 +442,7 @@ describe('widgets round: settings — API keys, sync interval, webhooks', () => 
     await waitFor(() => expect(screen.getByTestId('webhook-outbound-secret-new')).toBeInTheDocument())
     expect(screen.getByTestId('webhook-outbound-secret-new')).toHaveTextContent('whsec_')
     // The mock never returns a secret in the PUT response (backend parity).
-    const after = mockGet('/settings/webhooks') as { outbound: { secret: unknown; secret_configured: boolean } }
+    const after = cannedGet('/settings/webhooks') as { outbound: { secret: unknown; secret_configured: boolean } }
     expect(after.outbound.secret).toBeNull()
     expect(after.outbound.secret_configured).toBe(true)
   })
@@ -457,19 +457,19 @@ describe('widgets round: settings — API keys, sync interval, webhooks', () => 
 
 describe('widgets round: mock contracts', () => {
   it('dashboard endpoints return the contract shapes', () => {
-    expect(mockGet('/dashboard/stats')).toEqual({
+    expect(cannedGet('/dashboard/stats')).toEqual({
       active_services: 4, inactive_services: 2,
       active_customers_with_active_service: 4, customers_with_expired_or_deleted_service: 2,
     })
-    const hourly = mockGet('/dashboard/hourly-traffic') as { hours: Array<{ hour: string }> }
+    const hourly = cannedGet('/dashboard/hourly-traffic') as { hours: Array<{ hour: string }> }
     expect(hourly.hours[0].hour).toBe('00')
     expect(hourly.hours[hourly.hours.length - 1].hour).toBe(String(new Date().getHours()).padStart(2, '0'))
-    const layout = mockGet('/dashboard/layout') as { order: string[] }
+    const layout = cannedGet('/dashboard/layout') as { order: string[] }
     expect(layout.order).toHaveLength(6)
   })
 
   it('WHMCS module settings carry only the customer-visibility flags (defaults true) — no money keys', () => {
-    const settings = mockGet('/whmcs/module/settings') as Record<string, unknown>
+    const settings = cannedGet('/whmcs/module/settings') as Record<string, unknown>
     expect(settings.show_usage_graph).toBe(true)
     expect(settings.show_usage_log).toBe(true)
     expect(settings.show_purchase_log).toBe(true)
@@ -482,20 +482,20 @@ describe('widgets round: mock contracts', () => {
   it('sync interval defaults to 5 with no stored value (probe-caught: Number(null) is 0, not NaN)', async () => {
     window.localStorage.removeItem('autods.sync.interval')
     vi.resetModules()
-    const fresh = await import('../mockData')
-    expect(fresh.mockGet('/settings/sync-interval')).toEqual({ interval_minutes: 5 })
+    const fresh = await import('../cannedData')
+    expect(fresh.cannedGet('/settings/sync-interval')).toEqual({ interval_minutes: 5 })
     // A stored 0/negative still clamps to the minimum 1, not the default.
     window.localStorage.setItem('autods.sync.interval', '0')
     vi.resetModules()
-    const freshZero = await import('../mockData')
-    expect(freshZero.mockGet('/settings/sync-interval')).toEqual({ interval_minutes: 1 })
+    const freshZero = await import('../cannedData')
+    expect(freshZero.cannedGet('/settings/sync-interval')).toEqual({ interval_minutes: 1 })
     window.localStorage.removeItem('autods.sync.interval')
     vi.resetModules()
-    await import('../mockData')
+    await import('../cannedData')
   })
 
   it('webhook settings + deliveries return the backend shapes', () => {
-    const settings = mockGet('/settings/webhooks') as {
+    const settings = cannedGet('/settings/webhooks') as {
       outbound: { secret: unknown; secret_configured: boolean; events: string[] }
       inbound: { secret: unknown; accepted_events: string[]; endpoint_url: string }
     }
@@ -504,7 +504,7 @@ describe('widgets round: mock contracts', () => {
     expect(settings.inbound.secret).toBeNull()
     expect(settings.inbound.accepted_events).toContain('service.purchased')
     expect(settings.inbound.endpoint_url).toContain('/api/v1/webhooks/inbound')
-    const deliveries = mockGet('/settings/webhooks/deliveries') as {
+    const deliveries = cannedGet('/settings/webhooks/deliveries') as {
       items: Array<{ target_or_source: string; direction: string }>
     }
     expect(deliveries.items.length).toBeGreaterThan(0)

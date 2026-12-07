@@ -9,16 +9,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
 import { formatDateInSystem, formatDateTimeInSystem } from '../i18n'
 import { convertDate, formatCalDate, fromJdn, toLocaleDigits, todayJdn } from '../calendar'
-import { mockGet, resetMockRound } from '../mockData'
+import { cannedGet, resetCannedRound } from '../cannedData'
 
 vi.mock('../live/useLiveData', () => import('./live-stub'))
 vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,FAKEQR' } }))
 
 beforeEach(() => {
-  resetMockRound()
+  resetCannedRound()
   window.localStorage.clear()
   window.localStorage.setItem('autods.token', 'test-token')
-  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'demo@autods.local' }))
+  window.localStorage.setItem('autods.user', JSON.stringify({ username: 'demo', role: 'super_admin', email: 'canned@autods.local' }))
 })
 
 function renderLang(lang: 'fa' | 'en', route: string) {
@@ -237,7 +237,7 @@ describe('follow-up: customers birth_date picker + column', () => {
     expect(input).toHaveValue('۱۳۶۹-۰۲-۳۰')
     fireEvent.click(screen.getByTestId('customer-form-submit'))
     await waitFor(() => expect(screen.getByTestId('customers-table')).toHaveTextContent('۳۰ اردیبهشت ۱۳۶۹'))
-    const customers = (mockGet('/customers') as { customers: Array<{ id: number; birth_date?: string | null }> }).customers
+    const customers = (cannedGet('/customers') as { customers: Array<{ id: number; birth_date?: string | null }> }).customers
     expect(customers.find((c) => c.id === 1)?.birth_date).toBe('1990-05-20')
   })
 
@@ -256,7 +256,7 @@ describe('follow-up: customers birth_date picker + column', () => {
     expect(input).toHaveValue('۱۴۰۵-۰۹-۱۴')
     fireEvent.click(screen.getByTestId('customer-form-submit'))
     await waitFor(() => expect(screen.getByTestId('customer-notice')).toHaveTextContent('مشتری ایجاد شد'))
-    const customers = (mockGet('/customers') as { customers: Array<{ display_name?: string; birth_date?: string | null }> }).customers
+    const customers = (cannedGet('/customers') as { customers: Array<{ display_name?: string; birth_date?: string | null }> }).customers
     const created = customers.find((c) => c.display_name === 'مشتری تولد')
     expect(created?.birth_date).toBe('2026-12-05')
   })

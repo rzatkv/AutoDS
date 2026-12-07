@@ -8,10 +8,11 @@
 // calls a provider directly. It calls the backend proxy
 // GET /weather/current (which does the provider calls + fallback chain
 // server-side) and POST /settings/weather/test for the connection test.
-// In demo/mock mode there is no backend, so the frontend calls
-// Open-Meteo directly (free, no key); a keyed provider in the demo
-// returns deterministic mock data instead — no real key, no real call.
-import { apiGet, apiPost, isMockMode } from './api'
+// In canned-data mode there is no backend, so the frontend calls
+// Open-Meteo directly (free, no key); a keyed provider in the canned
+// build returns deterministic canned data instead — no real key, no
+// real call.
+import { apiGet, apiPost, isCannedDataMode } from './api'
 import { loadWeather } from './useWeather'
 import {
   fetchCurrentWeather,
@@ -52,7 +53,7 @@ export interface WeatherProviderConfig {
 }
 
 /**
- * The apiKey field is ONLY used for the demo/mock path and for SENDING
+ * The apiKey field is ONLY used for the canned-data path and for SENDING
  * a newly entered key to the backend on save (owned by the Settings
  * agent). A stored key is never read back from the server — the server
  * only returns has_key / key_hint — so a config loaded from the server
@@ -87,7 +88,7 @@ export function getStoredProviderConfig(): WeatherProviderConfig {
   }
 }
 
-/** Persist the provider config locally (demo/mock source of truth). */
+/** Persist the provider config locally (canned-data source of truth). */
 export function saveProviderConfigLocal(config: WeatherProviderConfig): void {
   if (typeof window === 'undefined') return
   window.localStorage.setItem(
@@ -99,12 +100,12 @@ export function saveProviderConfigLocal(config: WeatherProviderConfig): void {
 /**
  * Pull the system provider config from the server
  * (GET /settings/weather/provider → { provider, has_key, key_hint }).
- * Returns null in mock mode (localStorage is the source there) and on
+ * Returns null in canned-data mode (localStorage is the source there) and on
  * any failure or unknown provider id. The key itself is never
  * returned, so apiKey is always null here.
  */
 export async function loadProviderConfigFromServer(): Promise<WeatherProviderConfig | null> {
-  if (isMockMode()) return null
+  if (isCannedDataMode()) return null
   try {
     const { data } = await apiGet<{
       provider?: unknown
@@ -124,13 +125,13 @@ export async function loadProviderConfigFromServer(): Promise<WeatherProviderCon
  */
 export async function loadEffectiveProviderConfig(): Promise<WeatherProviderConfig> {
   const stored = getStoredProviderConfig()
-  if (isMockMode()) return stored
+  if (isCannedDataMode()) return stored
   return (await loadProviderConfigFromServer()) ?? stored
 }
 
-/** Deterministic demo/mock weather for a keyed provider: no real key,
- * no real call — the demo just needs a plausible live-looking state. */
-export const MOCK_KEYED_WEATHER = {
+/** Deterministic canned weather for a keyed provider: no real key,
+ * no real call — the canned build just needs a plausible live-looking state. */
+export const CANNED_KEYED_WEATHER = {
   kind: 'clear' as WeatherKind,
   windSpeedKmh: 10,
   windDirectionDeg: 90,
@@ -138,8 +139,8 @@ export const MOCK_KEYED_WEATHER = {
 }
 
 /**
- * DEMO/MOCK-mode loader (the hook uses the backend proxy in real mode
- * instead). Keyed provider → deterministic mock data above; Open-Meteo
+ * Canned-data-mode loader (the hook uses the backend proxy in real mode
+ * instead). Keyed provider → deterministic canned data above; Open-Meteo
  * → the existing loadWeather (direct fetch + season-only fallback).
  * Never throws.
  */
@@ -149,7 +150,7 @@ export async function loadWeatherWithFallback(
 ): Promise<WeatherState> {
   if (config.provider !== 'open-meteo') {
     return {
-      ...MOCK_KEYED_WEATHER,
+      ...CANNED_KEYED_WEATHER,
       location,
       source: 'live',
       fetchedAt: Date.now(),
@@ -191,15 +192,15 @@ function reasonFromError(error: unknown): 'invalid-key' | 'unreachable' | 'unkno
 /**
  * Test the configured provider for a location. REAL mode: the backend
  * tests the stored key server-side (POST /settings/weather/test) and
- * the response is mapped onto kind / temperature / city. DEMO/MOCK
+ * the response is mapped onto kind / temperature / city. CANNED-DATA
  * mode: Open-Meteo → a real direct fetch (a genuine reachability
- * proof); keyed → mock success, no call. Never throws.
+ * proof); keyed → canned success, no call. Never throws.
  */
 export async function testWeatherProvider(
   config: WeatherProviderConfig,
   location: WeatherLocation,
 ): Promise<WeatherProviderTestResult> {
-  if (!isMockMode()) {
+  if (!isCannedDataMode()) {
     try {
       const { data } = await apiPost<{
         ok?: unknown
