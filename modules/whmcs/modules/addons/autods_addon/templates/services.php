@@ -16,6 +16,10 @@
  * client-area template (overview.tpl / panel.tpl / purchase.tpl) or in any
  * customer-facing payload.
  */
+// Self-healing (1.1.2): create the service-records table on first view
+// when activation never created it (the 1.1.1 guard bug).
+AutodsServiceRecords::ensureTable();
+
 $editId = (int)($_GET["edit"] ?? 0);
 $records = AutodsServiceRecords::all();
 $editRecord = $editId > 0 ? AutodsServiceRecords::getByWhmcsServiceId($editId) : null;

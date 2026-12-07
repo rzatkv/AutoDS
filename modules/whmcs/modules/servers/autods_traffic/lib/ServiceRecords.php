@@ -42,7 +42,7 @@ class AutodsServiceRecords
 
     public static function ensureTable(): void
     {
-        if (!class_exists("Capsule")) {
+        if (!class_exists(\WHMCS\Database\Capsule::class)) {
             return;
         }
         if (\WHMCS\Database\Capsule::schema()->hasTable(self::TABLE)) {
@@ -83,7 +83,7 @@ class AutodsServiceRecords
      */
     public static function ensureServiceGroupColumns(): void
     {
-        if (!class_exists("Capsule")) {
+        if (!class_exists(\WHMCS\Database\Capsule::class)) {
             return;
         }
         try {
@@ -109,7 +109,7 @@ class AutodsServiceRecords
      */
     public static function ensureUsageColumns(): void
     {
-        if (!class_exists("Capsule")) {
+        if (!class_exists(\WHMCS\Database\Capsule::class)) {
             return;
         }
         try {
@@ -136,7 +136,7 @@ class AutodsServiceRecords
      */
     public static function ensureSeizedReasonColumn(): void
     {
-        if (!class_exists("Capsule")) {
+        if (!class_exists(\WHMCS\Database\Capsule::class)) {
             return;
         }
         try {

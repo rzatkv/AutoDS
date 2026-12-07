@@ -12,6 +12,10 @@
  * controller (AutodsModuleLog / $action / $autods_notice): the template
  * queries the log class directly, like the queue viewer queries Capsule.
  */
+// Self-healing (1.1.2): create the logs table on first view when
+// activation never created it (the 1.1.1 guard bug).
+AutodsModuleLog::ensureTable();
+
 $activeCategory = $_GET["category"] ?? "";
 if (!in_array($activeCategory, AutodsModuleLog::CATEGORIES, true)) {
     $activeCategory = "";

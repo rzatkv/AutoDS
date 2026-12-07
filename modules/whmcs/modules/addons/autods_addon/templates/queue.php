@@ -4,7 +4,12 @@
  */
 use WHMCS\Database\Capsule;
 
-$rows = Capsule::table("tblautods_outbox")
+// Self-healing (1.1.2): create the outbox table on first view when
+// activation never created it (the 1.1.1 guard bug) — without this the
+// direct query below fatals with 1146 on a fresh/never-activated install.
+AutodsOutbox::ensureTable();
+
+$rows = Capsule::table(AutodsOutbox::tableName())
     ->orderByDesc("id")->limit(50)->get();
 ?>
 <a href="addonmodules.php?module=autods_addon&action=panel" class="btn btn-primary btn-sm">Panel</a>

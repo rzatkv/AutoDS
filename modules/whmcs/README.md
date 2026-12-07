@@ -37,6 +37,9 @@ single sign-on — the customer and the admin never log in a second time.
    "Panel domain — keep the two settings in sync" below.
 5. Activate the addon (Setup → Addon Modules → **AutoDS Traffic Addon**)
    for the admin queue viewer, help/about pages and the admin panel page.
+   Activation creates the module's 9 `mod_autods_*` tables; if they are
+   ever missing, opening any addon page recreates them automatically — or
+   run `install.sql` (in this package) against the WHMCS database by hand.
 6. Use **Test Connection** on the product's Module Settings page: it calls
    `GET /whmcs/ping` and reports success, or a clear error.
 

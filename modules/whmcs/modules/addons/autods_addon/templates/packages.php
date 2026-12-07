@@ -8,6 +8,11 @@
  * choice (banner below) and packages cannot be saved; every amount in
  * the module is then displayed in the chosen currency consistently.
  */
+// Self-healing (1.1.2): create the settings + packages tables on first
+// view when activation never created them (the 1.1.1 guard bug).
+AutodsModuleSettings::ensureTable();
+AutodsPackages::ensureTable();
+
 $currency = AutodsModuleSettings::getCurrency();
 $vatEnabled = AutodsModuleSettings::isVatEnabled();
 $editId = (int)($_GET["edit"] ?? 0);

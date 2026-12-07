@@ -69,7 +69,7 @@ class AutodsWebhookReceiver
 
     public static function ensureTables(): void
     {
-        if (!class_exists("Capsule")) {
+        if (!class_exists(\WHMCS\Database\Capsule::class)) {
             return;
         }
         $schema = \WHMCS\Database\Capsule::schema();

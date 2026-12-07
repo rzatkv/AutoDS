@@ -20,6 +20,11 @@
  */
 use WHMCS\Config\Setting;
 
+// Self-healing (1.1.2): create the settings + delivery-log tables on
+// first view when activation never created them (the 1.1.1 guard bug).
+AutodsModuleSettings::ensureTable();
+AutodsWebhookDeliveries::ensureTable();
+
 $systemUrl = "";
 try {
     // Documented WHMCS class API for a system setting (replaces the

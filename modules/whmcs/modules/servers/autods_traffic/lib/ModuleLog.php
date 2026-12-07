@@ -35,7 +35,7 @@ class AutodsModuleLog
 
     public static function ensureTable(): void
     {
-        if (!class_exists("Capsule")) {
+        if (!class_exists(\WHMCS\Database\Capsule::class)) {
             return;
         }
         if (\WHMCS\Database\Capsule::schema()->hasTable(self::TABLE)) {

@@ -20,6 +20,10 @@
  * Reached from the addon navigation ("Settings") or directly:
  * addonmodules.php?module=autods_addon&action=settings
  */
+// Self-healing (1.1.2): create the settings table on first view when
+// activation never created it (the 1.1.1 guard bug).
+AutodsModuleSettings::ensureTable();
+
 $apiBaseUrl = AutodsModuleSettings::getApiBaseUrl();
 $apiSecretSet = AutodsModuleSettings::getApiSecret() !== "";
 $apiKeyId = AutodsModuleSettings::getApiKeyId();

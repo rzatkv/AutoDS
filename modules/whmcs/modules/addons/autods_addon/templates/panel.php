@@ -18,6 +18,10 @@
  */
 require_once __DIR__ . "/../../../servers/autods_traffic/lib/SsoToken.php";
 
+// Self-healing (1.1.2): create the settings table on first view when
+// activation never created it (the 1.1.1 guard bug).
+AutodsModuleSettings::ensureTable();
+
 $serviceId = (int)($_GET["serviceid"] ?? 0);
 $ssoUrl = null;
 $error = null;
