@@ -726,7 +726,7 @@ step "Step 6/10 - Start api, worker, beat, nginx"
 if [ "$DRY_RUN" = "1" ]; then
     info "Would run: docker compose -f docker-compose.production.yml up -d api worker beat nginx"
     info "Would wait up to 180s for autods-api to become healthy."
-    info "Would smoke-check GET http://127.0.0.1:8000/api/v1/health inside the api container (docker compose exec api python -c urllib...)."
+    info "Would smoke-check GET http://127.0.0.1:8000/api/v1/health inside the api container (docker compose exec api python -c urllib... with X-Forwarded-Proto: https, so the probe is not 301-redirected once SSL redirect is on)."
 else
     run docker compose -f docker-compose.production.yml up -d api worker beat nginx \
         || die "Step 6 failed: 'docker compose up -d api worker beat nginx' did not succeed."
@@ -734,7 +734,7 @@ else
     # Check the health endpoint from INSIDE the api container: nginx is
     # still serving the bootstrap conf at this point (step 8 replaces
     # it), so a check through nginx would answer 503 by design.
-    docker compose -f docker-compose.production.yml exec -T api python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)" >/dev/null 2>&1 \
+    docker compose -f docker-compose.production.yml exec -T api python -c "import urllib.request; req=urllib.request.Request('http://127.0.0.1:8000/api/v1/health', headers={'X-Forwarded-Proto': 'https'}); urllib.request.urlopen(req, timeout=5)" >/dev/null 2>&1 \
         || die "Step 6 failed: the backend health check did not answer at http://127.0.0.1:8000/api/v1/health inside the api container. Check: docker compose -f $COMPOSE_FILE logs api"
     info "Backend health OK (http://127.0.0.1:8000/api/v1/health inside autods-api)."
 fi
