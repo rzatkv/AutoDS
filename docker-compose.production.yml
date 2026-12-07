@@ -91,6 +91,11 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    cap_add:
+      # Redis binds 6379 (< 1024): with ALL caps dropped even root cannot
+      # bind a low port without CAP_NET_BIND_SERVICE (nginx already has
+      # this; redis was missing it, so it could never start / become healthy).
+      - NET_BIND_SERVICE
     deploy:
       resources:
         limits:
