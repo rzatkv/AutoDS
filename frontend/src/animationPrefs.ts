@@ -21,7 +21,6 @@
 import { apiGet, apiPut, getToken, isMockMode } from './api'
 import { getStoredCalendarSystem } from './calendarPrefs'
 import { isDemoMode } from './config'
-import type { TranslationKey } from './i18n'
 import { getCurrentThemePrefs } from './theme'
 
 const ANIMATION_PARTS_KEY = 'autods.animation.parts'
@@ -63,19 +62,6 @@ export const DEFAULT_ANIMATION_PARTS: AnimationParts = {
   loginHero: true,
 }
 
-/** i18n label key per part (animationPart<Part> in i18n.ts). */
-export const ANIMATION_PART_LABELS: Record<AnimationPartId, TranslationKey> = {
-  sway: 'animationPartSway',
-  clouds: 'animationPartClouds',
-  particles: 'animationPartParticles',
-  precipitation: 'animationPartPrecipitation',
-  aurora: 'animationPartAurora',
-  celestial: 'animationPartCelestial',
-  accents: 'animationPartAccents',
-  accentCycle: 'animationPartAccentCycle',
-  loginOrbs: 'animationPartLoginOrbs',
-  loginHero: 'animationPartLoginHero',
-}
 
 export type AnimationScope = 'global' | 'per_admin'
 
