@@ -268,6 +268,7 @@ export function ProfilePage() {
       <PageIntro title={t(lang, 'profile')} />
       <div className="profile-container col-span-full">
         <div className="profile-cards">
+          <div className="profile-column">
           <section data-testid="profile-card" className="glass-card profile-card" aria-label={t(lang, 'profile')}>
             <h3>{t(lang, 'profile')}</h3>
             <div className="avatar-row">
@@ -291,11 +292,14 @@ export function ProfilePage() {
               <input id="profile-language" type="text" value={lang.toUpperCase()} readOnly />
             </form>
           </section>
-          <TwoFactorSection lang={lang} />
-          <ActiveSessionsSection lang={lang} />
-          <WeatherLocationSection lang={lang} />
-          <ConnectedAccountsSection lang={lang} />
           <ChangePasswordSection lang={lang} />
+          <WeatherLocationSection lang={lang} />
+          </div>
+          <div className="profile-column">
+          <TwoFactorSection lang={lang} />
+          <ConnectedAccountsSection lang={lang} />
+          <ActiveSessionsSection lang={lang} />
+          </div>
         </div>
       </div>
     </>

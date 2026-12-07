@@ -11,12 +11,12 @@ import { t, type Lang, type TranslationKey } from '../i18n'
  * this is the UI that was missing. A wrong current password counts
  * toward the brute-force thresholds, like a wrong login password.
  *
- * Popups round (user, 2026-11-30): the Profile grid cell holds a
+ * Popups round (user, 2026-11-30): the Profile column holds a
  * gradient trigger card now; the FORM opens as a portaled modal
  * (backdrop / Escape / × close). The form logic is unchanged — only
- * its container moved into the modal. DOM order stays profile → 2FA
- * → connected → change password, and the trigger keeps the
- * change-password grid cell (data-testid + grid-area).
+ * its container moved into the modal. The trigger keeps the
+ * change-password testid; it sits in column 1 of the Profile
+ * two-column layout (profile → change password → weather).
  */
 
 function ChangePasswordForm({ lang }: { lang: Lang }) {
