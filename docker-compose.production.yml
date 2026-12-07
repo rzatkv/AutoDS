@@ -132,7 +132,16 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)\""]
+      # Plain-HTTP probe WITHOUT this header 301s once
+      # AUTODS_SECURE_SSL_REDIRECT=1 is on (Step 8 flips it): Django
+      # redirects http://127.0.0.1:8000 to https://127.0.0.1:8000,
+      # urllib follows, and the TLS handshake against plain-HTTP
+      # Daphne fails — so the api stayed 'unhealthy' forever even
+      # though the app itself was fine. Send X-Forwarded-Proto: https
+      # (the same header nginx sends for /api/; Django already trusts
+      # it via SECURE_PROXY_SSL_HEADER) so the probe gets a real 200
+      # from the health view instead of a redirect.
+      test: ["CMD-SHELL", "python -c \"import urllib.request; req=urllib.request.Request('http://127.0.0.1:8000/api/v1/health', headers={'X-Forwarded-Proto': 'https'}); urllib.request.urlopen(req, timeout=3)\""]
       interval: 30s
       timeout: 5s
       retries: 3
