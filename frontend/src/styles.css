@@ -973,7 +973,15 @@ select option { background-color: var(--surface); color: var(--text); }
    of empty space below its content. align-items:start makes each card
    end right after its own content. Applies to every page, since Layout
    renders all pages in .page-grid. */
-.page-grid { align-items: start; /* grid utilities come from the Tailwind classes on the element */ }
+/* Row stretch fix (user report 2026-12-07): .page-grid is flex:1
+   inside the full-height .layout-content column, so the grid is as
+   tall as the viewport — and a grid's default align-content is
+   stretch, so the auto rows shared ALL the free height and pushed
+   each page's content down into the middle of the page (measured on
+   the devices page at 1919px: title at y=82, table at y=342 — ~140px
+   of dead space; sent-notifications ~350px). align-content:start
+   packs the rows at the top; the free space stays at the bottom. */
+.page-grid { align-items: start; align-content: start; /* grid utilities come from the Tailwind classes on the element */ }
 /* Grid blowout guard (services table clip at ~886px): a grid item's
    default min-width:auto is its content's min-content width, so a wide
    table (nowrap headers/cells) forces the .col-span-full item wider
