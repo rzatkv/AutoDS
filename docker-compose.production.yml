@@ -120,6 +120,12 @@ services:
     command: ["daphne", "-b", "0.0.0.0", "-p", "8000", "autods_project.asgi:application"]
     volumes:
       - autods_logs:/var/log/autods
+      # WHMCS-facing Python package lives in repo-root whmcs-module/
+      # (outside backend/, so the image build context cannot see it);
+      # settings.py adds it to sys.path when present. Same mount as
+      # the lab compose; without it `manage.py check` fails with
+      # "No module named 'api_security'".
+      - ./whmcs-module:/app/whmcs-module:ro
     depends_on:
       db:
         condition: service_healthy
@@ -161,6 +167,8 @@ services:
     command: ["celery", "-A", "autods_project.celery", "worker", "--loglevel=info"]
     volumes:
       - autods_logs:/var/log/autods
+      # WHMCS-facing Python package (see api service comment).
+      - ./whmcs-module:/app/whmcs-module:ro
     depends_on:
       db:
         condition: service_healthy
@@ -193,6 +201,9 @@ services:
     env_file: .env
     environment: *backend-env
     command: ["celery", "-A", "autods_project.celery", "beat", "--loglevel=info", "-S", "django"]
+    volumes:
+      # WHMCS-facing Python package (see api service comment).
+      - ./whmcs-module:/app/whmcs-module:ro
     depends_on:
       db:
         condition: service_healthy
@@ -227,6 +238,9 @@ services:
     env_file: .env
     environment: *backend-env
     command: ["python", "manage.py", "migrate", "--noinput"]
+    volumes:
+      # WHMCS-facing Python package (see api service comment).
+      - ./whmcs-module:/app/whmcs-module:ro
     depends_on:
       db:
         condition: service_healthy
