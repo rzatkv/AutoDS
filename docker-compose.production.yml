@@ -165,6 +165,11 @@ services:
     env_file: .env
     environment: *backend-env
     command: ["celery", "-A", "autods_project.celery", "worker", "--loglevel=info"]
+    healthcheck:
+      # No HTTP server in this container: the image's baked-in
+      # /api/v1/health check can never pass for a celery process —
+      # disable the inherited one instead of reporting unhealthy forever.
+      disable: true
     volumes:
       - autods_logs:/var/log/autods
       # WHMCS-facing Python package (see api service comment).
@@ -201,6 +206,9 @@ services:
     env_file: .env
     environment: *backend-env
     command: ["celery", "-A", "autods_project.celery", "beat", "--loglevel=info", "-S", "django"]
+    healthcheck:
+      # No HTTP server in this container (see worker service comment).
+      disable: true
     volumes:
       # WHMCS-facing Python package (see api service comment).
       - ./whmcs-module:/app/whmcs-module:ro
@@ -238,6 +246,9 @@ services:
     env_file: .env
     environment: *backend-env
     command: ["python", "manage.py", "migrate", "--noinput"]
+    healthcheck:
+      # One-shot container; no healthcheck makes sense here (see worker).
+      disable: true
     volumes:
       # WHMCS-facing Python package (see api service comment).
       - ./whmcs-module:/app/whmcs-module:ro
@@ -289,9 +300,14 @@ services:
       # NET_BIND_SERVICE for ports 80/443; SETUID/SETGID because the
       # nginx master setuid/setgids its workers to the `nginx` user —
       # same setpriv-style failure as redis without these caps.
+      # CHOWN because the master chowns its cache/temp dirs to uid 101
+      # (nginx user) at startup; without it nginx dies with
+      # [emerg] chown("/var/cache/nginx/client_temp", 101) failed and
+      # the container crash-loops.
       - NET_BIND_SERVICE
       - SETUID
       - SETGID
+      - CHOWN
 
 volumes:
   autods_db_data:
