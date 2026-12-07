@@ -9,8 +9,8 @@
  *    no custom fields are auto-created (requires owner approval).
  *  - CREATE IS IDENTIFIER-ONLY (owner rule, 2026-11-29): the "create" payload
  *    carries only whmcs_service_id, whmcs_client_id and the display name.
- *    Quota / interface / VLAN / IP range / NfSen source / hardware are NOT
- *    sent at create time; the admin enters them later in the AutoDS panel.
+ *    Quota is NOT sent at create time; the admin enters it later in the
+ *    AutoDS panel.
  */
 class AutodsMapper
 {
@@ -87,17 +87,6 @@ class AutodsMapper
             ],
             "provisioning" => [
                 "monthly_quota_gb" => (int)($cfg["Monthly Quota (GB)"] ?? $params["configoption1"] ?? 0),
-                "physical_interface" => (string)($cfg["Physical Interface"] ?? ""),
-                "vlan_id" => (int)($cfg["VLAN ID"] ?? 0),
-                "ip_range" => (string)($cfg["IP Range"] ?? ""),
-                "nfsen_source" => (string)($cfg["NfSen Source"] ?? ""),
-            ],
-            "hardware" => [
-                "server_model" => (string)($cfg["Server Model"] ?? ""),
-                "cpu_cores" => (int)($cfg["CPU Cores"] ?? 0),
-                "ram_gb" => (int)($cfg["RAM (GB)"] ?? 0),
-                "disk_gb" => (int)($cfg["Disk (GB)"] ?? 0),
-                "ilo_ip" => (string)($cfg["iLO IP"] ?? ""),
             ],
             "customer_group" => (string)($c["clientgroup"] ?? ($c["groupid"] ?? "")),
         ];
@@ -128,9 +117,8 @@ class AutodsMapper
                 // IDENTIFIER-ONLY CREATION (owner rule, 2026-11-29): creation is
                 // NOT automatic provisioning. At create time WHMCS sends ONLY
                 // the service/client identity and the display name so AutoDS
-                // can create the identifier (public id). Quota, interface,
-                // VLAN, IP range, NfSen source, hardware and group are NOT
-                // sent here — the admin fills those in later in the AutoDS
+                // can create the identifier (public id). Quota and group are
+                // NOT sent here — the admin fills those in later in the AutoDS
                 // panel. The WHMCS product ConfigOptions for those values
                 // remain product metadata only; they are NOT applied at
                 // create time. See README.md ("Identifier-only creation").

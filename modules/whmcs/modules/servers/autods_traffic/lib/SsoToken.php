@@ -60,7 +60,7 @@ class AutodsSso
      */
     public static function resolvePanelUrl(array $params): ?string
     {
-        $configured = trim((string)($params["configoptions"]["Panel URL"] ?? $params["configoption11"] ?? ""));
+        $configured = trim((string)($params["configoptions"]["Panel URL"] ?? $params["configoption2"] ?? ""));
         if ($configured !== "") {
             return rtrim($configured, "/");
         }

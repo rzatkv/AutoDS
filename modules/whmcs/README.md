@@ -54,20 +54,17 @@ nothing is ever reported as done while AutoDS has not confirmed it.
 | Option | What it is |
 |---|---|
 | Monthly Quota (GB) | Monthly traffic quota in GB (default 100) |
-| Physical Interface | Router physical interface, e.g. `GigabitEthernet0/0/1` |
-| VLAN ID | Customer VLAN id |
-| IP Range | Assigned IP range (CIDR) |
-| NfSen Source | NfSen source name |
-| Server Model | Physical server model |
-| CPU Cores | Dedicated CPU cores |
-| RAM (GB) | Dedicated RAM in GB |
-| Disk (GB) | Dedicated disk in GB |
-| iLO IP | iLO address (server-side only, never shown to clients) |
 | **Panel URL** | AutoDS panel base URL for the client-area iframe and SSO, e.g. `{panel_url}` (no trailing slash, no `#/services` part). Leave empty to derive it from the server hostname. |
 
-> **The ConfigOptions above are product metadata only.** They describe the
-> product in WHMCS; except for the Panel URL (used for the iframe/SSO
-> links) they are **NOT applied at create time** — see "Identifier-only
+> **Only two product options remain (1.1.3).** Nine decorative options
+> were removed after a full consumption audit (2026-12-07): Physical
+> Interface, VLAN ID, IP Range, NfSen Source, Server Model, CPU Cores,
+> RAM (GB), Disk (GB) and iLO IP were never read by the backend — it
+> ignores the provisioning/hardware payload blocks, and the provision
+> flow and command templates read the admin-filled service record
+> instead. Monthly Quota (GB) is applied on package change (and when
+> the admin edits the service); Panel URL drives the iframe/SSO links.
+> Neither is applied at create time — see "Identifier-only
 > creation" below.
 
 ### Addon settings

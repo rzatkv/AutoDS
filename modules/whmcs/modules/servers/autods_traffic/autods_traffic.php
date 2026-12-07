@@ -21,9 +21,9 @@
  *    explicit confirmation (lib/WalletPurchase.php); packages, 10% VAT and
  *    the admin-chosen currency live in lib/Packages.php / ModuleSettings.php.
  *  - CREATE IS IDENTIFIER-ONLY (owner rule, 2026-11-29): CreateAccount sends
- *    only whmcs_service_id, whmcs_client_id and the display name. No quota,
- *    interface, VLAN, IP range, NfSen source or hardware data at create time;
- *    the admin fills those in later in the AutoDS panel (see lib/Mapper.php).
+ *    only whmcs_service_id, whmcs_client_id and the display name. No quota
+ *    data at create time; the admin fills it in later in the AutoDS panel
+ *    (see lib/Mapper.php).
  *  - SSO / IFRAME UI: the client area embeds the AutoDS panel in an iframe
  *    (templates/panel.tpl) with a signed 5-minute token (lib/SsoToken.php);
  *    the native WHMCS SSO buttons redirect to the same signed panel URL.
@@ -76,68 +76,20 @@ function autods_traffic_ConfigOptions()
             "Default" => "100",
             "Description" => "Monthly traffic quota in GB",
         ],
-        "Physical Interface" => [
-            "Type" => "text",
-            "Size" => "30",
-            "Default" => "",
-            "Description" => "Router physical interface, e.g. GigabitEthernet0/0/1",
-        ],
-        "VLAN ID" => [
-            "Type" => "text",
-            "Size" => "6",
-            "Default" => "",
-            "Description" => "Customer VLAN id",
-        ],
-        "IP Range" => [
-            "Type" => "text",
-            "Size" => "30",
-            "Default" => "",
-            "Description" => "Assigned IP range (CIDR)",
-        ],
-        "NfSen Source" => [
-            "Type" => "text",
-            "Size" => "30",
-            "Default" => "",
-            "Description" => "NfSen source name",
-        ],
-        "Server Model" => [
-            "Type" => "text",
-            "Size" => "40",
-            "Default" => "",
-            "Description" => "Physical server model",
-        ],
-        "CPU Cores" => [
-            "Type" => "text",
-            "Size" => "6",
-            "Default" => "",
-            "Description" => "Dedicated CPU cores",
-        ],
-        "RAM (GB)" => [
-            "Type" => "text",
-            "Size" => "6",
-            "Default" => "",
-            "Description" => "Dedicated RAM in GB",
-        ],
-        "Disk (GB)" => [
-            "Type" => "text",
-            "Size" => "8",
-            "Default" => "",
-            "Description" => "Dedicated disk in GB",
-        ],
-        "iLO IP" => [
-            "Type" => "text",
-            "Size" => "20",
-            "Default" => "",
-            "Description" => "iLO address (stored server-side only, never shown to clients)",
-        ],
-        // Appended last on purpose: the existing options keep their
-        // configoptionN positions (Mapper relies on configoption1).
+        // Removed in 1.1.3 (audit 2026-12-07): Physical Interface, VLAN ID,
+        // IP Range, NfSen Source, Server Model, CPU Cores, RAM (GB), Disk
+        // (GB) and iLO IP were product metadata only — the backend never
+        // reads them (it ignores the provisioning/hardware payload blocks;
+        // the provision flow and command templates read the admin-filled
+        // service record instead). Only Monthly Quota (GB) and Panel URL
+        // have consumers. Monthly Quota stays first (configoption1, which
+        // Mapper relies on); Panel URL is now configoption2.
         // Panel URL is the AutoDS frontend base URL used for the iframe +
         // SSO links, e.g. https://panel.example.com (no trailing slash, no
         // #/services part). When empty, the URL is derived from the server
         // record (scheme + hostname + port). The ConfigOptions above
-        // (quota/interface/VLAN/...) are product metadata only — they are
-        // NOT applied at create time (identifier-only creation rule).
+        // are product metadata only — they are NOT applied at create time
+        // (identifier-only creation rule).
         "Panel URL" => [
             "Type" => "text",
             "Size" => "60",
@@ -201,9 +153,8 @@ function autods_traffic_run_action(string $action, array $params): string
 /**
  * CreateAccount is IDENTIFIER-ONLY (owner rule, 2026-11-29): only
  * whmcs_service_id, whmcs_client_id and the display name are sent
- * (see AutodsMapper::payloadFor "create"). No quota/interface/VLAN/IP
- * range/NfSen/hardware provisioning happens here — the admin completes
- * the service later in the AutoDS panel.
+ * (see AutodsMapper::payloadFor "create"). No quota provisioning happens
+ * here — the admin completes the service later in the AutoDS panel.
  */
 function autods_traffic_CreateAccount(array $params): string
 {
