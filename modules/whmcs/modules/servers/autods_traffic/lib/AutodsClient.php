@@ -1,5 +1,31 @@
 <?php
 /**
+ * AutodsApiException: an HTTP error answer from the AutoDS API, with
+ * the status code attached. Thrown by AutodsClient::call() for HTTP
+ * >= 400. The old RuntimeException carried only the detail text, so
+ * callers could not tell a deliberate 501 "not available" (backend
+ * push #2: shape check/apply in production, no real device check
+ * configured) from a transport failure. Subclasses RuntimeException,
+ * so every existing catch (\Throwable) / catch (\RuntimeException)
+ * still catches it.
+ */
+class AutodsApiException extends \RuntimeException
+{
+    private int $statusCode;
+
+    public function __construct(int $statusCode, string $message)
+    {
+        $this->statusCode = $statusCode;
+        parent::__construct($message);
+    }
+
+    public function getStatusCode(): int
+    {
+        return $this->statusCode;
+    }
+}
+
+/**
  * AutodsClient: authenticated HTTPS client for the AutoDS API.
  *
  * Security contract:
@@ -103,8 +129,10 @@ class AutodsClient
         }
         if ($httpCode >= 400) {
             $msg = $decoded["detail"] ?? ("HTTP {$httpCode}");
-            // masked before surfacing to staff/admin UI
-            throw new \RuntimeException("AutoDS error: " . Redact::text((string)$msg));
+            // masked before surfacing to staff/admin UI; the status
+            // code stays on the exception so callers can tell a
+            // deliberate 501 "not available" from other failures.
+            throw new AutodsApiException($httpCode, "AutoDS error: HTTP {$httpCode}: " . Redact::text((string)$msg));
         }
         return $decoded;
     }

@@ -338,7 +338,11 @@ function autods_traffic_shapeCheckApply(array $params): string
         $client, $serviceId, (int)($params["userid"] ?? 0),
         (float)$record->shaped_bandwidth_mbps, (string)($record->shape_type ?? "")
     );
+    // "unavailable" (backend HTTP 501 — no real device check) must
+    // surface its message like "failed": returning "success" here
+    // would tell WHMCS the Shape limit was applied when it was not.
     return $result["status"] === "failed" || $result["status"] === "invalid"
+        || $result["status"] === "unavailable"
         ? $result["message"]
         : "success";
 }

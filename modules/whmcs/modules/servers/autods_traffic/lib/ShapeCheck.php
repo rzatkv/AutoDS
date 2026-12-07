@@ -20,6 +20,14 @@
  * can inject its own checker via setDeviceCheckCallback() (same shape:
  * fn(int $serviceId, float $mbps, string $type): array{configured:bool}).
  * The mock never touches a real device and its log rows say so.
+ *
+ * PRODUCTION 501 (backend push #2): when no real device check is
+ * configured the backend answers shape-check/shape-apply with HTTP
+ * 501 "shape check is not available". That is a deliberate answer,
+ * NOT an unreachable endpoint, so it must NEVER fall back to the
+ * mock — a mock "applied" would falsely report a limit the device
+ * never got. A 501 returns status "unavailable" and nothing is
+ * recorded as applied.
  */
 class AutodsShape
 {
@@ -45,7 +53,9 @@ class AutodsShape
      * Check the limit on the device, apply it when missing.
      *
      * @return array{status:string, configured:bool, applied:bool, mock:bool, message:string}
-     *   status: already_configured | applied | applied_mock | invalid | failed
+     *   status: already_configured | applied | applied_mock | invalid | failed | unavailable
+     *   ("unavailable": backend answered HTTP 501 — no real device
+     *   check is configured; nothing was applied.)
      */
     public static function checkAndApply(?AutodsClient $client, int $whmcsServiceId, ?int $whmcsClientId, float $mbps, string $type): array
     {
@@ -76,6 +86,24 @@ class AutodsShape
                     "type" => $type,
                 ]);
             } catch (\Throwable $e) {
+                if ($e instanceof AutodsApiException && $e->getStatusCode() === 501) {
+                    // Production gate (backend push #2): the server
+                    // answers 501 "shape check is not available" when
+                    // no real device check is configured. That is a
+                    // deliberate answer, NOT an unreachable endpoint —
+                    // falling back to the mock here would falsely
+                    // report the limit as applied. Surface it and
+                    // stop: nothing was applied on the device.
+                    AutodsModuleLog::log("errors",
+                        "Shape check not available on the AutoDS server (HTTP 501) — limit NOT applied",
+                        $whmcsServiceId, $whmcsClientId,
+                        ["bandwidth_mbps" => $mbps, "type" => $type, "error" => Redact::text($e->getMessage())]);
+                    return [
+                        "status" => "unavailable", "configured" => false, "applied" => false,
+                        "mock" => false,
+                        "message" => "Shape check is not available on the AutoDS server: no real device check is configured. The limit was NOT applied on the device.",
+                    ];
+                }
                 AutodsModuleLog::log("errors",
                     "Shape-check endpoint unreachable — mock device check used",
                     $whmcsServiceId, $whmcsClientId,
@@ -111,6 +139,21 @@ class AutodsShape
                 ]);
                 $applied = true;
             } catch (\Throwable $e) {
+                if ($e instanceof AutodsApiException && $e->getStatusCode() === 501) {
+                    // Same production gate as the check above: the
+                    // server has no real device check, so the limit
+                    // was NOT applied — report it, do not record a
+                    // fake success.
+                    AutodsModuleLog::log("errors",
+                        "Shape apply not available on the AutoDS server (HTTP 501) — limit NOT applied",
+                        $whmcsServiceId, $whmcsClientId,
+                        ["bandwidth_mbps" => $mbps, "type" => $type, "error" => Redact::text($e->getMessage())]);
+                    return [
+                        "status" => "unavailable", "configured" => false, "applied" => false,
+                        "mock" => false,
+                        "message" => "Shape check is not available on the AutoDS server: no real device check is configured. The limit was NOT applied on the device.",
+                    ];
+                }
                 AutodsModuleLog::log("errors",
                     "Shape apply failed on the device",
                     $whmcsServiceId, $whmcsClientId,
