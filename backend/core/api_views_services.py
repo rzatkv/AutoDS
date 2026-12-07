@@ -732,10 +732,10 @@ def device_detail(request, device_id):
 def device_test_connection(request, device_id):
     """Round 3 (user, 2026-12-01): POST /devices/<id>/test-connection
     actually attempts the connection (TCP connect first; a real SSH
-    auth attempt only when paramiko is installed and credentials are
-    stored — it is not, so the response honestly reports TCP
-    reachability only). HTTP 200 always: the test ran; ``ok`` in the
-    body carries the connection outcome. Never a faked success."""
+    auth attempt when paramiko is installed — it is, see
+    backend/requirements.txt — and credentials are stored). HTTP 200
+    always: the test ran; ``ok`` in the body carries the connection
+    outcome. Never a faked success."""
     if _admin(request) is None:
         return _auth_error()
     dev = get_device_by_uuid(device_id)

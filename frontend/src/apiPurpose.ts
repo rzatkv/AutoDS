@@ -111,6 +111,8 @@ export const API_PURPOSE: Record<string, { fa: string; en: string }> = {
   "GET /api/v1/nfsen-sources/{source_id}/health": { fa: "وضعیت سلامت منبع NfSen", en: "NfSen source health" },
   "GET /api/v1/nfsen-sources/{source_id}/policies": { fa: "سیاست‌های منبع NfSen", en: "NfSen source policies" },
   "GET /api/v1/nfsen-sources/{source_id}/shells": { fa: "شل‌های منبع NfSen", en: "NfSen source shells" },
+  "POST /api/v1/nfsen-sources/{source_id}/test-connection": { fa: "تست اتصال سرور NfSen", en: "Test NfSen source connection" },
+  "POST /api/v1/nfsen-sources/{source_id}/test-pull": { fa: "تست جمع‌آوری سرور NfSen", en: "Test NfSen source collection" },
   "POST /api/v1/nfsen-sources/{source_id}/toggle": { fa: "تغییر وضعیت منبع NfSen", en: "Toggle NfSen source" },
   "PATCH /api/v1/nfsen-sources/{source_id}/update": { fa: "ویرایش منبع NfSen", en: "Update NfSen source" },
   "GET /api/v1/nfsen/consumed": { fa: "مصرف ثبت‌شدهٔ NfSen", en: "NfSen recorded usage" },

@@ -467,12 +467,12 @@ export const GUIDE_I18N_KEYS: Record<string, { fa: string; en: string }> = {
     en: 'Open “NfSen servers” from the “Devices” menu to see the list of sources.',
   },
   guideNfsenStep2: {
-    fa: 'روی «افزودن منبع» بزنید و نام منبع، نسخه فلو (v5 یا v9)، آدرس کالکتور (میزبان:پورت) و ریشه داده را وارد کنید و «ایجاد منبع» را بزنید.',
-    en: 'Click “Add source” and enter the source name, flow version (v5 or v9), collector address (host:port) and data root, then click “Create source”.',
+    fa: 'روی «افزودن منبع» بزنید و نام منبع، نسخه فلو (v5، v9 یا IPFIX) از فهرست کشویی، آدرس سرور (میزبان:پورت) و ریشه داده را وارد کنید و «ایجاد منبع» را بزنید.',
+    en: 'Click “Add source” and enter the source name, pick the flow version (v5, v9 or IPFIX) from the dropdown, enter the server address (host:port) and data root, then click “Create source”.',
   },
   guideNfsenStep3: {
-    fa: 'در هر ردیف، آدرس کالکتور و آخرین دریافت را ببینید؛ با «ویرایش» و «حذف» منبع را مدیریت کنید و پس از ذخیره، مصرف هر اینترفیس و آی‌پی را از «ترافیک‌های مصرف‌شده» ببینید.',
-    en: 'In each row, see the collector address and the last pull; manage the source with “Edit” and “Delete”, and after saving, see per-interface and per-IP usage in “Consumed traffic”.',
+    fa: 'در هر ردیف، آدرس سرور و آخرین دریافت را ببینید؛ با «ویرایش» و «حذف» منبع را مدیریت کنید، با «تست اتصال» و «تست جمع‌آوری» اتصال و جمع‌آوری را بررسی کنید و پس از ذخیره، مصرف هر اینترفیس و آی‌پی را از «ترافیک‌های مصرف‌شده» ببینید.',
+    en: 'In each row, see the server address and the last pull; manage the source with “Edit” and “Delete”, check the connection and the collection with “Test connection” and “Test collection”, and after saving, see per-interface and per-IP usage in “Consumed traffic”.',
   },
   guideCustomersTitle: { fa: 'مشتری‌ها', en: 'Customers' },
   guideCustomersIntro: {

@@ -387,6 +387,51 @@ class NfsenSourceTests(BasePhase3):
         )
         self.assertEqual(response.status_code, 400, response.content)
 
+    def test_invalid_flow_version_rejected(self):
+        # The version is a dropdown of v9/v5/ipfix (user, 2026-12-07);
+        # the backend accepts only those three.
+        response = Client().post(
+            "/api/v1/nfsen-sources/create",
+            {"name": "bad-version", "collector_host": "127.0.0.1",
+             "collector_port": 2055, "flow_version": "v10",
+             "data_root": "/tmp/x"},
+            content_type="application/json", **self.headers(),
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+
+    def test_connection_test_reports_no_credentials_honestly(self):
+        # self.source is 127.0.0.1 with no stored SSH credentials, so
+        # the real test fails before any socket is opened — HTTP 200
+        # with ok=False, never a 500 and never a fake success.
+        response = Client().post(
+            "/api/v1/nfsen-sources/%d/test-connection" % self.source.id,
+            {}, content_type="application/json", **self.headers(),
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertFalse(body["ok"])
+        self.assertIn("no SSH credentials stored", body["error"])
+
+    def test_collect_test_reports_no_services_honestly(self):
+        source_id = self.create_source(name="p3-src-empty", collector_port=2059)
+        response = Client().post(
+            "/api/v1/nfsen-sources/%d/test-pull" % source_id,
+            {}, content_type="application/json", **self.headers(),
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertFalse(body["ok"])
+        self.assertEqual(body["services"], 0)
+        self.assertIn("no active service", body["error"])
+
+    def test_test_endpoints_404_on_unknown_source(self):
+        for path in ("test-connection", "test-pull"):
+            response = Client().post(
+                "/api/v1/nfsen-sources/999999/%s" % path,
+                {}, content_type="application/json", **self.headers(),
+            )
+            self.assertEqual(response.status_code, 404, response.content)
+
 
 class TemplateTests(BasePhase3):
     def test_create_and_list_draft(self):

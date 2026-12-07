@@ -75,6 +75,10 @@ from core.phase3_services import (
     version_get,
 )
 from core.services_audit import Audit
+from core.services_services import (
+    test_nfsen_source_connection,
+    test_nfsen_source_pull,
+)
 
 
 def _admin(request):
@@ -283,6 +287,40 @@ def nfsen_source_toggle(request, source_id):
     except Phase3Error as exc:
         return _err(exc)
     return Response(_nfsen_out(obj))
+
+
+@api_view(["POST"])
+@authentication_classes([SessionAuthentication])
+@permission_classes([with_perm("nfsen.write")])
+def nfsen_source_test_connection(request, source_id):
+    """POST /nfsen-sources/<id>/test-connection — SSH to the NfSen
+    server for real (TCP + auth + nfdump + data dir) and report the
+    honest result (user, 2026-12-07: the panel SSHes to the NfSen host
+    and records flows itself). HTTP 200 always: the test ran; ``ok``
+    in the body carries the outcome. Never fabricated data."""
+    if _need_auth(request) is None:
+        return Response({"detail": "authentication required"}, status=401)
+    obj = nfsen_get(source_id)
+    if obj is None:
+        return _not_found("nfsen source")
+    return Response(test_nfsen_source_connection(obj))
+
+
+@api_view(["POST"])
+@authentication_classes([SessionAuthentication])
+@permission_classes([with_perm("nfsen.write")])
+def nfsen_source_test_pull(request, source_id):
+    """POST /nfsen-sources/<id>/test-pull — run the REAL collection
+    for this NfSen server right now (user, 2026-12-07) and report the
+    per-service result. This WRITES real usage rows: it is a real
+    pull, not a dry run. HTTP 200 always: the test ran; ``ok`` in the
+    body carries the outcome. Never fabricated data."""
+    if _need_auth(request) is None:
+        return Response({"detail": "authentication required"}, status=401)
+    obj = nfsen_get(source_id)
+    if obj is None:
+        return _not_found("nfsen source")
+    return Response(test_nfsen_source_pull(obj))
 
 
 @api_view(["GET"])

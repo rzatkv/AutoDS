@@ -157,9 +157,52 @@ describe('round 3 worker B: NfSen servers section', () => {
     await renderWithTable('nfsen', 'nfsen-table')
     fireEvent.click(screen.getByTestId('nfsen-add'))
     fireEvent.change(screen.getByTestId('nfsen-add-name'), { target: { value: 'lab-src-99' } })
-    fireEvent.change(screen.getByTestId('nfsen-add-collector'), { target: { value: '10.200.0.99:9995' } })
+    fireEvent.change(screen.getByTestId('nfsen-add-server-address'), { target: { value: '10.200.0.99:9995' } })
     fireEvent.click(screen.getByTestId('nfsen-add-submit'))
     await waitFor(() => expect(screen.getByTestId('nfsen-created')).toBeInTheDocument())
     expect(screen.getByTestId('nfsen-table')).toHaveTextContent('lab-src-99')
+  })
+
+  it('version is a dropdown of the supported versions, not free text (user 2026-12-07)', async () => {
+    await renderWithTable('nfsen', 'nfsen-table')
+    fireEvent.click(screen.getByTestId('nfsen-add'))
+    const select = screen.getByTestId('nfsen-add-flow')
+    expect(select.tagName).toBe('SELECT')
+    const options = [...select.querySelectorAll('option')].map((o) => o.value)
+    expect(options).toEqual(['v9', 'v5', 'ipfix'])
+    // The select only offers the three supported versions — an
+    // unsupported version cannot be chosen at all.
+    expect(select).toHaveValue('v9')
+  })
+
+  it('the server address field is labelled as a server address, not a collector', async () => {
+    await renderWithTable('nfsen', 'nfsen-table')
+    fireEvent.click(screen.getByTestId('nfsen-add'))
+    expect(screen.getByTestId('nfsen-add-modal')).toHaveTextContent('آدرس سرور')
+    expect(screen.getByTestId('nfsen-add-modal')).not.toHaveTextContent('جمع‌کننده')
+  })
+
+  it('connection test opens a popup with the result, not inline text', async () => {
+    await renderWithTable('nfsen', 'nfsen-table')
+    fireEvent.click(screen.getByTestId('source-test-connection-1'))
+    await waitFor(() => expect(screen.getByTestId('nfsen-test-connection-modal')).toBeInTheDocument())
+    const result = screen.getByTestId('nfsen-test-connection-result')
+    expect(result).toHaveTextContent('تست موفق بود')
+    expect(result).toHaveTextContent('Mock')
+    // Nothing inline under the table: the result lives only in the popup.
+    expect(screen.queryByTestId('nfsen-error')).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('nfsen-test-connection-modal')).not.toBeInTheDocument()
+  })
+
+  it('collect test opens a popup with flows and bytes', async () => {
+    await renderWithTable('nfsen', 'nfsen-table')
+    fireEvent.click(screen.getByTestId('source-test-collect-1'))
+    await waitFor(() => expect(screen.getByTestId('nfsen-test-pull-modal')).toBeInTheDocument())
+    const result = screen.getByTestId('nfsen-test-pull-result')
+    expect(result).toHaveTextContent('تست موفق بود')
+    expect(result).toHaveTextContent('ADS-SRV-2026-900001')
+    expect(result).toHaveTextContent('Mock')
+    expect(screen.queryByTestId('nfsen-error')).not.toBeInTheDocument()
   })
 })

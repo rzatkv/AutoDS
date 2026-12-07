@@ -1842,6 +1842,47 @@ function mockGetRaw(path: string, body?: unknown): unknown {
     if (source) source.is_active = wanted !== undefined ? wanted : !source.is_active
     return { status: 'ok', is_active: source ? source.is_active : false }
   }
+  // NfSen source tests (user, 2026-12-07): the demo has no real
+  // NfSen server, so nothing is actually contacted. The result is
+  // honest about that (mock: true). Must precede the generic
+  // /nfsen-sources/<id> handler below.
+  if (clean.match(/\/nfsen-sources\/\d+\/test-connection/)) {
+    const id = Number((clean.match(/\/nfsen-sources\/(\d+)\/test-connection/) || [])[1])
+    const source = nfsenSources.find((s) => s.id === id)
+    if (!source) throw new Error('source not found')
+    const host = String(source.collector).split(':')[0]
+    return {
+      ok: true, method: 'tcp', host, port: 22,
+      ssh_attempted: false, ssh_available: false, tcp_reachable: true,
+      ssh_banner: null, mock: true,
+      checks: [
+        { name: 'nfsen_ssh_credentials', ok: true, detail: 'Mock: stored credentials are simulated (demo data).' },
+        { name: 'tcp_connect', ok: true, detail: `Mock: TCP connection to ${host}:22 succeeded (demo data — no real server was contacted).` },
+        { name: 'nfdump_installed', ok: true, detail: 'Mock: nfdump is present (demo data).' },
+        { name: 'nfcapd_data_present', ok: true, detail: 'Mock: nfcapd data is present (demo data).' },
+      ],
+      error: null,
+      detail: 'Mock: connection test succeeded (demo data — no real NfSen server was contacted).',
+    }
+  }
+  if (clean.match(/\/nfsen-sources\/\d+\/test-pull/)) {
+    const id = Number((clean.match(/\/nfsen-sources\/(\d+)\/test-pull/) || [])[1])
+    const source = nfsenSources.find((s) => s.id === id)
+    if (!source) throw new Error('source not found')
+    // Lab sample (real lab evidence: 6 flows, 24,489 bytes) as the
+    // demo sample — clearly marked mock, nothing is written.
+    return {
+      ok: true, mock: true, services: 1, succeeded: 1, failed: 0,
+      flows: 6, bytes_total: 24489,
+      reports: [
+        { service: 'ADS-SRV-2026-900001', device: 'lab-rtr-01', ok: true,
+          flows: 6, bytes_in: 22446, bytes_out: 2043, buckets_written: 1,
+          error: null, warnings: [] },
+      ],
+      error: null,
+      detail: 'Mock: collected 6 flow(s) (24,489 bytes) for 1 service(s) (demo data — no real pull ran).',
+    }
+  }
   if (clean.match(/\/nfsen-sources\/\d+\/shells/)) {
     const id = Number(clean.split('/')[2])
     const source = nfsenSources.find((s) => s.id === id)

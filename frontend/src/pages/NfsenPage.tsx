@@ -2,7 +2,7 @@ import { apiDelete, apiPatch, apiPost } from '../api'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
-import { formatDateTimeInSystem, t } from '../i18n'
+import { formatBytes, formatDateTimeInSystem, t } from '../i18n'
 import { type CalendarSystem } from '../calendar'
 import { EmptyState, LoadState, PageIntro } from './shared'
 import { useState } from 'react'
@@ -87,6 +87,49 @@ function splitCollector(value: string): { host: string; port: number } {
 
 type ServerForm = { name: string; flow_version: string; collector: string }
 
+/** Result of POST /nfsen-sources/<id>/test-connection: the test ran
+ * for real over SSH; `ok` carries the outcome and `checks` the
+ * per-step results. In the demo build the mock layer answers with
+ * mock: true and no real server is contacted. */
+export type NfsenConnectionTestResult = {
+  ok: boolean; method?: string; host?: string; port?: number
+  ssh_attempted?: boolean; ssh_available?: boolean; tcp_reachable?: boolean
+  ssh_banner?: string | null; mock?: boolean
+  checks?: Array<{ name: string; ok: boolean; detail: string }>
+  error?: string | null; detail?: string | null
+}
+
+/** Result of POST /nfsen-sources/<id>/test-pull: a REAL pull that
+ * writes real usage rows (not a dry run); `reports` is one entry per
+ * service that reads from this source. */
+export type NfsenCollectTestResult = {
+  ok: boolean; services?: number; succeeded?: number; failed?: number
+  flows?: number; bytes_total?: number; mock?: boolean
+  reports?: Array<{
+    service?: string | null; device?: string | null; ok: boolean
+    flows?: number; bytes_in?: number; bytes_out?: number
+    buckets_written?: number; error?: string | null
+    warnings?: string[]
+  }>
+  error?: string | null; detail?: string | null
+}
+
+/** Backend check names from test_nfsen_source_connection, in
+ * display order, mapped to their i18n labels. */
+const CHECK_LABEL_KEYS: Record<string, 'checkNfsenSshCredentials' | 'checkTcpConnect' | 'checkSshBanner' | 'checkSshAuth' | 'checkNfdumpInstalled' | 'checkNfcapdData'> = {
+  nfsen_ssh_credentials: 'checkNfsenSshCredentials',
+  tcp_connect: 'checkTcpConnect',
+  ssh_banner: 'checkSshBanner',
+  ssh_auth: 'checkSshAuth',
+  nfdump_installed: 'checkNfdumpInstalled',
+  nfcapd_data_present: 'checkNfcapdData',
+}
+
+/** Flow versions the panel supports (backend FLOW_VERSIONS in
+ * api_serializers_phase3.py — v9, ipfix, v5 — and the DB enum). The
+ * form offers exactly these; the backend rejects anything else. */
+const FLOW_VERSION_OPTIONS = ['v9', 'v5', 'ipfix'] as const
+
 /** Last-pull time in the admin's calendar system (this used a bare
  * Intl toLocaleString before — Jalali only incidentally in the fa UI,
  * never the admin's setting). */
@@ -123,6 +166,39 @@ export function NfsenPage() {
       await action()
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err))
+    }
+  }
+  // Test popups (user, 2026-12-07): the connection test and the
+  // collect test show their result in a popup, never as inline text
+  // under the table. A failed request still opens the popup with the
+  // error — the failure is the result.
+  const [testConn, setTestConn] = useState<{ server: ServerRow; result: NfsenConnectionTestResult } | null>(null)
+  const [testPull, setTestPull] = useState<{ server: ServerRow; result: NfsenCollectTestResult } | null>(null)
+  const [testingConnId, setTestingConnId] = useState<string | null>(null)
+  const [testingPullId, setTestingPullId] = useState<string | null>(null)
+  async function runServerTest(server: ServerRow, kind: 'connection' | 'collect') {
+    if (kind === 'connection') {
+      setTestingConnId(String(server.id))
+      try {
+        const result = (await apiPost<NfsenConnectionTestResult>(`/nfsen-sources/${server.id}/test-connection`, {})).data
+        setTestConn({ server, result })
+      } catch (err) {
+        setTestConn({ server, result: { ok: false, error: err instanceof Error ? err.message : String(err) } })
+      } finally {
+        setTestingConnId(null)
+      }
+    } else {
+      setTestingPullId(String(server.id))
+      try {
+        const result = (await apiPost<NfsenCollectTestResult>(`/nfsen-sources/${server.id}/test-pull`, {})).data
+        setTestPull({ server, result })
+        // A real pull writes real rows — refresh last-pull times.
+        retry()
+      } catch (err) {
+        setTestPull({ server, result: { ok: false, error: err instanceof Error ? err.message : String(err) } })
+      } finally {
+        setTestingPullId(null)
+      }
     }
   }
   function openServerEdit(server: ServerRow) {
@@ -181,6 +257,18 @@ export function NfsenPage() {
                         )}
                       </td>
                       <td className="actions-cell">
+                        <button type="button" data-testid={`source-test-connection-${server.id}`}
+                          onClick={(event) => { event.stopPropagation(); void runServerTest(server, 'connection') }}
+                          disabled={testingConnId === String(server.id)}
+                          className="btn-ghost btn-compact">
+                          {testingConnId === String(server.id) ? t(lang, 'testingConnection') : t(lang, 'testConnection')}
+                        </button>
+                        <button type="button" data-testid={`source-test-collect-${server.id}`}
+                          onClick={(event) => { event.stopPropagation(); void runServerTest(server, 'collect') }}
+                          disabled={testingPullId === String(server.id)}
+                          className="btn-ghost btn-compact">
+                          {testingPullId === String(server.id) ? t(lang, 'testingCollect') : t(lang, 'testCollect')}
+                        </button>
                         <button type="button" data-testid={`source-edit-${server.id}`}
                           onClick={(event) => { event.stopPropagation(); openServerEdit(server) }}
                           className="btn-ghost btn-compact"><Pencil size={16} aria-hidden="true" />{t(lang, 'edit')}</button>
@@ -234,12 +322,16 @@ export function NfsenPage() {
             </div>
             <div className="form-group">
               <label htmlFor="nfsen-add-flow">{t(lang, 'flowVersion')}</label>
-              <input id="nfsen-add-flow" data-testid="nfsen-add-flow" value={flowVersion}
-                onChange={(event) => setFlowVersion(event.target.value)} required />
+              <select id="nfsen-add-flow" data-testid="nfsen-add-flow" value={flowVersion}
+                onChange={(event) => setFlowVersion(event.target.value)} required>
+                {FLOW_VERSION_OPTIONS.map((version) => (
+                  <option key={version} value={version}>{version}</option>
+                ))}
+              </select>
             </div>
             <div className="form-group">
-              <label htmlFor="nfsen-add-collector">{t(lang, 'collector')}</label>
-              <input id="nfsen-add-collector" data-testid="nfsen-add-collector" value={collector}
+              <label htmlFor="nfsen-add-server-address">{t(lang, 'serverAddress')}</label>
+              <input id="nfsen-add-server-address" data-testid="nfsen-add-server-address" value={collector}
                 onChange={(event) => setCollector(event.target.value)} placeholder="127.0.0.1:2055" required />
             </div>
             <div className="form-group">
@@ -282,12 +374,16 @@ export function NfsenPage() {
             </div>
             <div className="form-group">
               <label htmlFor="source-edit-flow">{t(lang, 'flowVersion')}</label>
-              <input id="source-edit-flow" data-testid="source-edit-flow"
-                value={serverForm.flow_version} onChange={(event) => setServerForm({ ...serverForm, flow_version: event.target.value })} required />
+              <select id="source-edit-flow" data-testid="source-edit-flow"
+                value={serverForm.flow_version} onChange={(event) => setServerForm({ ...serverForm, flow_version: event.target.value })} required>
+                {FLOW_VERSION_OPTIONS.map((version) => (
+                  <option key={version} value={version}>{version}</option>
+                ))}
+              </select>
             </div>
             <div className="form-group">
-              <label htmlFor="source-edit-collector">{t(lang, 'collector')}</label>
-              <input id="source-edit-collector" data-testid="source-edit-collector"
+              <label htmlFor="source-edit-server-address">{t(lang, 'serverAddress')}</label>
+              <input id="source-edit-server-address" data-testid="source-edit-server-address"
                 value={serverForm.collector} onChange={(event) => setServerForm({ ...serverForm, collector: event.target.value })} required />
             </div>
             <div className="modal-actions">
@@ -337,6 +433,72 @@ export function NfsenPage() {
             })
           }}
         />
+      )}
+      {testConn && (
+        <Modal title={`${t(lang, 'testConnection')}: ${testConn.server.name}`} onClose={() => setTestConn(null)} testId="nfsen-test-connection-modal">
+          <div data-testid="nfsen-test-connection-result">
+            <p className={testConn.result.ok ? 'success-message' : 'error-message'}>
+              {t(lang, testConn.result.ok ? 'testPassed' : 'testFailed')}
+            </p>
+            {(testConn.result.detail || testConn.result.error) && (
+              <p>{testConn.result.detail ?? testConn.result.error}</p>
+            )}
+            {testConn.result.checks && testConn.result.checks.length > 0 && (
+              <>
+                <h4>{t(lang, 'testChecks')}</h4>
+                <ul>
+                  {testConn.result.checks.map((check) => (
+                    <li key={check.name}>
+                      {check.ok ? '✓' : '✗'} {CHECK_LABEL_KEYS[check.name] ? t(lang, CHECK_LABEL_KEYS[check.name]) : check.name} — {check.detail}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn-primary" onClick={() => setTestConn(null)}>
+              {t(lang, 'close')}
+            </button>
+          </div>
+        </Modal>
+      )}
+      {testPull && (
+        <Modal title={`${t(lang, 'testCollect')}: ${testPull.server.name}`} onClose={() => setTestPull(null)} testId="nfsen-test-pull-modal">
+          <div data-testid="nfsen-test-pull-result">
+            <p className={testPull.result.ok ? 'success-message' : 'error-message'}>
+              {t(lang, testPull.result.ok ? 'testPassed' : 'testFailed')}
+            </p>
+            {(testPull.result.detail || testPull.result.error) && (
+              <p>{testPull.result.detail ?? testPull.result.error}</p>
+            )}
+            {testPull.result.services !== undefined && (
+              <p>
+                {t(lang, 'testServices')}: {testPull.result.services} · {t(lang, 'testFlows')}: {testPull.result.flows ?? 0} · {t(lang, 'testBytes')}: {formatBytes(testPull.result.bytes_total ?? 0, lang)}
+              </p>
+            )}
+            {testPull.result.reports && testPull.result.reports.length > 0 && (
+              <ul>
+                {testPull.result.reports.map((row) => (
+                  <li key={row.service ?? ''}>
+                    {row.ok ? '✓' : '✗'} {row.service}
+                    {row.ok
+                      ? ` — ${row.flows ?? 0} ${t(lang, 'testFlows')} · ${formatBytes((row.bytes_in ?? 0) + (row.bytes_out ?? 0), lang)}`
+                      : ` — ${row.error ?? ''}`}
+                    {(row.warnings ?? []).length > 0 && (
+                      <span className="settings-meta"> · {(row.warnings ?? []).join('; ')}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn-primary" onClick={() => setTestPull(null)}>
+              {t(lang, 'close')}
+            </button>
+          </div>
+        </Modal>
       )}
     </>
   )

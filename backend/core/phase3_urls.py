@@ -4,13 +4,17 @@ from django.urls import path
 from core import api_views_phase3 as v
 
 urlpatterns = [
-    # NfSen sources (mock only — no real NfSen connection)
+    # NfSen sources. The test-connection / test-pull endpoints SSH to
+    # the real server (user, 2026-12-07); the list/detail reads are
+    # DB-backed.
     path("nfsen-sources", v.nfsen_sources_list, name="phase3-nfsen-list"),
     path("nfsen-sources/create", v.nfsen_sources_create, name="phase3-nfsen-create"),
     path("nfsen-sources/<int:source_id>", v.nfsen_source_detail, name="phase3-nfsen-detail"),
     path("nfsen-sources/<int:source_id>/update", v.nfsen_source_update, name="phase3-nfsen-update"),
     path("nfsen-sources/<int:source_id>/delete", v.nfsen_source_delete, name="phase3-nfsen-delete"),
     path("nfsen-sources/<int:source_id>/toggle", v.nfsen_source_toggle, name="phase3-nfsen-toggle"),
+    path("nfsen-sources/<int:source_id>/test-connection", v.nfsen_source_test_connection, name="phase3-nfsen-test-connection"),
+    path("nfsen-sources/<int:source_id>/test-pull", v.nfsen_source_test_pull, name="phase3-nfsen-test-pull"),
     path("nfsen-sources/<int:source_id>/policies", v.nfsen_source_policies, name="phase3-nfsen-policies"),
 
     # Command templates

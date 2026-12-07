@@ -138,7 +138,7 @@ describe('create form popup (nfsen source)', () => {
     fireEvent.click(screen.getByTestId('nfsen-add'))
     expect(screen.getByTestId('nfsen-add-modal')).toBeInTheDocument()
     fireEvent.change(screen.getByTestId('nfsen-add-name'), { target: { value: 'lab-src-99' } })
-    fireEvent.change(screen.getByTestId('nfsen-add-collector'), { target: { value: '10.200.0.99:9995' } })
+    fireEvent.change(screen.getByTestId('nfsen-add-server-address'), { target: { value: '10.200.0.99:9995' } })
     fireEvent.click(screen.getByTestId('nfsen-add-submit'))
     await waitFor(() => expect(screen.getByTestId('nfsen-created')).toBeInTheDocument())
     expect(screen.queryByTestId('nfsen-add-modal')).not.toBeInTheDocument()

@@ -45,6 +45,8 @@ from core.services_services import (  # noqa: E402
     pull_nfsen_for_service,
     resolve_ifindex,
     run_ssh_command,
+    test_nfsen_source_connection,
+    test_nfsen_source_pull,
 )
 
 PERIOD_START = datetime(2026, 11, 1, tzinfo=dt_timezone.utc)
@@ -588,3 +590,148 @@ class PullExecutorTests(BaseNfsenPull):
         failed = [r for r in result["reports"] if not r["ok"]]
         self.assertEqual(failed[0]["service"], svc2.public_id)
         self.assertIn("no router device", failed[0]["error"])
+
+class NfsenSourceTestTests(BaseNfsenPull):
+    """Connection + collect tests (user, 2026-12-07): the panel's
+    test buttons must prove the real SSH path and report the real
+    result — never a faked success, never mock numbers in
+    production. The TCP probe is patched out where the test is about
+    the step before/after it, so no test depends on the test VM
+    having (or not having) an SSH listener on port 22."""
+
+    def _fake_test_ssh(self, ls_output=None):
+        # The connection test runs `command -v nfdump` (auth + binary
+        # check) and then `test -d <data_root> && ls -1 <data_root>`.
+        return FakeSSH([
+            ("command -v nfdump", ("/usr/bin/nfdump\n", "", 0)),
+            ("ls -1", (ls_output if ls_output is not None
+                       else "nfcapd.202611200000\nnfcapd.202611200005\n", "", 0)),
+        ])
+
+    def _tcp_ok(self):
+        return mock.patch(
+            "core.services_services._tcp_probe",
+            return_value=(True, "SSH-2.0-OpenSSH_9.6", None))
+
+    def test_connection_no_stored_credentials(self):
+        source = NfsenSources.objects.create(
+            uuid=uuid.uuid4().bytes, name="r3p-src-nocreds",
+            collector_host="10.99.0.1", collector_port=2055,
+            flow_version="v9", data_root="/var/nfsen/nocreds",
+            rotation_seconds=300, sampling_rate=1, is_active=True)
+        result = test_nfsen_source_connection(
+            source, ssh=self._fake_test_ssh())
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["ssh_attempted"])
+        self.assertIn("no SSH credentials stored", result["error"])
+        self.assertIn("register the NfSen server as a device",
+                      result["error"])
+
+    def test_connection_hostname_resolves_to_stored_ip(self):
+        # collector_host is a hostname, not an IP: the DNS fallback
+        # resolves it and the stored creds for that IP match.
+        source = NfsenSources.objects.create(
+            uuid=uuid.uuid4().bytes, name="r3p-src-hostname",
+            collector_host="localhost", collector_port=2055,
+            flow_version="v9", data_root="/var/nfsen/src1",
+            rotation_seconds=300, sampling_rate=1, is_active=True)
+        with self._tcp_ok():
+            result = test_nfsen_source_connection(
+                source, ssh=self._fake_test_ssh())
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["host"], "localhost")
+        self.assertTrue(result["ssh_attempted"])
+        self.assertTrue(result["tcp_reachable"])
+        self.assertEqual(result["ssh_banner"], "SSH-2.0-OpenSSH_9.6")
+        # A banner that reads cleanly is folded into the tcp_connect
+        # detail — a separate ssh_banner check appears only when the
+        # banner read itself fails.
+        names = [c["name"] for c in result["checks"]]
+        self.assertEqual(names, ["nfsen_ssh_credentials", "tcp_connect",
+                                 "ssh_auth", "nfdump_installed",
+                                 "nfcapd_data_present"])
+        self.assertTrue(all(c["ok"] for c in result["checks"]))
+
+    def test_connection_unresolvable_hostname(self):
+        source = NfsenSources.objects.create(
+            uuid=uuid.uuid4().bytes, name="r3p-src-badhost",
+            collector_host="nfsen.invalid", collector_port=2055,
+            flow_version="v9", data_root="/var/nfsen/bad",
+            rotation_seconds=300, sampling_rate=1, is_active=True)
+        # This VM's DNS resolves everything (wildcard), so an
+        # unresolvable name has to be simulated: the branch under
+        # test is "gethostbyname raises".
+        with mock.patch("core.services_services.socket.gethostbyname",
+                        side_effect=socket.gaierror(
+                            "Name or service not known")):
+            result = test_nfsen_source_connection(
+                source, ssh=self._fake_test_ssh())
+        self.assertFalse(result["ok"])
+        self.assertIn("does not resolve", result["error"])
+        self.assertFalse(result["ssh_attempted"])
+
+    def test_connection_ssh_auth_failure_is_reported(self):
+        def failing_ssh(host, port, username, password, command, timeout=30):
+            raise NfsenPullError("Authentication failed.")
+
+        with self._tcp_ok():
+            result = test_nfsen_source_connection(
+                self.source1, ssh=failing_ssh)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["ssh_attempted"])
+        self.assertIn("SSH authentication", result["error"])
+        auth = [c for c in result["checks"] if c["name"] == "ssh_auth"]
+        self.assertEqual(len(auth), 1)
+        self.assertFalse(auth[0]["ok"])
+
+    def test_connection_nfdump_missing_is_reported(self):
+        fake = FakeSSH([("command -v nfdump", ("", "nfdump: not found\n", 127))])
+        with self._tcp_ok():
+            result = test_nfsen_source_connection(self.source1, ssh=fake)
+        self.assertFalse(result["ok"])
+        self.assertIn("nfdump is not installed", result["error"])
+        nfdump = [c for c in result["checks"]
+                  if c["name"] == "nfdump_installed"]
+        self.assertEqual(len(nfdump), 1)
+        self.assertFalse(nfdump[0]["ok"])
+
+    def test_connection_tcp_unreachable(self):
+        with mock.patch(
+                "core.services_services._tcp_probe",
+                return_value=(False, None,
+                              "TCP connection to 127.0.0.1:22 failed: "
+                              "[Errno 111] Connection refused")):
+            result = test_nfsen_source_connection(
+                self.source1, ssh=self._fake_test_ssh())
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["ssh_attempted"])
+        self.assertIn("Connection refused", result["error"])
+
+    def test_pull_no_services_reports_honestly(self):
+        source = NfsenSources.objects.create(
+            uuid=uuid.uuid4().bytes, name="r3p-src-empty",
+            collector_host="127.0.0.1", collector_port=2059,
+            flow_version="v9", data_root="/var/nfsen/empty",
+            rotation_seconds=300, sampling_rate=1, is_active=True)
+        result = test_nfsen_source_pull(source, now=NOW, ssh=self.fake_ssh())
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["services"], 0)
+        self.assertIn("no active service", result["error"])
+
+    def test_pull_success_writes_real_rows(self):
+        # source2 is the service's direct nfsen_source_id.
+        result = test_nfsen_source_pull(
+            self.source2, now=NOW, ssh=self.fake_ssh())
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["services"], 1)
+        self.assertEqual(result["succeeded"], 1)
+        self.assertEqual(result["failed"], 0)
+        self.assertEqual(result["flows"], 3)
+        self.assertEqual(result["bytes_total"], 3500)
+        self.assertEqual(result["reports"][0]["service"], "ADS-SRV-2026-730101")
+        self.assertTrue(result["reports"][0]["ok"])
+        self.assertEqual(result["reports"][0]["buckets_written"], 2)
+        # Real rows were written (not a dry run).
+        self.assertGreater(
+            TrafficRawUsage.objects.filter(
+                service_id=int(self.svc.id)).count(), 0)

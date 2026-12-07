@@ -1994,6 +1994,253 @@ def nfsen_health(source):
     }
 
 
+def _tcp_probe(host, port, timeout=5):
+    """TCP connect probe: returns (reachable, banner_or_None,
+    error_or_None). Reads the SSH banner when one is presented
+    (evidence the port really speaks SSH); a non-SSH banner is
+    reported, not treated as SSH success."""
+    try:
+        sock = socket.create_connection((host, port), timeout=timeout)
+    except (OSError, ValueError) as exc:
+        return False, None, "TCP connection to %s:%d failed (%s)" % (host, port, exc)
+    banner = None
+    error = None
+    try:
+        sock.settimeout(3)
+        try:
+            raw = sock.recv(256)
+        except (OSError, ValueError):
+            raw = b""
+        if raw.startswith(b"SSH-"):
+            banner = raw.decode("utf-8", "replace").strip()
+        elif raw:
+            error = ("TCP reachable, but the port did not present an SSH "
+                     "banner (first bytes: %r)" % raw[:32])
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+    return True, banner, error
+
+
+def test_nfsen_source_connection(source, ssh=None, now=None):
+    """Test the SSH connection to one NfSen server for real (user,
+    2026-12-07): the panel SSHes to the NfSen host and records flows
+    itself, so the test must prove that path works.
+
+    Runs, in order: (1) the collector host must resolve to an IP (SSH
+    credentials are matched by IP — see resolve_nfsen_ssh_credentials);
+    (2) TCP connect to host:22 with the banner read; (3) SSH auth with
+    the stored credentials for that host (the NfSen box registered as a
+    device with its SSH username/password); (4) ``command -v nfdump``
+    and a data_root listing on that host. Returns a report dict with
+    ``ok`` + per-check results; HTTP 200 always — the test ran, ``ok``
+    carries the outcome. Never a faked success and never fabricated data:
+    every failure names exactly what is missing.
+    """
+    ssh = ssh or run_ssh_command
+    now = now or timezone.now()
+    host = (getattr(source, "collector_host", "") or "").strip()
+    data_root = (getattr(source, "data_root", "") or "").strip()
+    report = {
+        "source_id": uuid_str(source.uuid),
+        "source_name": source.name,
+        "host": host, "port": 22,
+        "ok": False, "method": "ssh",
+        "ssh_attempted": False, "ssh_available": False,
+        "tcp_reachable": False, "ssh_banner": None,
+        "checks": [], "error": None, "detail": None,
+    }
+
+    def _check(name, ok, detail):
+        report["checks"].append({"name": name, "ok": bool(ok), "detail": detail})
+        return bool(ok)
+
+    if not host:
+        report["error"] = "this NfSen server has no collector host set"
+        return report
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            socket.gethostbyname(host)
+        except (OSError, ValueError):
+            report["error"] = (
+                "collector host %r does not resolve to an IP address — use "
+                "the NfSen server's IP address (SSH credentials are matched "
+                "by IP)" % host)
+            return report
+    creds = None
+    try:
+        creds = resolve_nfsen_ssh_credentials(source)
+    except NfsenPullError as exc:
+        _check("nfsen_ssh_credentials", False, str(exc))
+        report["error"] = str(exc)
+        return report
+    if creds is None:
+        _check("nfsen_ssh_credentials", False,
+               "no SSH credentials stored for NfSen host %s — register the "
+               "NfSen server as a device (Devices → New device, management "
+               "IP = %s) with its SSH username/password first" % (host, host))
+        report["error"] = (
+            "no SSH credentials stored for NfSen host %s — register the "
+            "NfSen server as a device with its SSH username/password first "
+            "(management IP must equal %s)" % (host, host))
+        return report
+    _check("nfsen_ssh_credentials", True,
+           "SSH credentials stored for NfSen host %s (device %s)" % (
+               host, creds["device"].name))
+    reachable, banner, tcp_error = _tcp_probe(host, 22)
+    report["tcp_reachable"] = reachable
+    report["ssh_banner"] = banner
+    if not reachable:
+        _check("tcp_connect", False, tcp_error or "TCP connection failed")
+        report["error"] = tcp_error or "TCP connection to %s:22 failed" % host
+        return report
+    _check("tcp_connect", True, "TCP connection to %s:22 succeeded%s" % (
+        host, (" (SSH banner: %s)" % banner) if banner else ""))
+    if tcp_error is not None:
+        _check("ssh_banner", False, tcp_error)
+        report["error"] = tcp_error
+        return report
+    # SSH auth is attempted by running the commands: a bad login raises
+    # NfsenPullError from the executor — never a silent pass. The
+    # paramiko check only gates the real executor; an injected executor
+    # (tests) is trusted as the stand-in for SSH.
+    if ssh is run_ssh_command:
+        try:
+            import paramiko  # noqa: F401  (optional dependency)
+            report["ssh_available"] = True
+        except ImportError:
+            report["ssh_available"] = False
+            report["error"] = (
+                "paramiko is not installed in this backend, so no SSH "
+                "authentication was attempted — TCP reachability only")
+            return report
+    else:
+        report["ssh_available"] = True
+    try:
+        stdout, stderr, code = ssh(
+            host, 22, creds["username"], creds["password"],
+            "command -v nfdump", timeout=30)
+    except NfsenPullError as exc:
+        report["ssh_attempted"] = True
+        _check("ssh_auth", False, str(exc))
+        report["error"] = "SSH authentication to %s failed: %s" % (host, exc)
+        return report
+    report["ssh_attempted"] = True
+    _check("ssh_auth", True, "SSH authentication as %s to %s:22 succeeded" % (
+        creds["username"], host))
+    nfdump_path = (stdout or "").strip()
+    _check("nfdump_installed", code == 0 and bool(nfdump_path),
+           nfdump_path[:200] or (stderr.strip()[:200] or "nfdump not found on %s" % host))
+    if not (code == 0 and nfdump_path):
+        report["error"] = "nfdump is not installed on %s" % host
+        return report
+    if not data_root:
+        _check("nfcapd_data_present", False,
+               "this NfSen server has no data_root set (nfcapd directory)")
+        report["error"] = "this NfSen server has no data_root set"
+        return report
+    try:
+        stdout, stderr, code = ssh(
+            host, 22, creds["username"], creds["password"],
+            "test -d %s && ls -1 %s | head -n 5" % (
+                shlex.quote(data_root), shlex.quote(data_root)),
+            timeout=30)
+    except NfsenPullError as exc:
+        _check("nfcapd_data_present", False, str(exc))
+        report["error"] = str(exc)
+        return report
+    _check("nfcapd_data_present", code == 0 and bool((stdout or "").strip()),
+           "nfcapd files present under %s" % data_root
+           if (code == 0 and (stdout or "").strip())
+           else "no nfcapd files under %s on %s%s" % (
+               data_root, host,
+               (" (%s)" % (stderr or "").strip()[:200]) if (stderr or "").strip() else ""))
+    if not (code == 0 and (stdout or "").strip()):
+        report["error"] = "no nfcapd files under %s on %s" % (data_root, host)
+        return report
+    report["ok"] = True
+    report["detail"] = (
+        "SSH connection to NfSen server %s (%s:22) works; nfdump is "
+        "installed and nfcapd data is present under %s." % (
+            source.name, host, data_root))
+    return report
+
+
+def test_nfsen_source_pull(source, now=None, ssh=None, shell_runner=None):
+    """Run the REAL collection for one NfSen server right now (the
+    "collect test", user 2026-12-07): pull every active service that
+    reads from this source (via its router device, or its direct
+    nfsen_source_id) with nfdump over SSH and report the real result
+    per service. This WRITES real usage rows — it is a real pull, not
+    a dry run — and it never fabricates: a service that cannot be
+    pulled reports ok=False with the exact reason, and a source with
+    no services reports that instead of a fake success.
+    """
+    now = now or timezone.now()
+    report = {
+        "source_id": uuid_str(source.uuid),
+        "source_name": source.name,
+        "ok": False, "services": 0, "succeeded": 0, "failed": 0,
+        "flows": 0, "bytes_total": 0,
+        "reports": [], "error": None, "detail": None,
+    }
+    device_ids = list(Devices.objects.filter(
+        nfsen_source_id=source, deleted_at__isnull=True,
+    ).values_list("id", flat=True))
+    by_device = list(Services.objects.filter(
+        status="active", archived_at__isnull=True,
+        router_device_ref__in=device_ids)) if device_ids else []
+    by_direct = list(Services.objects.filter(
+        status="active", archived_at__isnull=True,
+        nfsen_source_id=source))
+    services = list({svc.id: svc for svc in by_device + by_direct}.values())
+    if not services:
+        report["error"] = (
+            "no active service reads from NfSen server %s yet — assign a "
+            "device to this server (Devices → edit the router, NfSen "
+            "server) and create an active service for it first" % source.name)
+        return report
+    report["services"] = len(services)
+    for svc in services:
+        svc_report = pull_nfsen_for_service(
+            svc, ssh=ssh, now=now, shell_runner=shell_runner)
+        report["reports"].append({
+            "service": svc_report.get("service"),
+            "device": svc_report.get("device"),
+            "ok": bool(svc_report.get("ok")),
+            "flows": int(svc_report.get("flows") or 0),
+            "bytes_in": int(svc_report.get("bytes_in") or 0),
+            "bytes_out": int(svc_report.get("bytes_out") or 0),
+            "buckets_written": int(svc_report.get("buckets_written") or 0),
+            "error": svc_report.get("error"),
+            "warnings": svc_report.get("warnings") or [],
+        })
+        if svc_report.get("ok"):
+            report["succeeded"] += 1
+            report["flows"] += int(svc_report.get("flows") or 0)
+            report["bytes_total"] += (
+                int(svc_report.get("bytes_in") or 0)
+                + int(svc_report.get("bytes_out") or 0))
+        else:
+            report["failed"] += 1
+    report["ok"] = report["failed"] == 0 and report["succeeded"] > 0
+    if report["ok"]:
+        report["detail"] = (
+            "collected %d flow(s) (%d bytes) for %d service(s) from NfSen "
+            "server %s" % (report["flows"], report["bytes_total"],
+                           report["succeeded"], source.name))
+    else:
+        report["error"] = (
+            "%d of %d service(s) failed to pull from NfSen server %s — see "
+            "the per-service reports" % (
+                report["failed"], report["services"], source.name))
+    return report
+
+
 # ---------------------------------------------------------------------------
 # NfSen pull — nfdump over SSH (round 3, item 7; parent decision
 # 2026-12-01). The panel reads traffic with nfdump over SSH to the
@@ -2374,7 +2621,14 @@ def resolve_nfsen_ssh_credentials(source):
     try:
         packed = ipaddress.ip_address(host).packed
     except ValueError:
-        return None
+        # A hostname is accepted for the collector address: resolve it
+        # to the IP the device row is stored under. An unresolvable
+        # name still means "no credentials" — never a guessed match.
+        try:
+            packed = socket.inet_pton(
+                socket.AF_INET, socket.gethostbyname(host))
+        except (OSError, ValueError):
+            return None
     for dev in Devices.objects.filter(mgmt_ip=packed, deleted_at__isnull=True):
         creds = _device_ssh_credentials(dev)
         if creds is not None:
