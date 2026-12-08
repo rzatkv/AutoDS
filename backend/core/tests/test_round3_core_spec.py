@@ -819,16 +819,13 @@ class HmacAdminEndpointTests(CoreSpecBase):
         return (
             mock.patch("api_security.whmcs_verify._secret_for_key",
                        return_value="k" * 32),
-            mock.patch("api_security.whmcs_verify._ip_allowed_for_key",
-                       return_value=True),
             mock.patch("api_security.whmcs_verify._rate_limited",
                        return_value=False),
         )
 
     def test_admin_endpoint_returns_seized_reason_with_hmac(self):
         path = "/api/v1/whmcs/services/730201/admin"
-        with self._hmac_patches()[0], self._hmac_patches()[1], \
-                self._hmac_patches()[2]:
+        with self._hmac_patches()[0], self._hmac_patches()[1]:
             resp = self.client.get(path, **self._headers("GET", path))
         self.assertEqual(resp.status_code, 200, resp.content)
         data = resp.json()
@@ -848,8 +845,7 @@ class HmacAdminEndpointTests(CoreSpecBase):
 
     def test_customer_safe_service_route_never_leaks_seized_reason(self):
         path = "/api/v1/whmcs/services/ADS-SRV-2026-730201"
-        with self._hmac_patches()[0], self._hmac_patches()[1], \
-                self._hmac_patches()[2]:
+        with self._hmac_patches()[0], self._hmac_patches()[1]:
             resp = self.client.get(path, **self._headers("GET", path))
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertNotIn("seized_reason", json.dumps(resp.json()))
@@ -861,8 +857,7 @@ class HmacAdminEndpointTests(CoreSpecBase):
             "shaped_bandwidth_mbps": 50,
             "ip_range": "185.10.20.0/29",
         }).encode()
-        with self._hmac_patches()[0], self._hmac_patches()[1], \
-                self._hmac_patches()[2], mock.patch(
+        with self._hmac_patches()[0], self._hmac_patches()[1], mock.patch(
                     "core.ssh_executor.execute_shell_on_device",
                     side_effect=FakeRunner()):
             resp = self.client.post(path, body,

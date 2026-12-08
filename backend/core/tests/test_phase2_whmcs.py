@@ -3,7 +3,7 @@
 Covers: Create success/failure, Suspend, Unsuspend, Terminate (archive only,
 no router commands — via approved Command Template on AutoDS), ChangePackage,
 Renew, date-advance sync, plan change, AutoDS-down → Outbox enqueue,
-duplicate-request → same idempotent response, HMAC, Rate Limit, IP Whitelist,
+duplicate-request → same idempotent response, HMAC, Rate Limit,
 Client Area widget payload shape, Admin Area widget fields, and the OpenAPI
 contract of the WHMCS API.
 
@@ -371,7 +371,6 @@ class IdempotencyAndHmacTests(TestCase):
         from unittest.mock import patch
 
         with mock.patch("api_security.whmcs_verify._secret_for_key", return_value="k" * 32), \
-             mock.patch("api_security.whmcs_verify._ip_allowed_for_key", return_value=True), \
              mock.patch("api_security.whmcs_verify._rate_limited", return_value=False):
             from api_security.whmcs_verify import verify_request, AutoDSApiError
 
@@ -396,7 +395,6 @@ class IdempotencyAndHmacTests(TestCase):
 
     def test_hmac_accepts_correct_signature(self):
         with mock.patch("api_security.whmcs_verify._secret_for_key", return_value="k" * 32), \
-             mock.patch("api_security.whmcs_verify._ip_allowed_for_key", return_value=True), \
              mock.patch("api_security.whmcs_verify._rate_limited", return_value=False):
             from api_security.whmcs_verify import verify_request
 
@@ -415,7 +413,6 @@ class IdempotencyAndHmacTests(TestCase):
 
     def test_timestamp_drift_rejected(self):
         with mock.patch("api_security.whmcs_verify._secret_for_key", return_value="k" * 32), \
-             mock.patch("api_security.whmcs_verify._ip_allowed_for_key", return_value=True), \
              mock.patch("api_security.whmcs_verify._rate_limited", return_value=False):
             from api_security.whmcs_verify import verify_request, AutoDSApiError
 
@@ -444,7 +441,6 @@ class IdempotencyAndHmacTests(TestCase):
         from django.core.cache import cache
 
         with mock.patch("api_security.whmcs_verify._secret_for_key", return_value="k" * 32), \
-             mock.patch("api_security.whmcs_verify._ip_allowed_for_key", return_value=True), \
              mock.patch("api_security.whmcs_verify._rate_limited", return_value=False):
             from api_security.whmcs_verify import verify_request, AutoDSApiError
 
@@ -504,7 +500,6 @@ class IdempotencyAndHmacTests(TestCase):
                 self.headers = headers
 
         with mock.patch("api_security.whmcs_verify._secret_for_key", return_value="k" * 32), \
-             mock.patch("api_security.whmcs_verify._ip_allowed_for_key", return_value=True), \
              mock.patch("api_security.whmcs_verify._rate_limited", return_value=False):
             with self.assertRaises(AutoDSApiError) as ctx:
                 verify_request(FakeRequest(), "POST", "/whmcs/create", body)
@@ -513,7 +508,6 @@ class IdempotencyAndHmacTests(TestCase):
 
     def test_rate_limit_returns_429(self):
         with mock.patch("api_security.whmcs_verify._secret_for_key", return_value="k" * 32), \
-             mock.patch("api_security.whmcs_verify._ip_allowed_for_key", return_value=True), \
              mock.patch("api_security.whmcs_verify._rate_limited", return_value=True):
             from api_security.whmcs_verify import verify_request, AutoDSApiError
 
@@ -530,33 +524,42 @@ class IdempotencyAndHmacTests(TestCase):
                 verify_request(FakeRequest(), "POST", "/whmcs/create", b"{}")
             self.assertEqual(ctx.exception.status, 429)
 
-    def test_ip_whitelist_rejects_unknown_ip(self):
+    def test_unlisted_ip_no_longer_blocked(self):
+        """IP restriction removed (user order 2026-12-08): a request from an
+        IP on no allowlist verifies on its HMAC signature alone instead of
+        raising 403 "IP not allowed"."""
+        from api_security.whmcs_verify import verify_request
+
+        body = b"{}"
+        ts = str(int(time.time()))
+        nonce = "2" * 32
+        body_hash = hashlib.sha256(body).hexdigest()
+        msg = "|".join(["POST", "/whmcs/create", ts, nonce, body_hash])
+        sig = hmac.new(b"k" * 32, msg.encode(), hashlib.sha256).hexdigest()
+
+        class FakeRequest:
+            META = {"REMOTE_ADDR": "203.0.113.99"}
+            headers = {
+                "X-API-Key": "test-key",
+                "X-AutoDS-Timestamp": ts,
+                "X-AutoDS-Nonce": nonce,
+                "X-AutoDS-Signature": sig,
+                "Idempotency-Key": "",
+            }
+
         with mock.patch("api_security.whmcs_verify._secret_for_key", return_value="k" * 32), \
-             mock.patch("api_security.whmcs_verify._ip_allowed_for_key", return_value=False), \
              mock.patch("api_security.whmcs_verify._rate_limited", return_value=False):
-            from api_security.whmcs_verify import verify_request, AutoDSApiError
-
-            class FakeRequest:
-                META = {"REMOTE_ADDR": "203.0.113.99"}
-                headers = {
-                    "X-API-Key": "test-key",
-                    "X-AutoDS-Timestamp": str(int(time.time())),
-                    "X-AutoDS-Nonce": "1" * 32,
-                    "X-AutoDS-Signature": "0" * 64,
-                }
-
-            with self.assertRaises(AutoDSApiError) as ctx:
-                verify_request(FakeRequest(), "POST", "/whmcs/create", b"{}")
-            self.assertEqual(ctx.exception.status, 403)
-            self.assertIn("IP", ctx.exception.detail)
+            info = verify_request(FakeRequest(), "POST", "/whmcs/create", body)
+        self.assertEqual(info["api_key"], "test-key")
 
 
-class IpWhitelistTests(TestCase):
-    """Real IP-whitelist enforcement (was: _allowed_ip always returned True).
+class IpRestrictionRemovedTests(TestCase):
+    """IP restriction removed by user order (2026-12-08).
 
-    The allowlist is per API key (ApiKeys.ip_allowlist): exact IPs and CIDR
-    ranges are honoured; an empty allowlist means no restriction; unknown or
-    inactive keys are always rejected.
+    verify_request() no longer enforces any per-key IP allowlist: a request
+    verifies on its HMAC signature alone, whatever the key's stored
+    ip_allowlist contains and whatever REMOTE_ADDR is. The ApiKeys.ip_allowlist
+    column stays in the DB, unused.
     """
 
     def _make_key(self, key_id, allowlist, active=True):
@@ -567,102 +570,52 @@ class IpWhitelistTests(TestCase):
             scopes_json=[], ip_allowlist=allowlist, is_active=active,
         )
 
-    def test_exact_ip_allowed(self):
-        from api_security.whmcs_verify import _allowed_ip
-
-        self._make_key("k-exact", ["203.0.113.5"])
-        self.assertTrue(_allowed_ip("k-exact", "203.0.113.5"))
-
-    def test_exact_ip_rejected(self):
-        from api_security.whmcs_verify import _allowed_ip
-
-        self._make_key("k-exact", ["203.0.113.5"])
-        self.assertFalse(_allowed_ip("k-exact", "203.0.113.6"))
-
-    def test_cidr_range_allowed(self):
-        from api_security.whmcs_verify import _allowed_ip
-
-        self._make_key("k-cidr", ["203.0.113.0/24"])
-        self.assertTrue(_allowed_ip("k-cidr", "203.0.113.200"))
-
-    def test_cidr_range_rejected(self):
-        from api_security.whmcs_verify import _allowed_ip
-
-        self._make_key("k-cidr", ["203.0.113.0/24"])
-        self.assertFalse(_allowed_ip("k-cidr", "203.0.114.1"))
-
-    def test_empty_allowlist_allows_any_ip(self):
-        from api_security.whmcs_verify import _allowed_ip
-
-        self._make_key("k-open", [])
-        self.assertTrue(_allowed_ip("k-open", "198.51.100.77"))
-
-    def test_unknown_key_rejected(self):
-        from api_security.whmcs_verify import _allowed_ip
-
-        self.assertFalse(_allowed_ip("no-such-key", "203.0.113.5"))
-
-    def test_inactive_key_rejected(self):
-        from api_security.whmcs_verify import _allowed_ip
-
-        self._make_key("k-off", ["203.0.113.5"], active=False)
-        self.assertFalse(_allowed_ip("k-off", "203.0.113.5"))
-
-    def test_malformed_entries_fail_closed(self):
-        from api_security.whmcs_verify import _allowed_ip
-
-        self._make_key("k-bad", ["not-an-ip", "10.0.0.0/33", "", 42])
-        self.assertFalse(_allowed_ip("k-bad", "10.0.0.1"))
-
-    def test_verify_request_enforces_allowlist_end_to_end(self):
-        import hashlib
-        import hmac
-        import time
-
-        from api_security.whmcs_verify import AutoDSApiError, verify_request
-
-        self._make_key("test-key", ["203.0.113.5"])
+    def _signed_request(self, remote, key_id="test-key"):
         body = b"{}"
+        ts = str(int(time.time()))
+        nonce = "n" + str(time.time_ns())[-31:]
+        body_hash = hashlib.sha256(body).hexdigest()
+        msg = "|".join(["POST", "/whmcs/create", ts, nonce, body_hash])
+        sig = hmac.new(b"k" * 32, msg.encode(), hashlib.sha256).hexdigest()
 
-        def signed_request(remote):
-            # Fresh nonce per call: verify_request consumes the nonce before
-            # the IP check, so a reused nonce would fail as a replay.
-            ts = str(int(time.time()))
-            nonce = "n" + str(time.time_ns())[-31:]
-            body_hash = hashlib.sha256(body).hexdigest()
-            msg = "|".join(["POST", "/whmcs/create", ts, nonce, body_hash])
-            sig = hmac.new(b"k" * 32, msg.encode(), hashlib.sha256).hexdigest()
+        class FakeRequest:
+            META = {"REMOTE_ADDR": remote}
+            headers = {
+                "X-API-Key": key_id,
+                "X-AutoDS-Timestamp": ts,
+                "X-AutoDS-Nonce": nonce,
+                "X-AutoDS-Signature": sig,
+                "Idempotency-Key": "",
+            }
 
-            class FakeRequest:
-                META = {"REMOTE_ADDR": remote}
-                headers = {
-                    "X-API-Key": "test-key",
-                    "X-AutoDS-Timestamp": ts,
-                    "X-AutoDS-Nonce": nonce,
-                    "X-AutoDS-Signature": sig,
-                    "Idempotency-Key": "",
-                }
+        return FakeRequest()
 
-            return FakeRequest()
+    def _verify_ok(self, remote):
+        from api_security.whmcs_verify import verify_request
 
-        from django.core.cache import cache
-        from unittest import mock
-
-        cache.clear()
         with mock.patch(
             "api_security.whmcs_verify._secret_for_key", return_value="k" * 32
         ), mock.patch(
             "api_security.whmcs_verify._rate_limited", return_value=False
         ):
-            with self.assertRaises(AutoDSApiError) as ctx:
-                verify_request(
-                    signed_request("203.0.113.99"), "POST", "/whmcs/create", body
-                )
-            self.assertEqual(ctx.exception.status, 403)
             info = verify_request(
-                signed_request("203.0.113.5"), "POST", "/whmcs/create", body
+                self._signed_request(remote), "POST", "/whmcs/create", b"{}"
             )
-            self.assertEqual(info["api_key"], "test-key")
+        self.assertEqual(info["api_key"], "test-key")
+
+    def test_nonempty_allowlist_no_longer_blocks_unlisted_ip(self):
+        self._make_key("test-key", ["203.0.113.5"])
+        self._verify_ok("203.0.113.99")
+
+    def test_cidr_allowlist_no_longer_blocks_outside_ip(self):
+        self._make_key("test-key", ["203.0.113.0/24"])
+        self._verify_ok("198.51.100.77")
+
+    def test_ip_helpers_removed(self):
+        import api_security.whmcs_verify as whmcs_verify
+
+        for name in ("_ip_matches_allowlist", "_ip_allowed_for_key", "_allowed_ip"):
+            self.assertFalse(hasattr(whmcs_verify, name), name)
 
 
 class ClientAreaWidgetTests(BaseAuthTestCase):

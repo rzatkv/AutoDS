@@ -114,7 +114,6 @@ class WhmcsModuleEndpointsTests(TestCase):
         return mock.patch.multiple(
             "api_security.whmcs_verify",
             _secret_for_key=mock.Mock(return_value=SECRET),
-            _ip_allowed_for_key=mock.Mock(return_value=True),
             _rate_limited=mock.Mock(return_value=False))
 
     def _get(self, path):

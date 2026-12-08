@@ -1,4 +1,4 @@
-"""WHMCS-side API surface for AutoDS: HMAC-SHA256 auth, IP whitelist, rate limiting,
+"""WHMCS-side API surface for AutoDS: HMAC-SHA256 auth, rate limiting,
 idempotency and the input payload mapping to WHMCS provisioning actions.
 
 Security contract (docs/05 §8 and D-29):
@@ -6,14 +6,15 @@ Security contract (docs/05 §8 and D-29):
   * signature = HMAC-SHA256(api_secret, "METHOD|path|timestamp|nonce|sha256(body)")
   * timestamp drift is rejected beyond ±300 s (D-06)
   * nonces are remembered for 10 minutes; a repeated nonce is rejected (replay)
-  * the WHMCS server's IP must be on the whitelist (small dynamic list, admin-managed)
+  * IP restriction removed by user order (2026-12-08): no IP allowlist is
+    enforced; HMAC-SHA256 remains the authentication. (ApiKeys.ip_allowlist
+    stays in the DB, unused.)
   * idempotency keys are remembered for 24 h; a repeated key with the same body
     returns the ORIGINAL response without re-running the action
   * rate limit: 60 requests/minute per API key
 """
 import hashlib
 import hmac as hmac_mod
-import ipaddress
 import json
 import time
 
@@ -48,55 +49,6 @@ def _secret_for_key(api_key: str) -> str | None:
         return decrypt(bytes(row.secret_enc)).decode("utf-8")
     except Exception:
         return None
-
-
-def _ip_matches_allowlist(remote_ip: str, allowlist) -> bool:
-    """True when remote_ip equals an allowlist entry or falls inside a CIDR
-    entry (e.g. "203.0.113.0/24"). Malformed entries never match (fail closed)
-    and an unparseable remote IP never matches."""
-    try:
-        addr = ipaddress.ip_address(remote_ip)
-    except ValueError:
-        return False
-    for entry in allowlist:
-        if not isinstance(entry, str) or not entry:
-            continue
-        try:
-            if "/" in entry:
-                if addr in ipaddress.ip_network(entry, strict=False):
-                    return True
-            elif addr == ipaddress.ip_address(entry):
-                return True
-        except ValueError:
-            continue
-    return False
-
-
-def _ip_allowed_for_key(api_key: str, remote_ip: str) -> bool:
-    from core.models_generated import ApiKeys
-
-    row = ApiKeys.objects.filter(key_id=api_key, is_active=True).first()
-    if row is None:
-        return False
-    allowlist = row.ip_allowlist or []
-    if isinstance(allowlist, str):
-        try:
-            allowlist = json.loads(allowlist)
-        except Exception:
-            allowlist = []
-    if not allowlist:
-        return True  # empty allowlist = no IP restriction (documented default)
-    return _ip_matches_allowlist(remote_ip, allowlist)
-
-
-def _allowed_ip(api_key: str, remote_ip: str) -> bool:
-    """Enforcement entry point used by verify_request.
-
-    The allowlist is per API key (ApiKeys.ip_allowlist): when it has entries,
-    only listed IPs/CIDRs are accepted; an empty allowlist means no IP
-    restriction (documented default). Unknown/inactive keys are rejected.
-    """
-    return _ip_allowed_for_key(api_key, remote_ip)
 
 
 def _rate_limited(api_key: str) -> bool:
@@ -137,10 +89,6 @@ def verify_request(request, method: str, path: str, body_bytes: bytes) -> dict:
     nonce_key = f"autods:nonce:{nonce}"
     if not cache.add(nonce_key, 1, timeout=NONCE_TTL):
         raise AutoDSApiError(401, "replayed nonce")
-
-    remote = request.META.get("REMOTE_ADDR", "")
-    if not _allowed_ip(api_key, remote):
-        raise AutoDSApiError(403, "IP not allowed")
 
     if _rate_limited(api_key):
         raise AutoDSApiError(429, "rate limit exceeded")

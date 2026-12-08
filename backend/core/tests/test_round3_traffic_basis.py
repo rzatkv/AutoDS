@@ -402,7 +402,6 @@ class WhmcsListEndpointTests(BaseCascade):
         return mock.patch.multiple(
             "api_security.whmcs_verify",
             _secret_for_key=mock.Mock(return_value="k" * 32),
-            _ip_allowed_for_key=mock.Mock(return_value=True),
             _rate_limited=mock.Mock(return_value=False))
 
     def test_service_groups_list_requires_hmac(self):
