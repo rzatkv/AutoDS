@@ -39,6 +39,28 @@ PROVISION_SHAPE_SHELL = (
     "show run interface %interfacemode% %interface%"
 )
 
+# The Shape check shell (user, 2026-12-08): READ-ONLY — show the
+# interface running-config so the caller can see whether the
+# service-policy line is present. Never changes config.
+SHAPE_CHECK_SHELL = (
+    "show run interface %interfacemode% %interface%"
+)
+
+# The Shape apply shell (user, 2026-12-08): the same command set as
+# the provision shell (show run / conf t / interface / service-policy /
+# end / copy run st / show run), but the policy direction comes from
+# the request (%direction% = input|output) instead of the provision
+# shell's hardcoded output.
+SHAPE_APPLY_SHELL = (
+    "show run interface %interfacemode% %interface%\n"
+    "conf t\n"
+    "interface %interfacemode% %interface%\n"
+    "service-policy %direction% %shape%m\n"
+    "end\n"
+    "copy run st\n"
+    "show run interface %interfacemode% %interface%"
+)
+
 _PERCENT_VAR_RE = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
 # "GigabitEthernet0/1" / "GigabitEthernet 0/1" / "Port-channel1" /
 # "Vlan100" / "TenGigabitEthernet1/0/1" -> (mode, number).

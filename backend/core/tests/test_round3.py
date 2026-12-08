@@ -14,6 +14,7 @@ import json
 import socket
 import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
+from unittest import mock
 
 from core.tests.helpers import (
     auth_client,
@@ -42,6 +43,7 @@ from core.models import (
 from core.models import ServiceGroup
 from core.models_generated import (
     Customers,
+    DeviceCredentials,
     Devices,
     NfsenSources,
     NetworkPolicies,
@@ -56,6 +58,7 @@ from core.services_round3 import (
     dispatch_usage_webhook,
     sign_whmcs_request,
 )
+from core.ssh_executor import SshExecutionError
 
 ALL_PERMS = (
     "services.read", "services.write", "usage.read", "usage.write",
@@ -71,6 +74,42 @@ GB = 1024 ** 3
 class FakeResponse:
     def __init__(self, status_code):
         self.status_code = status_code
+
+
+def _store_creds(device, username, password):
+    DeviceCredentials.objects.create(
+        device_id=device, username=username,
+        password_enc=encrypt(password.encode("utf-8")),
+        private_key_enc=None, enc_key_version=1)
+
+
+def _fake_shape_engine(output="", fail=False):
+    """Fake SSH engine for Shape tests: records (device id, commands),
+    returns canned router output (or raises like a failed login)."""
+    calls = []
+
+    def run(device, commands):
+        calls.append((device.id, list(commands)))
+        if fail:
+            raise SshExecutionError("fake SSH login failed")
+        return {"ok": True, "output": output}
+
+    run.calls = calls
+    return run
+
+
+# Running-config of GigabitEthernet0/1 WITH the 10 Mbps policy applied.
+SHAPE_CONFIGURED_OUTPUT = (
+    "interface GigabitEthernet0/1\n"
+    " description customer uplink\n"
+    " service-policy output 10m\n"
+    "end\n")
+
+# Running-config of GigabitEthernet0/1 with NO policy applied.
+SHAPE_CLEAN_OUTPUT = (
+    "interface GigabitEthernet0/1\n"
+    " description customer uplink\n"
+    "end\n")
 
 
 class BaseRound3(TestCase):
@@ -747,13 +786,103 @@ class UsageTests(BaseRound3):
         self.assertNotIn("shaped", resp.text)
 
     def test_shape_check_unavailable_in_production(self):
-        # No real device check is configured: no fake "succeeded"
-        # ActionLog row is written and the endpoint reports 501
-        # (user, 2026-12-07).
+        # No SSH credentials are stored for the router device: the
+        # endpoint reports 501 naming the missing piece and writes no
+        # ActionLog row — never a fake "succeeded" (user, 2026-12-07;
+        # real SSH check user, 2026-12-08).
         url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
         resp = self.client.post(url, {"policy": "POLICY-1", "direction": "output"},
                                 content_type="application/json")
         self.assertEqual(resp.status_code, 501, resp.content)
+        self.assertIn("no SSH credentials", resp.json()["detail"])
+        self.assertFalse(ActionLog.objects.filter(
+            action="shape", service=self.service).exists())
+
+    def test_shape_check_not_configured(self):
+        # Real SSH check (user, 2026-12-08): the router answers, the
+        # policy line is absent — configured False, full shell output
+        # in the response, one ActionLog row, read-only shell only.
+        _store_creds(self.device, "netops", "Rtr-pw-1")
+        engine = _fake_shape_engine(SHAPE_CLEAN_OUTPUT)
+        url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
+        with mock.patch("core.ssh_executor.execute_shell_on_device",
+                        side_effect=engine):
+            resp = self.client.post(
+                url, {"bandwidth_mbps": 10, "type": "output"},
+                content_type="application/json")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        self.assertFalse(body["configured"])
+        self.assertFalse(body["applied"])
+        self.assertEqual(body["policy"], "service-policy output 10m")
+        self.assertNotIn("service-policy output 10m", body["output"])
+        self.assertIn("GigabitEthernet0/1", body["output"])
+        self.assertIsNotNone(body["execution_id"])
+        self.assertEqual(len(engine.calls), 1)
+        self.assertEqual(engine.calls[0][1],
+                         ["show run interface GigabitEthernet 0/1"])
+        row = ActionLog.objects.get(action="shape", service=self.service)
+        self.assertEqual(row.status, "succeeded")
+        self.assertIn("not configured", row.detail)
+
+    def test_shape_check_configured(self):
+        # The running-config shows the policy line — configured True.
+        _store_creds(self.device, "netops", "Rtr-pw-1")
+        engine = _fake_shape_engine(SHAPE_CONFIGURED_OUTPUT)
+        url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
+        with mock.patch("core.ssh_executor.execute_shell_on_device",
+                        side_effect=engine):
+            resp = self.client.post(
+                url, {"bandwidth_mbps": 10, "type": "output"},
+                content_type="application/json")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertTrue(resp.json()["configured"])
+        self.assertTrue(ActionLog.objects.filter(
+            action="shape", service=self.service,
+            status="succeeded").exists())
+
+    def test_shape_check_configured_ignores_other_rate(self):
+        # A 100 Mbps policy on the device is NOT a match for a 10 Mbps
+        # check — no false positive from the "10m" prefix of "100m".
+        _store_creds(self.device, "netops", "Rtr-pw-1")
+        output = SHAPE_CONFIGURED_OUTPUT.replace(
+            "service-policy output 10m", "service-policy output 100m")
+        engine = _fake_shape_engine(output)
+        url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
+        with mock.patch("core.ssh_executor.execute_shell_on_device",
+                        side_effect=engine):
+            resp = self.client.post(
+                url, {"bandwidth_mbps": 10, "type": "output"},
+                content_type="application/json")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertFalse(resp.json()["configured"])
+
+    def test_shape_check_ssh_failure_is_503(self):
+        # SSH failure is a 503 with the error attached — never a fake
+        # success, and the failed run is logged, not silent.
+        _store_creds(self.device, "netops", "Rtr-pw-1")
+        engine = _fake_shape_engine(fail=True)
+        url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
+        with mock.patch("core.ssh_executor.execute_shell_on_device",
+                        side_effect=engine):
+            resp = self.client.post(
+                url, {"bandwidth_mbps": 10, "type": "output"},
+                content_type="application/json")
+        self.assertEqual(resp.status_code, 503, resp.content)
+        self.assertIn("fake SSH login failed", resp.json()["detail"])
+        row = ActionLog.objects.get(action="shape", service=self.service)
+        self.assertEqual(row.status, "failed")
+
+    def test_shape_check_no_device_501(self):
+        # No router device assigned to the service: 501 naming the
+        # missing piece, nothing written.
+        self.service.router_device = ""
+        self.service.save(update_fields=["router_device"])
+        url = "/api/v1/whmcs/services/%s/shape-check" % self.service.id
+        resp = self.client.post(url, {"policy": "POLICY-1", "direction": "output"},
+                                content_type="application/json")
+        self.assertEqual(resp.status_code, 501, resp.content)
+        self.assertIn("no router device", resp.json()["detail"])
         self.assertFalse(ActionLog.objects.filter(
             action="shape", service=self.service).exists())
 

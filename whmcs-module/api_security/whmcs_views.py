@@ -638,10 +638,10 @@ def whmcs_service_shape_apply(request, service_id: int):
     {"bandwidth_mbps": <number>, "type": "input"|"output"} — the
     panel's {"policy", "direction"} is accepted too and maps to the
     same store. Runs through the same service layer as shape-check
-    (no real router is configured in this environment yet, so the
-    check reports 501 until a real device check exists). Response
-    shape is the shape-check shape: {"configured", "applied",
-    "source", "policy", "direction"}."""
+    (real SSH check/apply on the router; 501 only when no router
+    device / no SSH credentials are configured for the service).
+    Response shape is the shape-check shape: {"configured", "applied",
+    "source", "policy", "direction", "output", "execution_id"}."""
     try:
         body = _read_body(request)
         verify_request(request, "POST", request.path, body)

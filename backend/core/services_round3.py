@@ -15,6 +15,7 @@ configured; until then the pull is skipped and nothing is fabricated.
 import hashlib
 import hmac as hmac_mod
 import json
+import re
 import secrets
 import time
 import uuid
@@ -71,9 +72,19 @@ from core.services_round import (
 )
 from core.services_services import (
     MANUAL_WHMCS_ID_BASE,
+    _device_ssh_credentials,
+    _run_shell,
     get_device_by_uuid,
     get_service_by_uuid_or_id,
     nfsen_server_for_service,
+)
+from core.ssh_executor import (
+    SHAPE_APPLY_SHELL,
+    SHAPE_CHECK_SHELL,
+    SshExecutionError,
+    build_service_context,
+    resolve_device_for_service,
+    resolve_percent_variables,
 )
 
 TIMESTAMP_WINDOW = 300  # ±300 s, same as the inbound WHMCS scheme (D-06)
@@ -897,31 +908,165 @@ def shape_policy_for_bandwidth(bandwidth_mbps, direction):
     return "service-policy %s %sm" % (direction, "%g" % mbps)
 
 
-def _shape_record(service, policy, direction):
-    """Shared store for shape check/apply. There is no real Cisco device
-    check in this round, so a shape check/apply always reports 501 and
-    writes nothing — never a fake "succeeded" ActionLog row
-    (user, 2026-12-07).
-    """
-    raise ServicesError(
-        "shape check is not available: no real device check is "
-        "configured", 501)
+def _shape_expected_line(policy, direction):
+    """The running-config line the Shape check looks for: the canonical
+    policy string itself (\"service-policy output 10m\"), or
+    \"service-policy <direction> <name>\" for a bare panel policy name."""
+    policy = (policy or "").strip()
+    if policy.startswith("service-policy"):
+        return policy
+    return "service-policy %s %s" % (direction, policy)
 
 
-def shape_check(service, policy, direction):
-    """Device check for a Shape limit (see _shape_record): in this round
-    it always raises 501 and writes nothing — the real Cisco check is
-    out of scope for this round."""
-    return _shape_record(service, policy, direction)
+def _policy_line_present(output, expected):
+    """True when the running-config output shows the policy line: a
+    stripped line equal to it. A longer line starting with it would be
+    a different rate (\"service-policy output 100m\" is NOT a match for
+    \"service-policy output 10m\") — never a false positive."""
+    for line in (output or "").splitlines():
+        stripped = line.strip()
+        if stripped == expected or stripped.startswith(expected + " "):
+            return True
+    return False
 
 
-def shape_apply(service, policy, direction):
-    """Apply a Shape limit on the device (see _shape_record): in this
-    round it always raises 501 and writes nothing. The real Cisco SSH
-    apply is out of scope for this round (no real router in this
-    environment); the provision flow (provision_service) is the one
-    that runs router shells."""
-    return _shape_record(service, policy, direction)
+def _shape_rate_and_direction(policy, direction, service):
+    """(mbps, direction) for the apply shell: a canonical
+    \"service-policy <dir> <n>m\" policy carries both; a bare panel
+    policy name falls back to the service's stored Shape limit."""
+    match = re.match(
+        r"^service-policy\s+(input|output)\s+([0-9]+(?:\.[0-9]+)?)m$",
+        (policy or "").strip())
+    if match:
+        return match.group(2), match.group(1)
+    shape = getattr(service, "shaped_bandwidth_mbps", None)
+    if shape is None or int(shape) == 0:
+        raise ServicesError(
+            "no Shape limit set for this service — set "
+            "shaped_bandwidth_mbps on the service record first", 422)
+    return str(int(shape)), direction
+
+
+def _shape_device_or_501(service):
+    """The router device for a Shape check/apply — or 501 naming
+    exactly what is missing: no router device assigned to the service,
+    or no SSH credentials stored for that device."""
+    device = resolve_device_for_service(service)
+    if device is None:
+        raise ServicesError(
+            "shape check is not available: no router device is assigned "
+            "to this service — set the router device on the service "
+            "record first", 501)
+    try:
+        creds = _device_ssh_credentials(device)
+    except Exception as exc:
+        raise ServicesError(
+            "shape check is not available: the stored SSH credential "
+            "for router device %s could not be decrypted (%s)"
+            % (device.name, exc), 500)
+    if creds is None:
+        raise ServicesError(
+            "shape check is not available: no SSH credentials are stored "
+            "for router device %s — register its SSH username/password "
+            "first" % device.name, 501)
+    return device
+
+
+def _shape_action_log(service, device, kind, status, verdict, policy,
+                      direction, execution, output):
+    """One ActionLog row per Shape check/apply run. ActionLog.detail is
+    capped at 500 chars, so it carries the verdict + the output tail;
+    the FULL output lives in the endpoint response and in the execution
+    log (CommandExecutions) the shell runner records."""
+    head = "%s %s on %s: %s (execution %s)" % (
+        kind, policy, device.name, verdict,
+        execution.id if execution is not None else "-")
+    tail = " / ".join(
+        line.strip() for line in (output or "").splitlines() if line.strip())
+    detail = head + (" | output: " + tail[-300:] if tail else "")
+    ActionLog.objects.create(
+        action="shape", device=device.name, service=service,
+        service_public_id=getattr(service, "public_id", "") or "",
+        status=status, detail=detail[:500])
+
+
+def _run_shape_shell(service, device, shell, context, kind, policy,
+                     direction, shell_runner=None):
+    """Render + run a Shape shell on the device through the provision
+    machinery (_run_shell: the full output goes into the execution log,
+    a FAILED execution is recorded on SSH error). Returns
+    (execution, output). SSH failure is a 503 with the error attached —
+    never a fake success."""
+    try:
+        rendered = resolve_percent_variables(shell, context)
+    except Exception as exc:
+        raise ServicesError(str(exc), 422)
+    commands = [line for line in rendered.splitlines() if line.strip()]
+    try:
+        execution, output = _run_shell(
+            device, commands, None, service, None,
+            {"interfacemode": context["interfacemode"],
+             "interface": context["interface"],
+             "shape": context.get("shape", ""),
+             "direction": context.get("direction", "")},
+            shell_runner=shell_runner)
+    except SshExecutionError as exc:
+        _shape_action_log(service, device, kind, "failed", "failed",
+                          policy, direction, None, str(exc))
+        raise ServicesError("shape %s failed: %s" % (kind, exc), 503)
+    return execution, output
+
+
+def shape_check(service, policy, direction, shell_runner=None):
+    """Device check for a Shape limit (user, 2026-12-08): SSH to the
+    service's router and run the read-only check shell
+    (``show run interface ...``), then look for the policy line in the
+    running-config. Returns {"configured", "applied", "source",
+    "policy", "direction", "output", "execution_id"} and writes an
+    ActionLog row — the full shell output reaches the admin in the
+    response. 501 only when no router device / no SSH credentials are
+    configured; an SSH failure is 503, never a fake success."""
+    device = _shape_device_or_501(service)
+    context = build_service_context(service, device)
+    execution, output = _run_shape_shell(
+        service, device, SHAPE_CHECK_SHELL, context,
+        "shape-check", policy, direction, shell_runner=shell_runner)
+    configured = _policy_line_present(
+        output, _shape_expected_line(policy, direction))
+    _shape_action_log(
+        service, device, "shape-check", "succeeded",
+        "configured" if configured else "not configured",
+        policy, direction, execution, output)
+    return {
+        "configured": configured, "applied": False,
+        "source": "router-ssh", "policy": policy, "direction": direction,
+        "output": output, "execution_id": execution.id,
+    }
+
+
+def shape_apply(service, policy, direction, shell_runner=None):
+    """Apply a Shape limit on the device (user, 2026-12-08): SSH the
+    apply shell — the same command set as the provision shell
+    (show run / conf t / interface / service-policy <direction> <n>m /
+    end / copy run st / show run), with the direction from the request.
+    Returns {"configured", "applied", "source", "policy", "direction",
+    "output", "execution_id"} and writes an ActionLog row. 501 only
+    when no router device / no SSH credentials; SSH failure is 503."""
+    device = _shape_device_or_501(service)
+    mbps, direction = _shape_rate_and_direction(policy, direction, service)
+    context = build_service_context(service, device)
+    context["shape"] = mbps
+    context["direction"] = direction
+    execution, output = _run_shape_shell(
+        service, device, SHAPE_APPLY_SHELL, context,
+        "shape-apply", policy, direction, shell_runner=shell_runner)
+    _shape_action_log(service, device, "shape-apply", "succeeded",
+                      "applied", policy, direction, execution, output)
+    return {
+        "configured": True, "applied": True,
+        "source": "router-ssh", "policy": policy, "direction": direction,
+        "output": output, "execution_id": execution.id,
+    }
 
 
 # ---------------------------------------------------------------------------
