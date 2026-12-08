@@ -794,6 +794,7 @@ if [ "$DRY_RUN" = "1" ]; then
     info "Would run: docker compose -f docker-compose.production.yml up -d api worker beat nginx"
     info "Would wait up to 180s for autods-api to become healthy."
     info "Would smoke-check GET http://127.0.0.1:8000/api/v1/health inside the api container (docker compose exec api python -c urllib... with X-Forwarded-Proto: https, so the probe is not 301-redirected once SSL redirect is on)."
+    info "On --repair only: would then restart api, worker, beat and re-check health, so the backend processes load the refreshed checkout (a change confined to the bind-mounted whmcs-module/ never changes the backend image, so 'up -d' alone does not recreate them)."
 else
     run docker compose -f docker-compose.production.yml up -d api worker beat nginx \
         || die "Step 6 failed: 'docker compose up -d api worker beat nginx' did not succeed."
@@ -804,6 +805,32 @@ else
     docker compose -f docker-compose.production.yml exec -T api python -c "import urllib.request; req=urllib.request.Request('http://127.0.0.1:8000/api/v1/health', headers={'X-Forwarded-Proto': 'https'}); urllib.request.urlopen(req, timeout=5)" >/dev/null 2>&1 \
         || die "Step 6 failed: the backend health check did not answer at http://127.0.0.1:8000/api/v1/health inside the api container. Check: docker compose -f $COMPOSE_FILE logs api"
     info "Backend health OK (http://127.0.0.1:8000/api/v1/health inside autods-api)."
+    # Repair only: restart the backend processes so they load the
+    # refreshed checkout. Daphne and Celery load Python code ONCE at
+    # process start, and 'docker compose up -d' above does NOT
+    # recreate a container whose image did not change — and the
+    # backend image build context is ./backend, so a change confined
+    # to the bind-mounted whmcs-module/ (./whmcs-module:/app/whmcs-module:ro
+    # in docker-compose.production.yml) never changes the image.
+    # Without this restart the old Daphne keeps serving the old code
+    # after --repair (seen live 2026-12-08: api "CREATED 3 hours
+    # ago" while nginx was recreated, and the WHMCS IP-removal fix
+    # had not taken effect). A restart is enough here: the processes
+    # re-import the bind-mounted package at start. It is NOT a
+    # recreate: no environment changes at this point (Step 8 recreates
+    # api via 'up -d' when it flips the TLS flags), and no data plane
+    # is touched — db/redis are never restarted and no volume is
+    # touched. Fresh installs skip this: their containers were just
+    # created from the fresh code.
+    if [ "$REPAIR" -eq 1 ]; then
+        info "Repair mode: restarting api, worker, beat so the backend processes load the refreshed checkout..."
+        run docker compose -f docker-compose.production.yml restart api worker beat \
+            || die "Step 6 failed: 'docker compose restart api worker beat' did not succeed. Check: docker compose -f $COMPOSE_FILE logs api worker beat"
+        wait_healthy autods-api 180 "Step 6 (api after backend restart)"
+        docker compose -f docker-compose.production.yml exec -T api python -c "import urllib.request; req=urllib.request.Request('http://127.0.0.1:8000/api/v1/health', headers={'X-Forwarded-Proto': 'https'}); urllib.request.urlopen(req, timeout=5)" >/dev/null 2>&1 \
+            || die "Step 6 failed: the backend health check did not answer at http://127.0.0.1:8000/api/v1/health inside autods-api after the repair restart. Check: docker compose -f $COMPOSE_FILE logs api"
+        info "Backend restarted on the refreshed checkout (api, worker, beat reloaded)."
+    fi
 fi
 
 # ---------------------------------------------------------------------------
