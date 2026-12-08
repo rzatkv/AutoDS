@@ -1,9 +1,16 @@
 # AutoDS production nginx vhost — TEMPLATE.
 #
 # The installer renders this file to /opt/autods/nginx/autods.conf by
-# replacing __DOMAIN__ with the production domain (sed), then mounts it as
+# replacing __DOMAIN__ with the production domain and
+# __FRAME_ANCESTORS__ with the space-separated framing origins allowed
+# to embed the panel (sed), then mounts it as
 # /etc/nginx/conf.d/default.conf in the nginx container (see
-# docker-compose.production.yml). __DOMAIN__ is the ONLY placeholder.
+# docker-compose.production.yml). __FRAME_ANCESTORS__ comes from the
+# installer's --frame-ancestors flag (persisted in .env as
+# AUTODS_FRAME_ANCESTORS); empty means the panel may only frame itself.
+# Framing policy (owner order 2026-12-08): the WHMCS client area embeds
+# the panel in an iframe, so X-Frame-Options: DENY (which blocked every
+# embed) is gone — CSP frame-ancestors is the framing control now.
 #
 # NOTE — nginx-level rate limiting is DELIBERATELY absent from this file.
 # limit_req_zone must live in the http context, but this file is mounted
@@ -50,9 +57,8 @@ server {
 
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://__DOMAIN__; img-src 'self' data:; style-src 'self' 'unsafe-inline'" always;
+    add_header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://__DOMAIN__; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' __FRAME_ANCESTORS__" always;
 
     client_max_body_size 1m;
 
@@ -122,9 +128,8 @@ server {
         add_header Cache-Control "public, immutable, max-age=31536000";
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-        add_header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://__DOMAIN__; img-src 'self' data:; style-src 'self' 'unsafe-inline'" always;
+        add_header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://__DOMAIN__; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' __FRAME_ANCESTORS__" always;
     }
 
     # index.html must never be cached: it is the entry point the SPA
@@ -139,9 +144,8 @@ server {
         add_header Cache-Control "no-cache";
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-        add_header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://__DOMAIN__; img-src 'self' data:; style-src 'self' 'unsafe-inline'" always;
+        add_header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://__DOMAIN__; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' __FRAME_ANCESTORS__" always;
     }
 
     location / {

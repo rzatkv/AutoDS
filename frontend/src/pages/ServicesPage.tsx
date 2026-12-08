@@ -215,7 +215,7 @@ export function ServicesPage() {
   )
   const customerOptions = customersQuery.data.customers ?? []
   const devicesQuery = useLiveQuery<{ devices?: DeviceRow[]; data?: BackendDeviceRow[] }>(
-    manualOpen ? '/devices' : '', { devices: [] },
+    (manualOpen || editing) ? '/devices' : '', { devices: [] },
   )
   const deviceOptions = (devicesQuery.data.devices ?? devicesQuery.data.data ?? []).map(normalizeDevice)
   // System-wide default traffic basis (round 3, 2026-12-01): the
@@ -601,8 +601,16 @@ export function ServicesPage() {
             </div>
             <div className="form-group">
               <label htmlFor="service-edit-router">{t(lang, 'routerDevice')}</label>
-              <input id="service-edit-router" data-testid="service-edit-router"
-                value={editForm.router_device} onChange={(event) => setEditForm({ ...editForm, router_device: event.target.value })} />
+              <select id="service-edit-router" data-testid="service-edit-router"
+                value={editForm.router_device} onChange={(event) => setEditForm({ ...editForm, router_device: event.target.value })}>
+                <option value="">{t(lang, 'selectDevice')}</option>
+                {deviceOptions.map((d) => (
+                  <option key={String(d.id)} value={d.hostname}>{d.hostname} ({d.role} · {d.address})</option>
+                ))}
+                {editForm.router_device !== '' && !deviceOptions.some((d) => d.hostname === editForm.router_device) && (
+                  <option value={editForm.router_device}>{editForm.router_device} ({t(lang, 'savedValue')})</option>
+                )}
+              </select>
             </div>
             <div className="form-group">
               <label htmlFor="service-edit-shaped">{t(lang, 'shapedBandwidth')}</label>

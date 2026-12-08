@@ -874,6 +874,7 @@ export const strings = {
   manualService: { fa: 'سرویس دستی', en: 'Manual service' },
   selectCustomer: { fa: 'انتخاب مشتری…', en: 'Select a customer…' },
   selectDevice: { fa: 'انتخاب دستگاه…', en: 'Select a device…' },
+  savedValue: { fa: 'ذخیره‌شده', en: 'saved' },
   whmcsService: { fa: 'سرویس WHMCS', en: 'WHMCS service' },
   origin: { fa: 'منبع', en: 'Origin' },
   edit: { fa: 'ویرایش', en: 'Edit' },

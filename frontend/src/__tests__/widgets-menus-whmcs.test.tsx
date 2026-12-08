@@ -207,6 +207,21 @@ describe('widgets round: service form fields', () => {
     expect(screen.getByTestId('service-id-auto')).toHaveValue(`ADS-SRV-${new Date().getFullYear()}-NNNNNN`)
     expect(screen.getByTestId('service-id-auto')).toBeDisabled()
   })
+
+  it('edit-form router is a dropdown from the device list, keeping the stored value', async () => {
+    await renderWithTable('services', 'services-table')
+    fireEvent.click(screen.getByTestId('service-edit-1'))
+    await waitFor(() => expect(screen.getByTestId('service-edit-modal')).toBeInTheDocument())
+    const router = screen.getByTestId('service-edit-router')
+    expect(router.tagName).toBe('SELECT')
+    // Device list option (from /devices) is offered…
+    expect(router).toHaveTextContent('srv-01')
+    // …and the stored value (rtr-edge-01) is kept even though it is
+    // not in the device list, so opening the form never wipes it.
+    expect(router).toHaveValue('rtr-edge-01')
+    fireEvent.change(router, { target: { value: 'srv-01' } })
+    expect(router).toHaveValue('srv-01')
+  })
 })
 
 describe('widgets round: new pages render', () => {

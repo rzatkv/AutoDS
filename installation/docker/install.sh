@@ -58,12 +58,18 @@ if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
     printf '  --skip-admin       Do not create the first admin account.\n'
     printf '  --domain=HOST      Domain to serve the app on (REQUIRED), e.g. autods.example.com.\n'
     printf '  --admin-email=ADR  Admin login email.\n'
+    printf '  --frame-ancestors=ORIGINS\n'
+    printf '                     Space-separated origins allowed to embed the panel in an\n'
+    printf '                     iframe (CSP frame-ancestors), e.g. https://crm.example.com.\n'
+    printf '                     Empty (default) means the panel may only frame itself.\n'
+    printf '                     Saved in .env (AUTODS_FRAME_ANCESTORS); a later --repair\n'
+    printf '                     keeps the saved value unless the flag is given again.\n'
     printf '  --install-dir=DIR  Where the code lives (default /opt/autods).\n'
     printf '  --branch=NAME      Git branch to install (default main).\n'
     printf '\nEnvironment (same names with the AUTODS_ prefix): AUTODS_DOMAIN,\n'
     printf 'AUTODS_ADMIN_EMAIL, AUTODS_ADMIN_PASSWORD, AUTODS_DB_PASSWORD,\n'
     printf 'AUTODS_REDIS_PASSWORD, AUTODS_MYSQL_ROOT_PASSWORD, AUTODS_INSTALL_DIR,\n'
-    printf 'AUTODS_BRANCH, AUTODS_REPO_URL, AUTODS_NO_SSL, DRY_RUN.\n'
+    printf 'AUTODS_BRANCH, AUTODS_REPO_URL, AUTODS_NO_SSL, AUTODS_FRAME_ANCESTORS, DRY_RUN.\n'
     printf 'Passwords must NOT be passed as flags (visible in ps/history).\n'
     printf 'Set them in the environment or let the wizard ask (hidden input).\n'
     exit 0
@@ -93,6 +99,10 @@ SKIP_ADMIN=0
 # Wizard answers (empty = ask interactively, unless --dry-run).
 DOMAIN="${AUTODS_DOMAIN:-}"
 ADMIN_EMAIL="${AUTODS_ADMIN_EMAIL:-}"
+# Origins allowed to frame the panel (CSP frame-ancestors); empty means
+# self-only. Overridable by --frame-ancestors; a saved .env value wins
+# over the environment default on re-runs (step 3).
+FRAME_ANCESTORS="${AUTODS_FRAME_ANCESTORS:-}"
 ADMIN_PASSWORD="${AUTODS_ADMIN_PASSWORD:-}"
 DB_PASSWORD="${AUTODS_DB_PASSWORD:-}"
 REDIS_PASSWORD="${AUTODS_REDIS_PASSWORD:-}"
@@ -321,6 +331,7 @@ for arg in "$@"; do
         --skip-admin) SKIP_ADMIN=1 ;;
         --domain=*) DOMAIN="${arg#--domain=}" ;;
         --admin-email=*) ADMIN_EMAIL="${arg#--admin-email=}" ;;
+        --frame-ancestors=*) FRAME_ANCESTORS="${arg#--frame-ancestors=}" ;;
         --install-dir=*) INSTALL_DIR="${arg#--install-dir=}" ;;
         --branch=*) BRANCH="${arg#--branch=}" ;;
         --help|-h) ;; # handled above
@@ -600,6 +611,11 @@ if [ -f "$ENV_FILE" ]; then
     HSTS_SECONDS="$(env_get AUTODS_HSTS_SECONDS "$ENV_FILE")"
     [ -n "$SSL_REDIRECT" ] || SSL_REDIRECT="0"
     [ -n "$HSTS_SECONDS" ] || HSTS_SECONDS="0"
+    # Keep the saved framing origins: a repair without the flag must not
+    # silently re-block the WHMCS iframe. An explicit flag (or the
+    # AUTODS_FRAME_ANCESTORS environment variable) wins when set.
+    SAVED_FRAME_ANCESTORS="$(env_get AUTODS_FRAME_ANCESTORS "$ENV_FILE")"
+    [ -n "$FRAME_ANCESTORS" ] || FRAME_ANCESTORS="$SAVED_FRAME_ANCESTORS"
 else
     SSL_REDIRECT="0"
     HSTS_SECONDS="0"
@@ -646,6 +662,7 @@ if [ "$DRY_RUN" = "1" ]; then
     info "  AUTODS_REDIS_URL=redis://:<hidden>@redis:$REDIS_PORT/0"
     info "  AUTODS_ENCRYPTION_KEY=<base64 of 32 random bytes, never shown>"
     info "  AUTODS_SECURE_COOKIES=1, AUTODS_SECURE_SSL_REDIRECT=$SSL_REDIRECT, AUTODS_HSTS_SECONDS=$HSTS_SECONDS"
+    info "  AUTODS_FRAME_ANCESTORS=${FRAME_ANCESTORS:-<empty: self-only framing>}"
     info "  AUTODS_TRUST_X_FORWARDED_FOR=1, AUTODS_API_RATE_LIMIT_PER_MIN=60, AUTODS_RATE_LIMIT_ENABLED=1"
     info "  MYSQL_ROOT_PASSWORD=<hidden>, MYSQL_DATABASE=$DB_NAME, MYSQL_USER=$DB_USER, REDIS_PASSWORD=<hidden>"
     info "Would create directories: $NGINX_DIR, $ACME_DIR."
@@ -670,6 +687,7 @@ else
             printf 'AUTODS_SECURE_COOKIES="1"\n'
             printf 'AUTODS_SECURE_SSL_REDIRECT="%s"\n' "$SSL_REDIRECT"
             printf 'AUTODS_HSTS_SECONDS="%s"\n' "$HSTS_SECONDS"
+            printf 'AUTODS_FRAME_ANCESTORS="%s"\n' "$FRAME_ANCESTORS"
             printf 'AUTODS_TRUST_X_FORWARDED_FOR="1"\n'
             printf 'AUTODS_API_RATE_LIMIT_PER_MIN="60"\n'
             printf 'AUTODS_RATE_LIMIT_ENABLED="1"\n'
@@ -696,6 +714,7 @@ else
         set_env_var AUTODS_SECURE_COOKIES "1" "$ENV_FILE"
         set_env_var AUTODS_SECURE_SSL_REDIRECT "$SSL_REDIRECT" "$ENV_FILE"
         set_env_var AUTODS_HSTS_SECONDS "$HSTS_SECONDS" "$ENV_FILE"
+        set_env_var AUTODS_FRAME_ANCESTORS "$FRAME_ANCESTORS" "$ENV_FILE"
         set_env_var AUTODS_TRUST_X_FORWARDED_FOR "1" "$ENV_FILE"
         set_env_var AUTODS_API_RATE_LIMIT_PER_MIN "60" "$ENV_FILE"
         set_env_var AUTODS_RATE_LIMIT_ENABLED "1" "$ENV_FILE"
@@ -720,7 +739,13 @@ step "Step 4/10 - Build images, start db + redis"
 # /etc/letsencrypt files that do not exist yet, so nginx would refuse to
 # start with it before certbot runs (step 8 replaces it on success).
 render_nginx_conf() { # render_nginx_conf - full vhost from the template
-    sed "s/__DOMAIN__/${DOMAIN}/g" "$TEMPLATE_FILE" > "$RENDERED_CONF" \
+    # The frame-ancestors value is a space-separated origin list
+    # (e.g. https://crm.example.com) — it contains slashes, so the
+    # substitution uses | as the delimiter, and & is escaped so a
+    # literal & in the value cannot corrupt the replacement.
+    sed -e "s/__DOMAIN__/${DOMAIN}/g" \
+        -e "s|__FRAME_ANCESTORS__|${FRAME_ANCESTORS//&/\\&}|g" \
+        "$TEMPLATE_FILE" > "$RENDERED_CONF" \
         || die "Step 4 failed: could not render $RENDERED_CONF from $TEMPLATE_FILE."
 }
 write_bootstrap_nginx_conf() {
