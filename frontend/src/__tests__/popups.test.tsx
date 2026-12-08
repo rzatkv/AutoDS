@@ -139,6 +139,9 @@ describe('create form popup (nfsen source)', () => {
     expect(screen.getByTestId('nfsen-add-modal')).toBeInTheDocument()
     fireEvent.change(screen.getByTestId('nfsen-add-name'), { target: { value: 'lab-src-99' } })
     fireEvent.change(screen.getByTestId('nfsen-add-server-address'), { target: { value: '10.200.0.99:9995' } })
+    // SSH credentials are required on create (user 2026-12-08).
+    fireEvent.change(screen.getByTestId('nfsen-add-ssh-username'), { target: { value: 'nfsen' } })
+    fireEvent.change(screen.getByTestId('nfsen-add-ssh-password'), { target: { value: 'hunter2' } })
     fireEvent.click(screen.getByTestId('nfsen-add-submit'))
     await waitFor(() => expect(screen.getByTestId('nfsen-created')).toBeInTheDocument())
     expect(screen.queryByTestId('nfsen-add-modal')).not.toBeInTheDocument()

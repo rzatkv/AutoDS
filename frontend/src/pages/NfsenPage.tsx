@@ -1,4 +1,4 @@
-import { apiDelete, apiPatch, apiPost } from '../api'
+import { apiDelete, apiPatch, apiPost, apiPut } from '../api'
 import { isCannedDataMode } from '../config'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
@@ -6,7 +6,8 @@ import { useApp } from '../context'
 import { formatBytes, formatDateTimeInSystem, t } from '../i18n'
 import { type CalendarSystem } from '../calendar'
 import { EmptyState, LoadState, PageIntro } from './shared'
-import { useState } from 'react'
+import { normalizeDevice, type BackendDeviceRow, type DeviceRow } from './DevicesPage'
+import { useState, type FormEvent } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 
@@ -34,6 +35,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react'
 type ServerRow = {
   id: number | string; uuid?: string; name: string; flow_version: string
   is_active: boolean; collector_host: string; collector_port: number
+  data_root?: string
   last_pull_at?: string | null; last_pull_derived?: boolean
 }
 
@@ -44,7 +46,7 @@ type ServerRow = {
 type BackendServerRow = {
   id: number | string; uuid?: string; name: string; flow_version: string
   is_active: boolean; collector?: string; collector_host?: string
-  collector_port?: number; last_pull_at?: string | null
+  collector_port?: number; data_root?: string; last_pull_at?: string | null
   last_pull_derived?: boolean
 }
 export function normalizeNfsenServerRow(row: ServerRow | BackendServerRow): ServerRow {
@@ -70,6 +72,7 @@ export function normalizeNfsenServerRow(row: ServerRow | BackendServerRow): Serv
       is_active: backend.is_active,
       collector_host: host,
       collector_port: port,
+      data_root: backend.data_root,
       last_pull_at: backend.last_pull_at ?? null,
       last_pull_derived: backend.last_pull_derived ?? false,
     }
@@ -86,7 +89,7 @@ function splitCollector(value: string): { host: string; port: number } {
   return { host: value.slice(0, at).trim(), port: Number.isFinite(port) ? port : 2055 }
 }
 
-type ServerForm = { name: string; flow_version: string; collector: string }
+type ServerForm = { name: string; flow_version: string; collector: string; data_root: string; ssh_username: string; ssh_password: string }
 
 /** Result of POST /nfsen-sources/<id>/test-connection: the test ran
  * for real over SSH; `ok` carries the outcome and `checks` the
@@ -131,6 +134,75 @@ const CHECK_LABEL_KEYS: Record<string, 'checkNfsenSshCredentials' | 'checkTcpCon
  * form offers exactly these; the backend rejects anything else. */
 const FLOW_VERSION_OPTIONS = ['v9', 'v5', 'ipfix'] as const
 
+/** Default nfcapd data directory for the add form and for edit
+ * prefill when the server row carries no data_root (canned rows). */
+const DEFAULT_DATA_ROOT = '/var/cache/nfsen'
+
+/** Client-side validation, mirroring NfsenCreateSerializer /
+ * NfsenUpdateSerializer (backend/api_serializers_phase3.py): the
+ * name regex rejects Persian names with a 400 and data_root must be
+ * an absolute path. Checked in the modal before any POST so a bad
+ * value fails fast here instead of closing the modal and surfacing
+ * only as small inline text under the table (user, 2026-12-08). The
+ * messages live here, not in i18n.ts, so this fix touches only
+ * NfsenPage.tsx. */
+const SOURCE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,63}$/
+const SOURCE_NAME_ERROR_TEXT: Record<'fa' | 'en', string> = {
+  fa: 'نام منبع باید ۲ تا ۶۴ نویسه باشد، با حرف یا عدد انگلیسی شروع شود و فقط شامل حروف و اعداد انگلیسی، خط تیره (-) ، زیرخط (_) و نقطه (.) باشد.',
+  en: 'Source name must be 2–64 characters, start with a Latin letter or digit, and contain only Latin letters, digits, hyphens (-), underscores (_) and dots (.).',
+}
+const DATA_ROOT_ERROR_TEXT: Record<'fa' | 'en', string> = {
+  fa: 'مسیر داده باید مطلق باشد و با «/» شروع شود.',
+  en: 'Data root must be an absolute path starting with "/".',
+}
+function validationErrorText(lang: string, texts: Record<'fa' | 'en', string>): string {
+  return lang === 'en' ? texts.en : texts.fa
+}
+
+/** SSH credentials on the NfSen page (user, 2026-12-08): a source
+ * without SSH access cannot connect or collect, so the Add modal
+ * requires an SSH username + password and the Edit modal lets the
+ * user set new ones. Labels come from i18n.ts (the same keys the
+ * Devices page uses); the validation messages live here, not in
+ * i18n.ts, so this change touches only NfsenPage.tsx. */
+const SSH_USERNAME_REQUIRED_TEXT: Record<'fa' | 'en', string> = {
+  fa: 'نام کاربری SSH الزامی است.',
+  en: 'SSH username is required.',
+}
+const SSH_PASSWORD_REQUIRED_TEXT: Record<'fa' | 'en', string> = {
+  fa: 'گذرواژه SSH الزامی است.',
+  en: 'SSH password is required.',
+}
+const SSH_HOST_NOT_IP_TEXT: Record<'fa' | 'en', string> = {
+  fa: 'برای ذخیره اطلاعات SSH، آدرس سرور باید یک آدرس IP باشد، نه نام میزبان.',
+  en: 'To store SSH credentials, the server address must be an IP address, not a hostname.',
+}
+
+/** The device API stores mgmt_ip as a real IP (the backend rejects
+ * anything else with a 400), so SSH credentials can only be stored
+ * for an IP host — a hostname collector has no device to attach
+ * them to. Checked before submit so the failure is a clear Persian
+ * message instead of a create-then-rollback round trip. */
+function isIpAddress(value: string): boolean {
+  const v4 = value.split('.')
+  if (v4.length === 4 && v4.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return true
+  // IPv6: at least two colon-separated hex groups (a permissive
+  // check — the 'host:port' form cannot carry a bare IPv6 address,
+  // so this only needs to recognise one, not parse it fully).
+  if (value.includes(':') && /^[0-9A-Fa-f:]+$/.test(value) && value.split(':').length >= 2) return true
+  return false
+}
+
+/** The created source from a create response, in either shape: the
+ * canned layer returns {status, source} while the real backend
+ * returns the flat _nfsen_out object (id, no uuid). Both carry the
+ * integer id the rollback delete needs. */
+function createdSourceFrom(data: unknown): { id: number | string; name: string } {
+  const body = data as { source?: { id: number | string; name: string }; id?: number | string; name?: string }
+  if (body.source) return body.source
+  return { id: body.id ?? '', name: body.name ?? '' }
+}
+
 /** Last-pull time in the admin's calendar system (this used a bare
  * Intl toLocaleString before — Jalali only incidentally in the fa UI,
  * never the admin's setting). */
@@ -149,6 +221,13 @@ export function NfsenPage() {
     routers?: unknown[]
   }>('/sources', { nfsen_sources: [] })
   const servers = (data.nfsen_sources ?? data.servers ?? []).map(normalizeNfsenServerRow)
+  // The devices list feeds the SSH fields: the edit modal prefills
+  // the username from the device whose mgmt_ip equals the source
+  // host, and the credentials step creates-or-updates that device
+  // (the same /devices endpoints as DevicesPage). Auxiliary only —
+  // the page's table and loading state come from /sources above.
+  const devicesQuery = useLiveQuery<{ devices?: DeviceRow[]; data?: BackendDeviceRow[] }>('/devices', { devices: [] })
+  const devices = (devicesQuery.data.devices ?? devicesQuery.data.data ?? []).map(normalizeDevice)
   const [notice, setNotice] = useState<string | null>(null)
   const [created, setCreated] = useState(false)
   const [disabledSource, setDisabledSource] = useState(false)
@@ -157,9 +236,23 @@ export function NfsenPage() {
   const [name, setName] = useState('')
   const [flowVersion, setFlowVersion] = useState('v9')
   const [collector, setCollector] = useState('')
-  const [dataRoot, setDataRoot] = useState('/var/cache/nfsen')
+  const [dataRoot, setDataRoot] = useState(DEFAULT_DATA_ROOT)
+  const [addSubmitError, setAddSubmitError] = useState<string | null>(null)
+  const [addNameError, setAddNameError] = useState(false)
+  const [addDataRootError, setAddDataRootError] = useState(false)
+  const [addSubmitting, setAddSubmitting] = useState(false)
+  const [sshUsername, setSshUsername] = useState('')
+  const [sshPassword, setSshPassword] = useState('')
+  const [addSshUsernameError, setAddSshUsernameError] = useState(false)
+  const [addSshPasswordError, setAddSshPasswordError] = useState(false)
+  const [addSshHostError, setAddSshHostError] = useState(false)
+  const [editDataRootError, setEditDataRootError] = useState(false)
+  const [editSshUsernameError, setEditSshUsernameError] = useState(false)
+  const [editSshHostError, setEditSshHostError] = useState(false)
+  const [editSubmitError, setEditSubmitError] = useState<string | null>(null)
+  const [editSubmitting, setEditSubmitting] = useState(false)
   const [editingServer, setEditingServer] = useState<ServerRow | null>(null)
-  const [serverForm, setServerForm] = useState<ServerForm>({ name: '', flow_version: 'v9', collector: '' })
+  const [serverForm, setServerForm] = useState<ServerForm>({ name: '', flow_version: 'v9', collector: '', data_root: DEFAULT_DATA_ROOT, ssh_username: '', ssh_password: '' })
   const [deleteServer, setDeleteServer] = useState<ServerRow | null>(null)
   async function run(action: () => Promise<unknown>) {
     setNotice(null)
@@ -202,11 +295,182 @@ export function NfsenPage() {
       }
     }
   }
+  /** The device for an NfSen server's host: the one whose mgmt_ip
+   * equals the collector host. The backend stores mgmt_ip as an IP,
+   * so a hostname host matches nothing here. */
+  function findDeviceByHost(host: string): DeviceRow | undefined {
+    const wanted = host.trim()
+    return devices.find((device) => device.address.trim() === wanted)
+  }
+
+  /** Store SSH credentials for a source's host, reusing the Devices
+   * page's device endpoints (POST /devices/create, PUT
+   * /devices/<id>) — no new backend endpoint. A matching device is
+   * updated in place (its own name/role/port kept, exactly the
+   * payload shape the Devices page edit sends); a missing device is
+   * created with the source name — the device-create name regex
+   * accepts every valid source name — role 'monitor', and mgmt_port
+   * 22, the SSH port (not the NetFlow collector port).
+   * nfsen_source_id is NOT sent: the backend never exposes a source
+   * uuid to the panel (_nfsen_out has no uuid) and the device
+   * serializer requires a UUID there, so an integer id would 400.
+   * The password is write-only and never appears in any response. */
+  async function storeSourceCredentials(source: { id: number | string; name: string }, host: string, username: string, password: string) {
+    const device = findDeviceByHost(host)
+    if (device) {
+      await apiPut(`/devices/${device.id}`, {
+        name: device.hostname, mgmt_ip: device.address,
+        mgmt_port: device.mgmt_port ?? 22,
+        role: device.role, is_active: device.status === 'active',
+        ssh_username: username, ssh_password: password,
+      })
+    } else {
+      await apiPost('/devices/create', {
+        name: source.name, mgmt_ip: host, mgmt_port: 22,
+        role: 'monitor', is_active: true,
+        ssh_username: username, ssh_password: password,
+      })
+    }
+  }
+  function closeAddModal() {
+    setAddOpen(false)
+    setAddSubmitError(null)
+    setAddNameError(false)
+    setAddDataRootError(false)
+    setAddSshUsernameError(false)
+    setAddSshPasswordError(false)
+    setAddSshHostError(false)
+  }
+  function closeEditModal() {
+    setEditingServer(null)
+    setEditDataRootError(false)
+    setEditSshUsernameError(false)
+    setEditSshHostError(false)
+    setEditSubmitError(null)
+  }
+  // Add-source submit (user, 2026-12-08): the modal used to close
+  // immediately and a failed create surfaced only as small inline
+  // text under the table, so a failure looked like nothing happened.
+  // The modal now stays open until the POST resolves; on failure the
+  // exact backend error shows inside the modal and the values are
+  // kept so the user can correct them. The SSH credentials are
+  // required here (a source without SSH access cannot connect or
+  // collect) and are stored on the device for the source host right
+  // after the source is created.
+  async function submitAdd(event: FormEvent) {
+    event.preventDefault()
+    setCreated(false)
+    const { host, port } = splitCollector(collector)
+    const nameInvalid = !SOURCE_NAME_PATTERN.test(name)
+    const dataRootInvalid = !dataRoot.startsWith('/')
+    const sshUsernameInvalid = sshUsername.trim() === ''
+    const sshPasswordInvalid = sshPassword === ''
+    const sshHostInvalid = !isIpAddress(host)
+    setAddNameError(nameInvalid)
+    setAddDataRootError(dataRootInvalid)
+    setAddSshUsernameError(sshUsernameInvalid)
+    setAddSshPasswordError(sshPasswordInvalid)
+    setAddSshHostError(sshHostInvalid)
+    setAddSubmitError(null)
+    if (nameInvalid || dataRootInvalid || sshUsernameInvalid || sshPasswordInvalid || sshHostInvalid) return
+    setAddSubmitting(true)
+    try {
+      // NfsenCreateSerializer takes collector_host /
+      // collector_port separately and requires data_root.
+      const res = await apiPost('/nfsen-sources/create', {
+        name, flow_version: flowVersion,
+        collector_host: host, collector_port: port, data_root: dataRoot,
+      })
+      const createdSource = createdSourceFrom(res.data)
+      // If the credentials step fails, roll the just-created source
+      // back (delete it) so a retry is a clean create — never a
+      // duplicate source or a source left without SSH access — and
+      // the exact error stays visible in the modal.
+      try {
+        await storeSourceCredentials(createdSource, host, sshUsername.trim(), sshPassword)
+      } catch (credErr) {
+        try {
+          await apiDelete(`/nfsen-sources/${createdSource.id}/delete`)
+        } catch {
+          // Best effort only: the credentials error below is the
+          // one the user must see and fix.
+        }
+        throw credErr
+      }
+      setCreated(true)
+      closeAddModal()
+      retry()
+      devicesQuery.retry()
+    } catch (err) {
+      setAddSubmitError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setAddSubmitting(false)
+    }
+  }
+  // Edit-source submit: the edit form had no data-root field at all,
+  // so a wrong path could only be fixed by delete + re-create; it
+  // now has the field, with the same absolute-path rule as create
+  // (NfsenUpdateSerializer validates it the same way). A new
+  // password means new credentials (the username is required with
+  // it); a blank password keeps the stored credentials untouched —
+  // no credentials call at all. Like the add modal, the edit modal
+  // stays open until the PATCH resolves and any failure shows its
+  // exact error inside the modal.
+  async function submitEdit(event: FormEvent) {
+    event.preventDefault()
+    if (!editingServer) return
+    setNotice(null)
+    const { host, port } = splitCollector(serverForm.collector)
+    const dataRootInvalid = !serverForm.data_root.startsWith('/')
+    const sshUsernameInvalid = serverForm.ssh_password !== '' && serverForm.ssh_username.trim() === ''
+    const sshHostInvalid = serverForm.ssh_password !== '' && !isIpAddress(host)
+    setEditDataRootError(dataRootInvalid)
+    setEditSshUsernameError(sshUsernameInvalid)
+    setEditSshHostError(sshHostInvalid)
+    setEditSubmitError(null)
+    if (dataRootInvalid || sshUsernameInvalid || sshHostInvalid) return
+    setEditSubmitting(true)
+    try {
+      // PATCH /nfsen-sources/<id>/update (partial serializer).
+      await apiPatch(`/nfsen-sources/${editingServer.id}/update`, {
+        name: serverForm.name, flow_version: serverForm.flow_version,
+        collector_host: host, collector_port: port, data_root: serverForm.data_root,
+      })
+      if (serverForm.ssh_password !== '') {
+        await storeSourceCredentials(
+          { id: editingServer.id, name: serverForm.name },
+          host, serverForm.ssh_username.trim(), serverForm.ssh_password,
+        )
+      }
+      closeEditModal()
+      setNotice(t(lang, 'sourceUpdated'))
+      retry()
+      devicesQuery.retry()
+    } catch (err) {
+      setEditSubmitError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setEditSubmitting(false)
+    }
+  }
   function openServerEdit(server: ServerRow) {
+    // The password is NEVER prefilled (it is write-only
+    // server-side); leaving it empty keeps the stored password.
+    // The username comes from the device for this host, when one
+    // exists. (If the collector host is changed in the form, the
+    // credentials step at submit matches the NEW host — the
+    // prefilled username then belongs to the old host's device.)
+    const device = findDeviceByHost(server.collector_host)
     setServerForm({
       name: server.name, flow_version: server.flow_version,
       collector: `${server.collector_host}:${server.collector_port}`,
+      data_root: server.data_root ?? DEFAULT_DATA_ROOT,
+      ssh_username: device?.ssh_username ?? '',
+      ssh_password: '',
     })
+    setEditDataRootError(false)
+    setEditSshUsernameError(false)
+    setEditSshHostError(false)
+    setEditSubmitError(null)
     setEditingServer(server)
   }
   return (
@@ -298,30 +562,18 @@ export function NfsenPage() {
         {notice && <p data-testid="nfsen-error" role="alert" className="error-message">{t(lang, 'loadError')}: {notice}</p>}
       </div>
       {addOpen && (
-        <Modal title={t(lang, 'addSource')} onClose={() => setAddOpen(false)} testId="nfsen-add-modal">
+        <Modal title={t(lang, 'addSource')} onClose={closeAddModal} testId="nfsen-add-modal">
           <form
             data-testid="nfsen-add-form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              setCreated(false)
-              run(async () => {
-                // NfsenCreateSerializer takes collector_host /
-                // collector_port separately and requires data_root.
-                const { host, port } = splitCollector(collector)
-                await apiPost('/nfsen-sources/create', {
-                  name, flow_version: flowVersion,
-                  collector_host: host, collector_port: port, data_root: dataRoot,
-                })
-                setCreated(true)
-                retry()
-              })
-              setAddOpen(false)
-            }}
+            onSubmit={submitAdd}
           >
             <div className="form-group">
               <label htmlFor="nfsen-add-name">{t(lang, 'sourceName')}</label>
               <input id="nfsen-add-name" data-testid="nfsen-add-name" value={name}
                 onChange={(event) => setName(event.target.value)} required />
+              {addNameError && (
+                <p data-testid="nfsen-add-name-error" role="alert" className="error-message">{validationErrorText(lang, SOURCE_NAME_ERROR_TEXT)}</p>
+              )}
             </div>
             <div className="form-group">
               <label htmlFor="nfsen-add-flow">{t(lang, 'flowVersion')}</label>
@@ -336,17 +588,42 @@ export function NfsenPage() {
               <label htmlFor="nfsen-add-server-address">{t(lang, 'serverAddress')}</label>
               <input id="nfsen-add-server-address" data-testid="nfsen-add-server-address" value={collector}
                 onChange={(event) => setCollector(event.target.value)} placeholder="127.0.0.1:2055" required />
+              {addSshHostError && (
+                <p data-testid="nfsen-add-ssh-host-error" role="alert" className="error-message">{validationErrorText(lang, SSH_HOST_NOT_IP_TEXT)}</p>
+              )}
             </div>
             <div className="form-group">
               <label htmlFor="nfsen-add-data-root">{t(lang, 'dataRoot')}</label>
               <input id="nfsen-add-data-root" data-testid="nfsen-add-data-root" value={dataRoot}
                 onChange={(event) => setDataRoot(event.target.value)} required />
+              {addDataRootError && (
+                <p data-testid="nfsen-add-data-root-error" role="alert" className="error-message">{validationErrorText(lang, DATA_ROOT_ERROR_TEXT)}</p>
+              )}
             </div>
+            <div className="form-group">
+              <label htmlFor="nfsen-add-ssh-username">{t(lang, 'sshUsername')}</label>
+              <input id="nfsen-add-ssh-username" data-testid="nfsen-add-ssh-username" autoComplete="off"
+                value={sshUsername} onChange={(event) => setSshUsername(event.target.value)} />
+              {addSshUsernameError && (
+                <p data-testid="nfsen-add-ssh-username-error" role="alert" className="error-message">{validationErrorText(lang, SSH_USERNAME_REQUIRED_TEXT)}</p>
+              )}
+            </div>
+            <div className="form-group">
+              <label htmlFor="nfsen-add-ssh-password">{t(lang, 'sshPassword')}</label>
+              <input id="nfsen-add-ssh-password" data-testid="nfsen-add-ssh-password" type="password" autoComplete="new-password"
+                value={sshPassword} onChange={(event) => setSshPassword(event.target.value)} />
+              {addSshPasswordError && (
+                <p data-testid="nfsen-add-ssh-password-error" role="alert" className="error-message">{validationErrorText(lang, SSH_PASSWORD_REQUIRED_TEXT)}</p>
+              )}
+            </div>
+            {addSubmitError && (
+              <p data-testid="nfsen-add-submit-error" role="alert" className="error-message">{addSubmitError}</p>
+            )}
             <div className="modal-actions">
-              <button type="button" className="btn-ghost" onClick={() => setAddOpen(false)}>
+              <button type="button" className="btn-ghost" onClick={closeAddModal}>
                 {t(lang, 'cancel')}
               </button>
-              <button data-testid="nfsen-add-submit" type="submit" className="btn-primary">
+              <button data-testid="nfsen-add-submit" type="submit" className="btn-primary" disabled={addSubmitting}>
                 {t(lang, 'createSource')}
               </button>
             </div>
@@ -354,22 +631,9 @@ export function NfsenPage() {
         </Modal>
       )}
       {editingServer && (
-        <Modal title={`${t(lang, 'editSource')}: ${editingServer.name}`} onClose={() => setEditingServer(null)} testId="source-edit-modal">
+        <Modal title={`${t(lang, 'editSource')}: ${editingServer.name}`} onClose={closeEditModal} testId="source-edit-modal">
           <form data-testid="source-edit-form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              run(async () => {
-                // PATCH /nfsen-sources/<id>/update (partial serializer).
-                const { host, port } = splitCollector(serverForm.collector)
-                await apiPatch(`/nfsen-sources/${editingServer.id}/update`, {
-                  name: serverForm.name, flow_version: serverForm.flow_version,
-                  collector_host: host, collector_port: port,
-                })
-                setEditingServer(null)
-                setNotice(t(lang, 'sourceUpdated'))
-                retry()
-              })
-            }}>
+            onSubmit={submitEdit}>
             <div className="form-group">
               <label htmlFor="source-edit-name">{t(lang, 'sourceName')}</label>
               <input id="source-edit-name" data-testid="source-edit-name"
@@ -388,12 +652,40 @@ export function NfsenPage() {
               <label htmlFor="source-edit-server-address">{t(lang, 'serverAddress')}</label>
               <input id="source-edit-server-address" data-testid="source-edit-server-address"
                 value={serverForm.collector} onChange={(event) => setServerForm({ ...serverForm, collector: event.target.value })} required />
+              {editSshHostError && (
+                <p data-testid="source-edit-ssh-host-error" role="alert" className="error-message">{validationErrorText(lang, SSH_HOST_NOT_IP_TEXT)}</p>
+              )}
             </div>
+            <div className="form-group">
+              <label htmlFor="source-edit-data-root">{t(lang, 'dataRoot')}</label>
+              <input id="source-edit-data-root" data-testid="source-edit-data-root"
+                value={serverForm.data_root} onChange={(event) => setServerForm({ ...serverForm, data_root: event.target.value })} required />
+              {editDataRootError && (
+                <p data-testid="source-edit-data-root-error" role="alert" className="error-message">{validationErrorText(lang, DATA_ROOT_ERROR_TEXT)}</p>
+              )}
+            </div>
+            <div className="form-group">
+              <label htmlFor="source-edit-ssh-username">{t(lang, 'sshUsername')}</label>
+              <input id="source-edit-ssh-username" data-testid="source-edit-ssh-username" autoComplete="off"
+                value={serverForm.ssh_username} onChange={(event) => setServerForm({ ...serverForm, ssh_username: event.target.value })} />
+              {editSshUsernameError && (
+                <p data-testid="source-edit-ssh-username-error" role="alert" className="error-message">{validationErrorText(lang, SSH_USERNAME_REQUIRED_TEXT)}</p>
+              )}
+            </div>
+            <div className="form-group">
+              <label htmlFor="source-edit-ssh-password">{t(lang, 'sshPassword')}</label>
+              <input id="source-edit-ssh-password" data-testid="source-edit-ssh-password" type="password" autoComplete="new-password"
+                placeholder={t(lang, 'sshPasswordHint')}
+                value={serverForm.ssh_password} onChange={(event) => setServerForm({ ...serverForm, ssh_password: event.target.value })} />
+            </div>
+            {editSubmitError && (
+              <p data-testid="source-edit-submit-error" role="alert" className="error-message">{editSubmitError}</p>
+            )}
             <div className="modal-actions">
-              <button type="button" className="btn-ghost" onClick={() => setEditingServer(null)}>
+              <button type="button" className="btn-ghost" onClick={closeEditModal}>
                 {t(lang, 'cancel')}
               </button>
-              <button data-testid="source-edit-submit" type="submit" className="btn-primary">
+              <button data-testid="source-edit-submit" type="submit" className="btn-primary" disabled={editSubmitting}>
                 {t(lang, 'save')}
               </button>
             </div>
