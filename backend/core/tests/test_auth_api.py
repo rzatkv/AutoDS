@@ -697,10 +697,14 @@ class RBACTests(BaseAuthTestCase):
         c = Client()
         r = c.get("/api/v1/admins", HTTP_AUTHORIZATION=f"Bearer {token}")
         self.assertEqual(r.status_code, 200)
-        self.assertGreaterEqual(len(r.json()), 1)
+        payload = r.json()
+        # Keyed object (black-page fix, user 2026-12-08): the old bare
+        # array left data.admins undefined in the panel and blanked it.
+        self.assertIn("admins", payload)
+        self.assertGreaterEqual(len(payload["admins"]), 1)
         # no password/secret fields in the payload
-        self.assertNotIn("password", r.json()[0])
-        self.assertNotIn("totp_secret_enc", r.json()[0])
+        self.assertNotIn("password", payload["admins"][0])
+        self.assertNotIn("totp_secret_enc", payload["admins"][0])
 
     def test_super_admin_creates_admin(self):
         token = self.login_as(self.super)

@@ -31,6 +31,7 @@ import { AuditLogPage } from './pages/AuditLogPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { ApiDocsPage } from './pages/ApiDocsPage'
 import { AccentCycle } from './components/AccentCycle'
+import { ErrorBoundary } from './components/ErrorBoundary'
 
 function CurrentPage() {
   const { route, authenticated } = useApp()
@@ -107,10 +108,17 @@ export default function App() {
  * No marks, no season, no blobs, no weather.
  */
 function AppShell() {
+  // ErrorBoundary is the last-resort guard (black-page fix, user
+  // 2026-12-08): it only catches a future render crash so it shows a
+  // reload card instead of a black page. The crashes themselves are
+  // fixed at the source (useLiveQuery + /admins shape).
+  const { lang } = useApp()
   return (
     <>
       <AccentCycle />
-      <CurrentPage />
+      <ErrorBoundary lang={lang}>
+        <CurrentPage />
+      </ErrorBoundary>
     </>
   )
 }

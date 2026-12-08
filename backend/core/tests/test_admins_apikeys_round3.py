@@ -137,7 +137,7 @@ class AdminPermissionsTests(TestCase):
         target = make_admin("gone9")
         r = self.deleter_c.delete("/api/v1/admins/%d" % target.id)
         self.assertEqual(r.status_code, 200, r.content)
-        ids = [a["id"] for a in self.boss_c.get("/api/v1/admins").json()]
+        ids = [a["id"] for a in self.boss_c.get("/api/v1/admins").json()["admins"]]
         self.assertNotIn(target.id, ids)
 
     def test_delete_with_admins_manage_200(self):

@@ -70,6 +70,22 @@ async function errorFromResponse(response: Response): Promise<Error> {
   return new Error(detail ? `API ${response.status}: ${detail}` : `API ${response.status}`)
 }
 
+/** Dead session (black-page follow-up, user 2026-12-08): a 401 means the
+ * stored token is expired or revoked. The app used to leave the user
+ * staring at every page's error banner with no way back to login — the
+ * "after a while the page goes black" report. Clear the token and tell
+ * the AppProvider to sign out, which routes to the login page. Skipped
+ * on the login / reset-password pages themselves, where a 401 is just
+ * a wrong password (or a bad reset token) and the error is shown inline.
+ * Never fires in canned-data mode (no network call is made there). */
+function handleSessionExpired(response: Response): void {
+  if (response.status !== 401) return
+  const hash = window.location.hash
+  if (hash.startsWith('#/login') || hash.startsWith('#/reset-password')) return
+  clearToken()
+  window.dispatchEvent(new Event('autods-session-expired'))
+}
+
 /** Canned-data read: the canned layer is loaded with a dynamic import
  * gated on the build-time flag, so the server build
  * (VITE_CANNED_DATA=false) never bundles it. The import is cached by
@@ -114,6 +130,7 @@ export async function apiGet<T>(path: string): Promise<ApiResponse<T>> {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
     if (!response.ok) {
+      handleSessionExpired(response)
       throw await errorFromResponse(response)
     }
     return { data: (await response.json()) as T, source: 'api' }
@@ -149,6 +166,7 @@ export async function apiPut<T>(path: string, body: unknown): Promise<ApiRespons
     body: JSON.stringify(body),
   })
   if (!response.ok) {
+    handleSessionExpired(response)
     throw await errorFromResponse(response)
   }
   return { data: (await response.json()) as T, source: 'api' }
@@ -168,6 +186,7 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<ApiRespo
     body: JSON.stringify(body),
   })
   if (!response.ok) {
+    handleSessionExpired(response)
     throw await errorFromResponse(response)
   }
   return { data: (await response.json()) as T, source: 'api' }
@@ -183,6 +202,7 @@ export async function apiDelete<T>(path: string): Promise<ApiResponse<T>> {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   })
   if (!response.ok) {
+    handleSessionExpired(response)
     throw await errorFromResponse(response)
   }
   return { data: (await response.json()) as T, source: 'api' }
@@ -202,6 +222,7 @@ export async function apiPost<T>(path: string, body: unknown): Promise<ApiRespon
     body: JSON.stringify(body),
   })
   if (!response.ok) {
+    handleSessionExpired(response)
     throw await errorFromResponse(response)
   }
   return { data: (await response.json()) as T, source: 'api' }

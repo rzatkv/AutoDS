@@ -29,18 +29,42 @@ export function useLiveQuery<T>(path: string, fallback: T) {
     error?: string | null
   }
   const resolved = (data as T | undefined | null) ?? fallback
-  // Real-backend list endpoints return the paginated envelope
-  // {data: [...], next_cursor} while the canned contract is {<name>: [...]}.
-  // Adapt the envelope into the fallback's single list key, so consumers
-  // never see `undefined` (GlobalSearch / ServicesPage crashed on it the
-  // first time the real backend returned 200 with the envelope shape).
+  // List-shape adaptation (black-page fix, user 2026-12-08): the real
+  // backend's list endpoints disagree on the envelope — most return
+  // {data: [...], next_cursor} or {<name>: [...]}, but /admins returned
+  // a bare JSON array and /whmcs/module/logs, /traffic/purchased and
+  // /actions/log return {items: [...]}. The old code adapted only the
+  // {data: [...]} envelope, so a bare array left `data.admins`
+  // undefined and AdminsPage crashed on `data.admins.length` — with no
+  // error boundary anywhere, React unmounted and the page went black
+  // (dark default theme); DownloadsPage crashed the same way on
+  // `logs.data.logs.length`, and the purchased-traffic / action-log
+  // tables silently showed empty. Adapt every list shape into the
+  // fallback's single list key, and coerce a non-array list key (null
+  // or missing) back to the fallback value, so consumers never see
+  // `undefined` for the list they render.
   let adapted = resolved
-  if (resolved && typeof resolved === 'object' && !Array.isArray(resolved)) {
-    const rec = resolved as unknown as Record<string, unknown>
-    const fb = fallback as unknown as Record<string, unknown>
-    const listKeys = Object.keys(fb).filter((k) => Array.isArray(fb[k]))
-    if (listKeys.length === 1 && rec[listKeys[0]] === undefined && Array.isArray(rec.data)) {
-      adapted = { ...(fb as object), [listKeys[0]]: rec.data } as T
+  const fb = fallback as unknown as Record<string, unknown>
+  const listKeys = Object.keys(fb).filter((k) => Array.isArray(fb[k]))
+  if (listKeys.length === 1) {
+    const key = listKeys[0]
+    if (Array.isArray(resolved)) {
+      // Bare JSON array (was: GET /admins).
+      adapted = { ...(fb as object), [key]: resolved } as T
+    } else if (resolved && typeof resolved === 'object') {
+      const rec = resolved as unknown as Record<string, unknown>
+      const envelope = Array.isArray(rec.data)
+        ? rec.data
+        : Array.isArray(rec.items)
+          ? rec.items
+          : undefined
+      if (rec[key] === undefined && envelope !== undefined) {
+        adapted = { ...(fb as object), [key]: envelope } as T
+      } else if (!Array.isArray(rec[key])) {
+        // The key exists but is not a list (null / object) — keep the
+        // rest of the response and fall back to the empty list.
+        adapted = { ...rec, [key]: fb[key] } as T
+      }
     }
   }
   return {

@@ -837,7 +837,11 @@ def _admin_payload(a) -> dict:
 @permission_classes([with_perm("admins.manage")])
 def admins_list(request):
     qs = Admin.objects.all().order_by("id")
-    return Response([_admin_payload(a) for a in qs])
+    # Keyed object (black-page fix, user 2026-12-08): the old bare array
+    # left data.admins undefined in the panel and AdminsPage crashed on
+    # data.admins.length, blanking the whole app. Every other list
+    # endpoint returns a keyed object; this one does now too.
+    return Response({"admins": [_admin_payload(a) for a in qs]})
 
 
 @api_view(["POST"])

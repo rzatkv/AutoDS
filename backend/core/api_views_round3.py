@@ -569,8 +569,8 @@ def whmcs_module_info(request):
     if _need_auth(request) is None:
         return _unauthorized()
     return Response({
-        "version": "1.1.4",
-        "filename": "autods-whmcs-module-1.1.4.zip",
+        "version": "1.1.7",
+        "filename": "autods-whmcs-module-1.1.7.zip",
         "name": "AutoDS Traffic WHMCS Module",
     })
 

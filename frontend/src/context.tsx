@@ -237,6 +237,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
+  // Shared sign-out (also used by the dead-session listener below).
+  const doSignOut = useCallback(() => {
+    clearToken()
+    window.localStorage.removeItem(USER_KEY)
+    window.localStorage.removeItem(SSO_SERVICE_KEY)
+    setSsoService(null)
+    setUser(null)
+    setAuthenticated(false)
+    window.location.hash = '/login'
+    setRoute('login')
+  }, [])
+
+  // Dead session (black-page follow-up, user 2026-12-08): api.ts fires
+  // this event on a 401 outside the login/reset pages. Signing out here
+  // keeps the React auth state consistent — a bare hash change would
+  // leave `authenticated` stale-true and the next navigation would
+  // render a page whose fetches all 401 again.
+  useEffect(() => {
+    window.addEventListener('autods-session-expired', doSignOut)
+    return () => window.removeEventListener('autods-session-expired', doSignOut)
+  }, [doSignOut])
+
   const value = useMemo<AppState>(() => ({
     lang,
     setLang: setLangAndSyncCanned,
@@ -261,16 +283,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (system) setCalendarSystemState(system)
       })
     },
-    signOut: () => {
-      clearToken()
-      window.localStorage.removeItem(USER_KEY)
-      window.localStorage.removeItem(SSO_SERVICE_KEY)
-      setSsoService(null)
-      setUser(null)
-      setAuthenticated(false)
-      window.location.hash = '/login'
-      setRoute('login')
-    },
+    signOut: doSignOut,
     ssoService,
     calendarSystem,
     setCalendarSystem: (system: CalendarSystem) => {
