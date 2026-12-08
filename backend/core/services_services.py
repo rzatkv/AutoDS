@@ -69,6 +69,7 @@ from core.models_generated import (
     NetworkInterfaces,
     NetworkPolicies,
     NfsenSources,
+    ServerHardware,
     ServiceProfiles,
     Services,
     ServiceStatusHistory,
@@ -290,6 +291,12 @@ def service_to_dict(svc):
         # usage is displayed.
         "quota_direction": svc.quota_direction,
         "traffic_basis": resolve_traffic_basis(svc),
+        # WHMCS 1.1.5: the server hardware record, as entered by the admin
+        # in WHMCS or the panel PATCH. Null when no hardware recorded.
+        # ilo_ip is admin-only (like the Shape value) — service_to_dict is
+        # the admin serializer; customer-facing endpoints build their own
+        # dicts and never return it.
+        "hardware": _hardware_dict(svc),
         "created_at": svc.created_at,
         "updated_at": svc.updated_at,
     }
@@ -650,6 +657,98 @@ def create_service_identifier(data, admin=None):
     return svc
 
 
+def _hardware_text(value, max_len):
+    """Free text (model / CPU): None/"" clears; otherwise the string,
+    capped at max_len. (str(None) is "None" — never stringify blindly.)"""
+    if value in (None, ""):
+        return None
+    return (str(value) or "")[:max_len] or None
+
+
+def _hardware_ram_gb(value):
+    """RAM in GB as an int (ServerHardware.ram_gb is smallint unsigned).
+    None/"" clears; anything else must be a number >= 0."""
+    if value in (None, ""):
+        return None
+    try:
+        gb = int(float(value))
+    except (TypeError, ValueError):
+        raise ServicesError("server_ram_gb must be a number", 400)
+    if gb < 0 or gb > 65535:
+        raise ServicesError("server_ram_gb must be between 0 and 65535", 400)
+    return gb
+
+
+def _hardware_disk_summary(value):
+    """Disk as stored on ServerHardware.disk_summary: the GB number as
+    entered (e.g. 512 / 512.5), or a free-text summary. None/"" clears."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, (int, float)):
+        return ("%g" % float(value))[:200]
+    return (str(value) or "")[:200] or None
+
+
+def _hardware_ilo_ip(value):
+    """iLO IP as packed bytes (varbinary(16)), like Devices.mgmt_ip.
+    None/"" clears; anything else must parse as an IP address."""
+    if value in (None, ""):
+        return None
+    try:
+        return ipaddress.ip_address(str(value).strip()).packed
+    except ValueError:
+        raise ServicesError("ilo_ip must be a valid IP address", 400)
+
+
+def _save_service_hardware(svc, data):
+    """Upsert the ServerHardware row for a service from patch data. Only keys
+    present in `data` change; explicit null/"" clears a field. When every
+    field ends up empty the row is removed."""
+    row = ServerHardware.objects.filter(service_id=svc).first()
+    values = {
+        "model": row.model if row else None,
+        "cpu": row.cpu if row else None,
+        "ram_gb": row.ram_gb if row else None,
+        "disk_summary": row.disk_summary if row else None,
+        "ilo_ip": row.ilo_ip if row else None,
+    }
+    if "server_model" in data:
+        values["model"] = _hardware_text(data["server_model"], 60)
+    if "server_cpu" in data:
+        values["cpu"] = _hardware_text(data["server_cpu"], 120)
+    if "server_ram_gb" in data:
+        values["ram_gb"] = _hardware_ram_gb(data["server_ram_gb"])
+    if "server_disk_gb" in data:
+        values["disk_summary"] = _hardware_disk_summary(data["server_disk_gb"])
+    if "ilo_ip" in data:
+        values["ilo_ip"] = _hardware_ilo_ip(data["ilo_ip"])
+    if all(v is None for v in values.values()):
+        if row:
+            row.delete()
+        return
+    if row:
+        for field_name, value in values.items():
+            setattr(row, field_name, value)
+        row.save()
+    else:
+        ServerHardware.objects.create(service_id=svc, **values)
+
+
+def _hardware_dict(svc):
+    """The service's hardware record for service_to_dict (panel admin
+    serializer + WHMCS admin view). None when no hardware recorded."""
+    row = ServerHardware.objects.filter(service_id=svc).first()
+    if row is None:
+        return None
+    return {
+        "server_model": row.model,
+        "server_cpu": row.cpu,
+        "server_ram_gb": row.ram_gb,
+        "server_disk_gb": row.disk_summary,
+        "ilo_ip": ip_str(row.ilo_ip),
+    }
+
+
 @transaction.atomic
 def patch_service(svc, data, admin=None):
     if svc.status == "terminated":
@@ -694,6 +793,14 @@ def patch_service(svc, data, admin=None):
     # null to clear back to "no explicit basis" (system default).
     if "quota_direction" in data:
         svc.quota_direction = data["quota_direction"]
+    # WHMCS 1.1.5: server hardware record. The admin enters model / CPU /
+    # RAM / disk / iLO in WHMCS (or the panel PATCH) and the values live on
+    # the one ServerHardware row per service (unique service_id). Keys are
+    # optional — absent keys leave the stored value alone; an explicit
+    # null/"" clears that field.
+    if any(k in data for k in ("server_model", "server_cpu", "server_ram_gb",
+                               "server_disk_gb", "ilo_ip")):
+        _save_service_hardware(svc, data)
     svc.save()
     if "interfaces" in data:
         NetworkInterfaces.objects.filter(service_id=svc).delete()

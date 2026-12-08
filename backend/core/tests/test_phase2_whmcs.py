@@ -132,6 +132,78 @@ class WhmcsCreateSuccessTests(BaseAuthTestCase):
         self.assertTrue(result["success"])
         self.assertIn("public_id", result)
 
+    def test_create_stores_customer_email_and_mobile(self):
+        from core.crypto import decrypt
+        from core.hmac_hash import blind_index, normalize_mobile
+        from core.models_generated import Customers
+        from core.services_whmcs import handle_whmcs_action
+
+        result = handle_whmcs_action("create", {
+            "whmcs_service_id": 1101,
+            "whmcs_client_id": 511,
+            "customer": {"customer_type": "individual",
+                         "display_name": "Contact Test",
+                         "email": "contact@example.test",
+                         "mobile": "09123456789"},
+            "service": {"package": None, "product_name": "VPS 100GB",
+                        "billing_cycle": "monthly",
+                        "registration_date": "2026-11-01",
+                        "next_due_date": "2026-12-01",
+                        "whmcs_status": "active"},
+            "provisioning": {"monthly_quota_gb": 100},
+        })
+        self.assertTrue(result["success"])
+        cust = Customers.objects.get(whmcs_client_id=511)
+        self.assertEqual(cust.email, "contact@example.test")
+        self.assertEqual(decrypt(bytes(cust.mobile_enc)).decode("utf-8"),
+                         "09123456789")
+        self.assertEqual(cust.mobile_hash,
+                         blind_index(normalize_mobile("09123456789")))
+
+    def test_create_applies_provisioning_quota(self):
+        from core.models_generated import Services
+        from core.services_whmcs import handle_whmcs_action
+
+        result = handle_whmcs_action("create", {
+            "whmcs_service_id": 1102,
+            "whmcs_client_id": 512,
+            "customer": {"customer_type": "individual",
+                         "display_name": "Quota Test",
+                         "email": "quota@example.test",
+                         "mobile": "09120000002"},
+            "service": {"package": None, "product_name": "VPS 100GB",
+                        "billing_cycle": "monthly",
+                        "registration_date": "2026-11-01",
+                        "next_due_date": "2026-12-01",
+                        "whmcs_status": "active"},
+            "provisioning": {"monthly_quota_gb": 100},
+        })
+        self.assertTrue(result["success"])
+        self.assertEqual(result["quota_gb"], 100)
+        svc = Services.objects.get(whmcs_service_id=1102)
+        self.assertEqual(svc.monthly_quota_bytes, 100 * (1024 ** 3))
+        self.assertEqual(svc.service_profile_id.default_quota_bytes,
+                         100 * (1024 ** 3))
+
+    def test_create_without_quota_keeps_placeholder(self):
+        from core.models_generated import Services
+        from core.services_whmcs import handle_whmcs_action
+
+        result = handle_whmcs_action("create", {
+            "whmcs_service_id": 1103,
+            "whmcs_client_id": 513,
+            "customer": {"display_name": "No Quota",
+                         "email": "noquota@example.test", "mobile": ""},
+            "service": {"billing_cycle": "monthly",
+                        "registration_date": "2026-11-01",
+                        "next_due_date": "2026-12-01",
+                        "whmcs_status": "active"},
+        })
+        self.assertTrue(result["success"])
+        self.assertEqual(result["quota_gb"], 0)
+        svc = Services.objects.get(whmcs_service_id=1103)
+        self.assertEqual(svc.monthly_quota_bytes, 1)
+
     def test_create_duplicate_is_idempotent(self):
         from core.services_whmcs import handle_whmcs_action
 
@@ -313,6 +385,137 @@ class WhmcsRenewTests(BaseAuthTestCase):
         self.assertEqual(BILLING_TO_MONTHS["semiannual"], 6)
         self.assertEqual(BILLING_TO_MONTHS["annual"], 12)
         self.assertEqual(BILLING_TO_MONTHS["monthly"], 1)
+
+
+class WhmcsCustomerUpdateTests(BaseAuthTestCase):
+    def test_create_updates_existing_customer_contact(self):
+        from core.crypto import decrypt
+        from core.models_generated import Customers
+        from core.services_whmcs import handle_whmcs_action
+
+        first = handle_whmcs_action("create", {
+            "whmcs_service_id": 1201,
+            "whmcs_client_id": 521,
+            "customer": {"customer_type": "individual",
+                         "display_name": "Old Name",
+                         "email": "old@example.test",
+                         "mobile": "09120000001"},
+            "service": {"billing_cycle": "monthly",
+                        "registration_date": "2026-11-01",
+                        "next_due_date": "2026-12-01",
+                        "whmcs_status": "active"},
+            "provisioning": {"monthly_quota_gb": 10},
+        })
+        self.assertTrue(first["success"])
+        second = handle_whmcs_action("create", {
+            "whmcs_service_id": 1202,
+            "whmcs_client_id": 521,
+            "customer": {"customer_type": "individual",
+                         "display_name": "New Name",
+                         "email": "new@example.test",
+                         "mobile": "09129999999"},
+            "service": {"billing_cycle": "monthly",
+                        "registration_date": "2026-11-01",
+                        "next_due_date": "2026-12-01",
+                        "whmcs_status": "active"},
+            "provisioning": {"monthly_quota_gb": 10},
+        })
+        self.assertTrue(second["success"])
+        self.assertEqual(Customers.objects.filter(
+            whmcs_client_id=521).count(), 1)
+        cust = Customers.objects.get(whmcs_client_id=521)
+        self.assertEqual(cust.display_name, "New Name")
+        self.assertEqual(cust.email, "new@example.test")
+        self.assertEqual(decrypt(bytes(cust.mobile_enc)).decode("utf-8"),
+                         "09129999999")
+
+
+class WhmcsSyncTests(BaseAuthTestCase):
+    def _seed(self, whmcs_id=1301, client_id=531, quota_gb=100):
+        from core.services_whmcs import handle_whmcs_action
+
+        result = handle_whmcs_action("create", {
+            "whmcs_service_id": whmcs_id,
+            "whmcs_client_id": client_id,
+            "customer": {"customer_type": "individual",
+                         "display_name": "Sync Test",
+                         "email": "sync@example.test",
+                         "mobile": "09130000001"},
+            "service": {"billing_cycle": "monthly",
+                        "registration_date": "2026-11-01",
+                        "next_due_date": "2026-12-01",
+                        "whmcs_status": "active"},
+            "provisioning": {"monthly_quota_gb": quota_gb},
+        })
+        self.assertTrue(result["success"])
+        return result["service_id"]
+
+    def test_sync_applies_nested_quota_status_and_dates(self):
+        from core.models_generated import Services
+        from core.services_whmcs import handle_whmcs_action
+
+        self._seed()
+        # Module 1.1.5 sync payload: the FULL payload — dates/status nested
+        # under `service`, quota under `provisioning`.
+        r = handle_whmcs_action("sync", {
+            "whmcs_service_id": 1301,
+            "whmcs_client_id": 531,
+            "customer": {"display_name": "Sync Test",
+                         "email": "sync2@example.test",
+                         "mobile": "09130000002"},
+            "service": {"billing_cycle": "quarterly",
+                        "registration_date": "2026-11-01",
+                        "next_due_date": "2027-02-01",
+                        "whmcs_status": "suspended"},
+            "provisioning": {"monthly_quota_gb": 200},
+        })
+        self.assertTrue(r["success"])
+        self.assertEqual(r["updated"]["quota_gb"], 200)
+        svc = Services.objects.get(whmcs_service_id=1301)
+        self.assertEqual(svc.monthly_quota_bytes, 200 * (1024 ** 3))
+        self.assertEqual(svc.status, "suspended")
+        self.assertEqual(svc.billing_cycle, "quarterly")
+        self.assertEqual(str(svc.next_due_date), "2027-02-01")
+        self.assertEqual(svc.service_profile_id.default_quota_bytes,
+                         200 * (1024 ** 3))
+        # The customer contact block is refreshed by the sync too.
+        self.assertEqual(svc.customer_id.email, "sync2@example.test")
+
+    def test_sync_top_level_keys_still_work(self):
+        from core.models_generated import Services
+        from core.services_whmcs import handle_whmcs_action
+
+        self._seed(whmcs_id=1302, client_id=532)
+        r = handle_whmcs_action("sync", {
+            "whmcs_service_id": 1302,
+            "whmcs_client_id": 532,
+            "next_due_date": "2027-03-01",
+            "whmcs_status": "active",
+            "billing_cycle": "monthly",
+        })
+        self.assertTrue(r["success"])
+        svc = Services.objects.get(whmcs_service_id=1302)
+        self.assertEqual(str(svc.next_due_date), "2027-03-01")
+        self.assertEqual(svc.status, "active")
+        # No quota sent → the create-time quota (100 GB) is untouched.
+        self.assertEqual(svc.monthly_quota_bytes, 100 * (1024 ** 3))
+
+    def test_sync_ignores_unknown_status(self):
+        from core.models_generated import Services
+        from core.services_whmcs import handle_whmcs_action
+
+        self._seed(whmcs_id=1303, client_id=533)
+        r = handle_whmcs_action("sync", {
+            "whmcs_service_id": 1303,
+            "whmcs_client_id": 533,
+            "service": {"billing_cycle": "monthly",
+                        "next_due_date": "2026-12-01",
+                        "whmcs_status": "bogus"},
+            "provisioning": {"monthly_quota_gb": 100},
+        })
+        self.assertTrue(r["success"])
+        svc = Services.objects.get(whmcs_service_id=1303)
+        self.assertEqual(svc.status, "pending")
 
 
 class AutodsDownOutboxTests(BaseAuthTestCase):

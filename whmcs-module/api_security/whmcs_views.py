@@ -550,11 +550,12 @@ def whmcs_provision(request, service_id: int):
     button (core spec step 3–4). The service is found by WHMCS
     service id. The body may carry the filled-in service data
     (interface_on_device, router_device, shaped_bandwidth_mbps,
-    ip_range, interface_type) — applied to the panel service record
-    first, then the provision runs: Shape set and != 0 runs the
-    Shape shell on the router over SSH (full output in the execution
-    log); Shape 0/unset provisions without running any shell.
-    Returns the operation ref + the provision result."""
+    ip_range, interface_type, plus the hardware fields server_model,
+    server_cpu, server_ram_gb, server_disk_gb, ilo_ip) — applied to
+    the panel service record first, then the provision runs: Shape set
+    and != 0 runs the Shape shell on the router over SSH (full output
+    in the execution log); Shape 0/unset provisions without running
+    any shell. Returns the operation ref + the provision result."""
     try:
         body = _read_body(request)
         info = verify_request(request, "POST", request.path, body)
@@ -586,6 +587,20 @@ def whmcs_provision(request, service_id: int):
         if data.get("interface_type") in (
                 "port-channel", "vlan", "ethernet"):
             fields["interface_type"] = data["interface_type"]
+        # WHMCS 1.1.5: server hardware fields from the filled-in service
+        # record — stored on the panel ServerHardware row via patch_service.
+        # All optional; absent keys leave the stored value alone. Bad
+        # values raise via patch_service (422), like the other patch errors.
+        if data.get("server_model") not in (None, ""):
+            fields["server_model"] = str(data["server_model"])
+        if data.get("server_cpu") not in (None, ""):
+            fields["server_cpu"] = str(data["server_cpu"])
+        if data.get("server_ram_gb") is not None:
+            fields["server_ram_gb"] = data["server_ram_gb"]
+        if data.get("server_disk_gb") is not None:
+            fields["server_disk_gb"] = data["server_disk_gb"]
+        if data.get("ilo_ip") not in (None, ""):
+            fields["ilo_ip"] = str(data["ilo_ip"])
         if fields:
             try:
                 svc = patch_service(svc, fields, admin=None)

@@ -27,6 +27,42 @@ BILLING_TO_MONTHS = {
     "annual": 12,
 }
 
+# Statuses WHMCS can report via Mapper::status (module 1.1.5). Anything else
+# (e.g. 'seized', which needs a reason, or 'action_failed', a system state)
+# is never set by a sync — it is ignored, not written.
+_SYNC_STATUSES = frozenset({"pending", "active", "suspended", "terminated"})
+
+
+def _quota_bytes_from_payload(payload: dict) -> int:
+    """Monthly quota in bytes from a WHMCS payload, or 1 (the 'unset'
+    placeholder — the DDL CHECK requires monthly_quota_bytes > 0).
+    Reads provisioning.monthly_quota_gb first (the module's quota key),
+    then a top-level monthly_quota_gb, then a top-level integer package
+    (the change_package keying). Missing / zero / non-numeric → 1."""
+    gb = None
+    prov = payload.get("provisioning") or {}
+    if isinstance(prov, dict):
+        gb = prov.get("monthly_quota_gb")
+    if gb in (None, ""):
+        gb = payload.get("monthly_quota_gb")
+    if gb in (None, ""):
+        gb = payload.get("package")
+    try:
+        gb_int = int(float(gb))
+    except (TypeError, ValueError):
+        return 1
+    return gb_int * (1024 ** 3) if gb_int > 0 else 1
+
+
+def _nested(payload: dict, key: str):
+    """Read a WHMCS service field: the module nests dates/status under the
+    `service` block (sync payload); older callers send them top-level.
+    Nested wins when present, top-level is the fallback."""
+    service = payload.get("service") or {}
+    if isinstance(service, dict) and service.get(key) not in (None, ""):
+        return service.get(key)
+    return payload.get(key)
+
 
 def _idem_key(action: str, whmcs_service_id: int) -> tuple:
     return f"whmcs:{action}:{whmcs_service_id}"
@@ -38,16 +74,49 @@ def _breaker():
 
 
 def _customer_for(payload: dict) -> Customers:
+    """Find-or-create the customer for a WHMCS payload, storing the contact
+    block (email + mobile) the module sends. An existing row is UPDATED when
+    a newer payload carries fresh contact details — a re-create / sync must
+    not leave a stale email or mobile behind. Mobile is stored encrypted
+    (AES-256-GCM envelope) with an HMAC-SHA256 blind index, exactly like the
+    panel's customer create/update (services_round3)."""
+    from core.crypto import encrypt
+    from core.hmac_hash import blind_index, normalize_mobile
+
     whmcs_client_id = int(payload.get("whmcs_client_id") or 0)
+    cust_data = payload.get("customer") or {}
+    email = (cust_data.get("email") or "").strip() or None
+    mobile = (cust_data.get("mobile") or "").strip() or None
+    display_name = (cust_data.get("display_name") or "").strip()
+    customer_type = cust_data.get("customer_type")
+    if customer_type not in ("individual", "legal_entity", "unknown"):
+        customer_type = None
     existing = Customers.objects.filter(whmcs_client_id=whmcs_client_id).first()
     if existing:
+        fields = []
+        if email and existing.email != email:
+            existing.email = email
+            fields.append("email")
+        if mobile:
+            existing.mobile_enc = encrypt(mobile.encode("utf-8"))
+            existing.mobile_hash = blind_index(normalize_mobile(mobile))
+            fields += ["mobile_enc", "mobile_hash"]
+        if display_name and existing.display_name != display_name:
+            existing.display_name = display_name
+            fields.append("display_name")
+        if customer_type and existing.customer_type != customer_type:
+            existing.customer_type = customer_type
+            fields.append("customer_type")
+        if fields:
+            existing.save(update_fields=fields)
         return existing
-    cust_data = payload.get("customer") or {}
     return Customers.objects.create(
         whmcs_client_id=whmcs_client_id or 0,
-        customer_type=cust_data.get("customer_type") or "unknown",
-        display_name=cust_data.get("display_name") or f"WHMCS client {whmcs_client_id}",
-        mobile_hash=None,
+        customer_type=customer_type or "unknown",
+        display_name=display_name or f"WHMCS client {whmcs_client_id}",
+        email=email,
+        mobile_enc=encrypt(mobile.encode("utf-8")) if mobile else None,
+        mobile_hash=blind_index(normalize_mobile(mobile)) if mobile else None,
     )
 
 
@@ -154,11 +223,15 @@ def _create(payload: dict) -> dict:
 
     # Identifier-only create (user rule 2026-11-29: creation is NOT
     # automatic — only the service identifier is generated at provisioning
-    # time; the admin fills in router/source, quota, actions and group
-    # afterwards in the AutoDS panel). The `provisioning` and `hardware`
-    # blocks are deliberately IGNORED here: no quota, interface, VLAN,
-    # IP range or NfSen binding is applied at create time. The WHMCS
-    # module likewise sends identity only (see the AutoDS-WHMCS repo).
+    # time; the admin fills in router/source, actions and group afterwards
+    # in the AutoDS panel). The `hardware` block and the network
+    # provisioning keys (interface, VLAN, IP range, NfSen binding) are
+    # deliberately IGNORED here. The ONE exception is the product quota:
+    # `provisioning.monthly_quota_gb` IS applied at create (owner order
+    # 2026-12-08) so a fresh order shows the product's quota, not 0.
+    # The WHMCS module sends identity + customer contact + the configured
+    # quota (see the AutoDS-WHMCS repo); network/hardware details still
+    # arrive later via the panel / provision.
     #
     # The WHMCS `service` block is NOT provisioning — it is WHMCS's own
     # record of the service (billing cycle, registration/next-due dates),
@@ -172,14 +245,23 @@ def _create(payload: dict) -> dict:
     next_due = _parse_date(service_block.get("next_due_date"))
     next_due_date = next_due.date() if next_due is not None else (now + timedelta(days=30)).date()
     period_end = next_due if next_due is not None else now + timedelta(days=30)
+    # Owner order 2026-12-08: the configured Monthly Quota (GB) from the
+    # create payload is applied here — a fresh order shows the product's
+    # quota immediately. Absent/invalid → the 1-byte "unset" placeholder
+    # (DDL CHECK needs monthly_quota_bytes > 0); the real quota then
+    # arrives via change_package / sync.
+    quota_bytes = _quota_bytes_from_payload(payload)
     profile_name = f"whmcs-{whmcs_service_id}"
     profile, _ = ServiceProfiles.objects.get_or_create(
         name=profile_name,
         defaults={
-            "default_quota_bytes": 1,
+            "default_quota_bytes": quota_bytes,
             "default_action": "throttle",
         },
     )
+    if quota_bytes > 1 and profile.default_quota_bytes != quota_bytes:
+        profile.default_quota_bytes = quota_bytes
+        profile.save(update_fields=["default_quota_bytes"])
 
     import uuid as uuid_mod
 
@@ -211,7 +293,7 @@ def _create(payload: dict) -> dict:
         customer_group_id=group,
         service_profile_id=profile,
         package="unassigned",
-        monthly_quota_bytes=1,
+        monthly_quota_bytes=quota_bytes,
         billing_cycle=billing_cycle,
         period_start=period_start,
         period_end=period_end,
@@ -224,7 +306,8 @@ def _create(payload: dict) -> dict:
         "identifier_only": True,
     })
     return {"success": True, "service_id": svc.id, "public_id": svc.public_id,
-            "identifier_only": True}
+            "identifier_only": True,
+            "quota_gb": quota_bytes // (1024 ** 3)}
 
 
 def _suspend(payload: dict) -> dict:
@@ -336,29 +419,44 @@ def _change_package(payload: dict) -> dict:
 
 
 def _sync(payload: dict) -> dict:
-    """Pull fresh dates/status from WHMCS into the AutoDS service; used by the
-    admin 'Sync now' button. Only dates/status are synced here (brief §4)."""
+    """Pull fresh dates/status/quota from WHMCS into the AutoDS service; used
+    by the admin 'Sync now' button. The module sends the full payload: dates
+    and status nested under the `service` block and the product quota under
+    `provisioning.monthly_quota_gb` — both are applied here (top-level keys
+    still work as a fallback). The customer contact block is refreshed too
+    (see _customer_for)."""
     svc = _find(payload)
     if not svc:
         return {"success": False, "error": "service not found"}
     updated = {}
-    new_due = _parse_date(payload.get("next_due_date"))
+    new_due = _parse_date(_nested(payload, "next_due_date"))
     if new_due:
         svc.next_due_date = new_due.date() if hasattr(new_due, "date") else new_due
         updated["next_due_date"] = svc.next_due_date
-    for k_src, k_dst, caster in [
-        ("whmcs_status", "status", lambda x: x),
-        ("billing_cycle", "billing_cycle", lambda x: x),
-        ("termination_date", "terminated_at", None),
-    ]:
-        v = payload.get(k_src)
-        if v:
-            if k_dst == "terminated_at":
-                svc.terminated_at = _parse_date(v)
-            else:
-                setattr(svc, k_dst, caster(v))
-            updated[k_dst] = v
+    whmcs_status = _nested(payload, "whmcs_status")
+    if whmcs_status in _SYNC_STATUSES:
+        svc.status = whmcs_status
+        updated["status"] = whmcs_status
+    billing_cycle = _nested(payload, "billing_cycle")
+    if billing_cycle in BILLING_TO_MONTHS:
+        svc.billing_cycle = billing_cycle
+        updated["billing_cycle"] = billing_cycle
+    termination = _parse_date(_nested(payload, "termination_date"))
+    if termination:
+        svc.terminated_at = termination
+        updated["terminated_at"] = termination
+    quota_bytes = _quota_bytes_from_payload(payload)
+    if quota_bytes > 1:
+        svc.monthly_quota_bytes = quota_bytes
+        updated["monthly_quota_bytes"] = quota_bytes
+        updated["quota_gb"] = quota_bytes // (1024 ** 3)
+        if (svc.service_profile_id
+                and svc.service_profile_id.default_quota_bytes != quota_bytes):
+            svc.service_profile_id.default_quota_bytes = quota_bytes
+            svc.service_profile_id.save(update_fields=["default_quota_bytes"])
     svc.save()
+    if payload.get("whmcs_client_id"):
+        _customer_for(payload)
     return {"success": True, "service_id": svc.id, "updated": updated}
 
 

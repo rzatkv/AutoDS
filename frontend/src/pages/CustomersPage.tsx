@@ -1,5 +1,4 @@
 import { apiDelete, apiPost, apiPut } from '../api'
-import { DatePicker } from '../components/DatePicker'
 import { ConfirmDialog, Modal } from '../components/Modal'
 import { StatusPill, useLiveQuery } from '../components/widgets'
 import { useApp } from '../context'
@@ -24,17 +23,16 @@ export type CustomerRow = {
   traffic_basis?: 'download' | 'upload' | 'both' | 'inherit_group'
 }
 
-type CustomerForm = { full_name: string; email: string; mobile: string; birth_date: string; whmcs_user_id: string; status: string; traffic_basis: 'download' | 'upload' | 'both' | 'inherit_group' }
+type CustomerForm = { full_name: string; email: string; mobile: string; whmcs_user_id: string; status: string; traffic_basis: 'download' | 'upload' | 'both' | 'inherit_group' }
 
 function emptyForm(): CustomerForm {
-  return { full_name: '', email: '', mobile: '', birth_date: '', whmcs_user_id: '', status: 'active', traffic_basis: 'both' }
+  return { full_name: '', email: '', mobile: '', whmcs_user_id: '', status: 'active', traffic_basis: 'both' }
 }
 
 function formOf(customer: CustomerRow): CustomerForm {
   return {
     full_name: customer.full_name || customer.display_name,
     email: customer.email, mobile: customer.mobile || '',
-    birth_date: customer.birth_date ?? '',
     whmcs_user_id: String(customer.whmcs_user_id ?? customer.whmcs_client_id ?? ''),
     status: customer.status,
     traffic_basis: customer.traffic_basis ?? 'both',
@@ -105,11 +103,6 @@ export function CustomersPage() {
     try {
       const body = {
         full_name: form.full_name, email: form.email, mobile: form.mobile,
-        // Date-picker follow-up (2026-12-03): Gregorian ISO, like
-        // every other picker field; null when empty — on update an
-        // explicit null clears the stored date, on create null means
-        // "none" (see _set_customer_birth_date on the backend).
-        birth_date: form.birth_date || null,
         whmcs_user_id: form.whmcs_user_id ? Number(form.whmcs_user_id) : undefined,
         status: form.status,
         traffic_basis: form.traffic_basis,
@@ -298,12 +291,6 @@ export function CustomersPage() {
               <label htmlFor="customer-form-mobile">{t(lang, 'mobile')}</label>
               <input id="customer-form-mobile" data-testid="customer-form-mobile" value={form.mobile}
                 onChange={(event) => setForm({ ...form, mobile: event.target.value })} />
-            </div>
-            <div className="form-group">
-              <label htmlFor="customer-form-birth-date">{t(lang, 'birthDate')}</label>
-              <DatePicker id="customer-form-birth-date" testId="customer-form-birth-date"
-                value={form.birth_date} onChange={(iso) => setForm({ ...form, birth_date: iso })}
-                lang={lang} initialSystem={calendarSystem} ariaLabel={t(lang, 'birthDate')} />
             </div>
             <div className="form-group">
               <label htmlFor="customer-form-whmcs">{t(lang, 'whmcsUserId')}</label>

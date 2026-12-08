@@ -145,6 +145,18 @@ class ServicePatchSerializer(serializers.Serializer):
     interface_type = serializers.ChoiceField(
         choices=("port-channel", "vlan", "ethernet"), required=False,
         allow_null=True)
+    # WHMCS 1.1.5: server hardware record (one row per service). Null/blank
+    # clears that field; absent keys leave the stored value alone.
+    server_model = serializers.CharField(
+        max_length=60, required=False, allow_blank=True, allow_null=True)
+    server_cpu = serializers.CharField(
+        max_length=120, required=False, allow_blank=True, allow_null=True)
+    server_ram_gb = serializers.IntegerField(
+        min_value=0, max_value=65535, required=False, allow_null=True)
+    server_disk_gb = serializers.CharField(
+        max_length=200, required=False, allow_blank=True, allow_null=True)
+    ilo_ip = serializers.IPAddressField(
+        required=False, allow_blank=True, allow_null=True)
     # Round 3 (2026-12-01, traffic basis cascade): explicit basis, or
     # null to clear back to "no explicit basis" (system default).
     quota_direction = serializers.ChoiceField(

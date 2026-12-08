@@ -321,6 +321,55 @@ class ServiceCrudTests(BaseServices):
         self.assertEqual(response.json()["package"], "pro")
         self.assertEqual(response.json()["monthly_quota_bytes"], 5000)
 
+    def test_patch_service_hardware_fields(self):
+        from core.models_generated import ServerHardware
+
+        response = Client().patch(
+            "/api/v1/services/%s" % self.svc_uuid(),
+            {"server_model": "HPE ProLiant DL380", "server_cpu": "2x Xeon Gold",
+             "server_ram_gb": 64, "server_disk_gb": 512,
+             "ilo_ip": "10.0.0.99"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(body["hardware"], {
+            "server_model": "HPE ProLiant DL380",
+            "server_cpu": "2x Xeon Gold",
+            "server_ram_gb": 64,
+            "server_disk_gb": "512",
+            "ilo_ip": "10.0.0.99",
+        })
+        row = ServerHardware.objects.get(service_id=self.svc)
+        self.assertEqual(row.model, "HPE ProLiant DL380")
+        self.assertEqual(row.ram_gb, 64)
+        self.assertEqual(row.disk_summary, "512")
+        # Partial update: only the model changes, the rest is kept.
+        response = Client().patch(
+            "/api/v1/services/%s" % self.svc_uuid(),
+            {"server_model": "Dell R750"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["hardware"]["server_model"], "Dell R750")
+        self.assertEqual(response.json()["hardware"]["server_ram_gb"], 64)
+        self.assertEqual(response.json()["hardware"]["ilo_ip"], "10.0.0.99")
+        # Clearing everything removes the row; the record shows null.
+        response = Client().patch(
+            "/api/v1/services/%s" % self.svc_uuid(),
+            {"server_model": None, "server_cpu": None, "server_ram_gb": None,
+             "server_disk_gb": None, "ilo_ip": None},
+            content_type="application/json", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIsNone(response.json()["hardware"])
+        self.assertFalse(ServerHardware.objects.filter(
+            service_id=self.svc).exists())
+
+    def test_patch_service_bad_hardware_rejected(self):
+        response = Client().patch(
+            "/api/v1/services/%s" % self.svc_uuid(),
+            {"ilo_ip": "not-an-ip"},
+            content_type="application/json", **self.headers())
+        self.assertEqual(response.status_code, 400, response.content)
+
     def test_patch_empty_body_bad_request(self):
         response = Client().patch(
             "/api/v1/services/%s" % self.svc_uuid(), {},
