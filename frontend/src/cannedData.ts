@@ -1198,9 +1198,16 @@ const cannedWhmcsLogs = [
 ]
 
 // Web-service API keys for WHMCS (widgets round): secret shown once.
-export type CannedApiKey = { id: number; name: string; name_fa?: string; name_en?: string; scopes: string[]; expires_at: string | null; last_used: string | null; created_at: string; prefix: string }
+export type CannedApiKey = { id: number; name: string; name_fa?: string; name_en?: string; scopes: string[]; expires_at: string | null; last_used: string | null; created_at: string; prefix: string; key_id: string }
+/** Mint a production-format public Key ID (ak_ + 24 hex), like the
+ * real backend (core/services_round3.api_key_create). */
+function newCannedKeyId(): string {
+  let hex = ''
+  while (hex.length < 24) hex += Math.random().toString(16).slice(2)
+  return 'ak_' + hex.slice(0, 24)
+}
 let cannedApiKeys: CannedApiKey[] = [
-  { id: 1, name: 'WHMCS production', name_fa: 'WHMCS محیط واقعی', name_en: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c' },
+  { id: 1, name: 'WHMCS production', name_fa: 'WHMCS محیط واقعی', name_en: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c', key_id: 'ak_9f2c4a7e1b3d4f6a8c0e2b4d' },
 ]
 let nextApiKeyId = 2
 
@@ -1239,7 +1246,7 @@ export function resetCannedWidgetsRound(): void {
   cannedSyncInterval = 5
   try { window.localStorage.removeItem('autods.sync.interval') } catch { /* non-browser */ }
   cannedApiKeys = [
-    { id: 1, name: 'WHMCS production', name_fa: 'WHMCS محیط واقعی', name_en: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c' },
+    { id: 1, name: 'WHMCS production', name_fa: 'WHMCS محیط واقعی', name_en: 'WHMCS production', scopes: ['services.read', 'services.write', 'usage.read'], expires_at: '2027-05-30T00:00:00Z', last_used: '2026-11-29T10:00:00Z', created_at: '2026-11-29T09:00:00Z', prefix: 'autods_live_9f2c', key_id: 'ak_9f2c4a7e1b3d4f6a8c0e2b4d' },
   ]
   nextApiKeyId = 2
   for (const key of Object.keys(cannedCustomerActions)) delete cannedCustomerActions[Number(key)]
@@ -1617,6 +1624,8 @@ function cannedGetRaw(path: string, body?: unknown): unknown {
     const key = cannedApiKeys.find((k) => k.id === id)
     if (!key) throw new Error('api key not found')
     const secret = `autods_live_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`
+    // Rotating mints a NEW key: fresh public ID, like the real backend.
+    key.key_id = newCannedKeyId()
     key.prefix = secret.slice(0, 16)
     return { status: 'ok', key, secret }
   }
@@ -1633,6 +1642,7 @@ function cannedGetRaw(path: string, body?: unknown): unknown {
       name_fa: b?.name || `Key ${nextApiKeyId}`, name_en: b?.name || `Key ${nextApiKeyId}`,
       scopes: b?.scopes ?? ['services.read'], expires_at: b?.expires_at ?? null,
       last_used: null, created_at: new Date().toISOString(), prefix: secret.slice(0, 16),
+      key_id: newCannedKeyId(),
     }
     nextApiKeyId += 1
     cannedApiKeys.push(key)

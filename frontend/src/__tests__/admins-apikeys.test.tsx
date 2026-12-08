@@ -101,6 +101,16 @@ describe('round 3 item 10: settings API keys modal', () => {
     await waitFor(() => expect(screen.getByTestId('api-key-secret')).toBeInTheDocument())
     const secretText = screen.getByTestId('api-key-secret').textContent ?? ''
     expect(secretText).toMatch(/autods_live_/)
+    // The modal shows the new key's FULL Key ID too, copyable — the
+    // WHMCS module needs the whole ID, not the old 16-char prefix
+    // (user, 2026-12-08: a partial ID 401s with "unknown api key").
+    const createdId = screen.getByTestId('api-key-created-id')
+    expect(createdId.textContent).toMatch(/ak_[0-9a-f]{24}/)
+    expect(createdId.textContent).not.toContain('…')
+    const createdIdMatch = createdId.textContent?.match(/ak_[0-9a-f]{24}/)?.[0] ?? ''
+    expect(screen.getByTestId('api-key-copy-created-id')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('api-key-copy-created-id'))
+    await waitFor(() => expect(screen.getByTestId('api-key-copy-created-id')).toHaveTextContent('کپی شد'))
     expect(screen.getByTestId('api-key-copy-secret')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('api-key-copy-secret'))
     await waitFor(() => expect(screen.getByTestId('api-key-copy-secret')).toHaveTextContent('کپی شد'))
@@ -109,17 +119,25 @@ describe('round 3 item 10: settings API keys modal', () => {
     await waitFor(() => expect(screen.queryByTestId('api-key-secret')).not.toBeInTheDocument())
     expect(screen.getByTestId('api-keys-table')).toHaveTextContent('Round3 key')
     expect(screen.getByTestId('api-keys-table').textContent).not.toContain(secretText)
+    // ...but the list DOES show the new key's full ID, copyable.
+    expect(screen.getByTestId('api-key-id-2')).toHaveTextContent(createdIdMatch)
+    expect(screen.getByTestId('api-key-id-2').textContent).not.toContain('…')
   })
 
-  it('shows the key ID in its own column, not inside the name (user, 2026-12-07)', async () => {
+  it('shows the FULL key ID in its own column with a copy button (user, 2026-12-08)', async () => {
     await openSettingsTab('api-keys', 'api-keys-section')
-    // The demo key's public ID lives in its own column now.
-    expect(screen.getByTestId('api-key-id-1')).toHaveTextContent('autods_live_9f2c')
-    expect(screen.getByTestId('api-key-id-1').textContent).not.toContain('WHMCS')
+    // The demo key's FULL public ID — no 16-char prefix, no ellipsis.
+    const cell = screen.getByTestId('api-key-id-1')
+    expect(cell).toHaveTextContent('ak_9f2c4a7e1b3d4f6a8c0e2b4d')
+    expect(cell.textContent).not.toContain('…')
+    expect(cell.textContent).not.toContain('WHMCS')
+    expect(screen.getByTestId('api-key-copy-id-1')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('api-key-copy-id-1'))
+    await waitFor(() => expect(screen.getByTestId('api-key-copy-id-1')).toHaveTextContent('کپی شد'))
     // ...and the name cell holds only the name, no ID fragment.
     const firstRowName = screen.getByTestId('api-keys-table').querySelector('tbody tr td')
     expect(firstRowName?.textContent).toBe('WHMCS محیط واقعی')
-    expect(firstRowName?.textContent).not.toContain('autods_live_')
+    expect(firstRowName?.textContent).not.toContain('ak_')
     // The list still never shows the full secret.
     expect(screen.getByTestId('api-keys-table').textContent).not.toMatch(/autods_live_[A-Za-z0-9]{16,}/)
   })
@@ -140,6 +158,8 @@ describe('round 3 item 10: settings API keys modal', () => {
     fireEvent.click(screen.getByTestId('api-key-rotate-1'))
     await waitFor(() => expect(screen.getByTestId('api-key-secret')).toBeInTheDocument())
     expect(screen.getByTestId('api-key-secret')).toHaveTextContent('autods_live_')
+    // Rotating mints a NEW key: the modal shows its full ID too.
+    expect(screen.getByTestId('api-key-created-id')).toHaveTextContent(/ak_[0-9a-f]{24}/)
     expect(screen.getByTestId('api-key-notice')).toHaveTextContent('کلید چرخش شد')
   })
 })

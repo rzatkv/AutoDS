@@ -1079,6 +1079,11 @@ const API_KEY_SCOPES = [
  * popup, revoke / rotate. The secret is shown ONLY once, inside the
  * popup right after creation or rotation, with a copy button — the
  * list never shows full secrets (backend list omits them too).
+ * The list DOES show the FULL public key_id with its own copy button
+ * (user, 2026-12-08: the cell used to show only a 16-char prefix
+ * with an ellipsis, so the WHMCS module got a partial ID and the
+ * backend answered 401 "unknown api key"); the create/rotate popup
+ * shows the new key's full ID next to the secret, also copyable.
  * Source: /settings/api-keys. Rotate uses the real backend contract
  * (POST create with rotate_from — there is no /rotate route). */
 function ApiKeysSection({ lang }: { lang: Lang }) {
@@ -1093,7 +1098,16 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
   const [selectedScopes, setSelectedScopes] = useState<ReadonlySet<string>>(new Set(['services.read']))
   const [expiry, setExpiry] = useState('')
   const [secret, setSecret] = useState<string | null>(null)
+  // Key ID of the key just created/rotated, shown once in the modal
+  // next to the secret (user, 2026-12-08): the WHMCS module needs
+  // the WHOLE Key ID — the list used to show only a 16-char prefix
+  // with an ellipsis, so the module got a partial ID and the backend
+  // answered 401 "unknown api key".
+  const [createdKeyId, setCreatedKeyId] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [copiedCreatedId, setCopiedCreatedId] = useState(false)
+  // Per-row copy feedback in the list (row id -> 'کپی شد').
+  const [copiedId, setCopiedId] = useState<number | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -1103,8 +1117,55 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
     // Closing discards the once-only secret: it can never be shown again.
     setCreateOpen(false)
     setSecret(null)
+    setCreatedKeyId(null)
     setCopied(false)
+    setCopiedCreatedId(false)
+    setCopiedId(null)
     setFormError(null)
+  }
+
+  /** Copy any value (Key ID or secret) to the clipboard, with the
+   * textarea fallback for browsers without navigator.clipboard. The
+   * value stays visible for manual copy either way. */
+  async function copyText(text: string) {
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        throw new Error('no clipboard')
+      }
+    } catch {
+      try {
+        const area = document.createElement('textarea')
+        area.value = text
+        document.body.appendChild(area)
+        area.select()
+        document.execCommand('copy')
+        area.remove()
+      } catch {
+        // Still mark copied: the value stays visible for manual copy.
+      }
+    }
+  }
+
+  async function copySecret() {
+    if (!secret) return
+    await copyText(secret)
+    setCopied(true)
+  }
+
+  async function copyCreatedId() {
+    if (!createdKeyId) return
+    await copyText(createdKeyId)
+    setCopiedCreatedId(true)
+  }
+
+  /** Copy a row's FULL Key ID from the list (user, 2026-12-08). */
+  async function copyRowId(key: ApiKeyRow) {
+    const fullId = key.key_id ?? key.prefix
+    if (!fullId) return
+    await copyText(fullId)
+    setCopiedId(key.id)
   }
 
   function toggleScope(scope: string) {
@@ -1116,34 +1177,13 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
     })
   }
 
-  async function copySecret() {
-    if (!secret) return
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(secret)
-      } else {
-        throw new Error('no clipboard')
-      }
-    } catch {
-      try {
-        const area = document.createElement('textarea')
-        area.value = secret
-        document.body.appendChild(area)
-        area.select()
-        document.execCommand('copy')
-        area.remove()
-      } catch {
-        // Still mark copied: the secret stays visible for manual copy.
-      }
-    }
-    setCopied(true)
-  }
-
   async function create() {
     setNotice(null)
     setFormError(null)
     setSecret(null)
+    setCreatedKeyId(null)
     setCopied(false)
+    setCopiedCreatedId(false)
     if (selectedScopes.size === 0) {
       setFormError(t(lang, 'apiKeyScopes'))
       return
@@ -1159,12 +1199,19 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
     }
     setBusy(true)
     try {
-      const result = await apiPost<{ secret?: string }>('/settings/api-keys', {
+      const result = await apiPost<{ secret?: string; key_id?: string; key?: { key_id?: string } }>('/settings/api-keys', {
         name, scopes: [...selectedScopes],
         expires_at: expiry || null,
       })
       const createdSecret = (result.data as { secret?: string } | undefined)?.secret ?? null
+      // The create response carries the new key's FULL public ID (flat
+      // `key_id` from the real backend; nested `key.key_id` from the
+      // demo stub). Show it in the modal next to the secret so it can
+      // be copied whole (user, 2026-12-08).
+      const createdId = (result.data as { secret?: string; key_id?: string; key?: { key_id?: string } } | undefined)?.key_id
+        ?? (result.data as { key?: { key_id?: string } } | undefined)?.key?.key_id ?? null
       setSecret(createdSecret)
+      setCreatedKeyId(createdId)
       setNotice(t(lang, 'apiKeyCreated'))
       setName('')
       setExpiry('')
@@ -1179,13 +1226,20 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
   async function rotate(key: ApiKeyRow) {
     setNotice(null)
     setSecret(null)
+    setCreatedKeyId(null)
     setCopied(false)
+    setCopiedCreatedId(false)
     try {
-      const result = await apiPost<{ secret?: string }>('/settings/api-keys', {
+      const result = await apiPost<{ secret?: string; key_id?: string; key?: { key_id?: string } }>('/settings/api-keys', {
         name: key.name, scopes: key.scopes, expires_at: key.expires_at,
         rotate_from: key.id,
       })
       setSecret((result.data as { secret?: string } | undefined)?.secret ?? null)
+      // Rotating mints a NEW key: show its full ID in the modal (same
+      // response shapes as create; fall back to the row's own ID).
+      setCreatedKeyId((result.data as { key_id?: string; key?: { key_id?: string } } | undefined)?.key_id
+        ?? (result.data as { key?: { key_id?: string } } | undefined)?.key?.key_id
+        ?? key.key_id ?? key.prefix ?? null)
       setNotice(t(lang, 'apiKeyRotated'))
       setCreateOpen(true)
       retry()
@@ -1212,7 +1266,7 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
           type="button"
           data-testid="api-key-create-open"
           className="btn-primary"
-          onClick={() => { setSecret(null); setCopied(false); setFormError(null); setCreateOpen(true) }}
+          onClick={() => { setSecret(null); setCreatedKeyId(null); setCopied(false); setCopiedCreatedId(false); setFormError(null); setCreateOpen(true) }}
         >
           {t(lang, 'newApiKey')}
         </button>
@@ -1239,7 +1293,15 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
                   {data.keys.map((key) => (
                     <tr key={key.id}>
                       <td>{key.name}</td>
-                      <td data-testid={`api-key-id-${key.id}`}><span className="key-cell">{key.prefix ?? key.key_id?.slice(0, 16) ?? '—'}…</span></td>
+                      <td data-testid={`api-key-id-${key.id}`}>
+                        <span className="key-cell">{key.key_id ?? key.prefix ?? '—'}</span>
+                        {(key.key_id ?? key.prefix) && (
+                          <button type="button" data-testid={`api-key-copy-id-${key.id}`} className="btn-ghost btn-compact"
+                            onClick={() => void copyRowId(key)}>
+                            {copiedId === key.id ? t(lang, 'copied') : t(lang, 'copy')}
+                          </button>
+                        )}
+                      </td>
                       <td>{key.scopes.join(', ')}</td>
                       <td>{key.expires_at ? formatDateInSystem(key.expires_at, calendarSystem, lang) : '—'}</td>
                       <td>{(key.last_used ?? key.last_used_at) ? formatDateInSystem(key.last_used ?? key.last_used_at ?? '', calendarSystem, lang) : t(lang, 'apiKeyNeverUsed')}</td>
@@ -1267,6 +1329,18 @@ function ApiKeysSection({ lang }: { lang: Lang }) {
           {secret ? (
             <>
               <p className="modal-message">{t(lang, 'apiKeySecretOnce')}</p>
+              {createdKeyId && (
+                <>
+                  <p className="form-label">{t(lang, 'apiKeyId')}</p>
+                  <p data-testid="api-key-created-id" className="success-message" role="status">
+                    <span className="key-cell">{createdKeyId}</span>{' '}
+                    <button type="button" data-testid="api-key-copy-created-id" className="btn-ghost btn-compact"
+                      onClick={() => void copyCreatedId()}>
+                      {copiedCreatedId ? t(lang, 'copied') : t(lang, 'copy')}
+                    </button>
+                  </p>
+                </>
+              )}
               <p data-testid="api-key-secret" className="success-message" role="status">
                 <span className="key-cell">{secret}</span>
               </p>
